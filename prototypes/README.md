@@ -53,7 +53,7 @@ All charts span 10–500 Hz. SPL, power and limits are for the whole array at th
 
 ## Driver library
 
-`x1-app` and `mtb-app` share a driver drop-down: 10 built-in drivers from manufacturer datasheets, plus your own.
+`x1-app` and `mtb-app` share a driver drop-down: 12 built-in drivers (manufacturer datasheets, except the box 15LB100-8W: a published measurement), plus your own.
 
 - **New…** starts from the selected driver; **Edit…** on a built-in saves a copy named "(custom)". Built-ins never change.
 - Values are entered as on a datasheet (Fs, Re, Le, Qes, Qms, Vas, Sd, Xmax, power, cutout, mounting depth, volume behind the baffle). The dialog shows the derived Mms, Bl, Cms, Rms, Qts, Vd and EBP to check against the datasheet.

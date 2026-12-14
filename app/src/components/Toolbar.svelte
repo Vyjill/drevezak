@@ -1,14 +1,29 @@
 <script lang="ts">
-  // Enclosure type, preset, file, undo and help.
+  // Enclosure type and its editor, preset, file, private designs, undo and help.
+  import privateDesigns from "virtual:private-designs";
+
+  import { library, userTypes } from "../lib/enclosures.svelte";
   import { newProject, parseProject, serializeProject } from "../lib/project";
-  import { enclosureTypes, schemaOf } from "../lib/solver";
+  import { enclosureTypes, isBuiltin, schemaOf } from "../lib/solver";
   import { app } from "../lib/state.svelte";
   import { baseName, confirmDiscard, openText, saveText } from "../lib/storage";
 
-  let { onhelp }: { onhelp: () => void } = $props();
+  /** `onedit`: opens the enclosure editor on a user type, or on a new one for null. */
+  let { onhelp, onedit }: { onhelp: () => void; onedit: (id: string | null) => void } = $props();
   let error = $state("");
 
-  const schema = $derived(schemaOf(app.project.enclosure));
+  const schema = $derived(schemaOf(app.project.enclosure, app.project.sources));
+  const mine = $derived(userTypes(app.project));
+  const builtin = $derived(isBuiltin(app.project.enclosure));
+
+  /** Switches the project to type `id`, copying a library type's source into the project. */
+  function choose(id: string) {
+    app.change((q) => {
+      q.enclosure = id;
+      const src = library.source(id);
+      if (!isBuiltin(id) && q.sources[id] === undefined && src !== undefined) q.sources[id] = src;
+    });
+  }
   const title = $derived(`${app.file ? baseName(app.file) : "Untitled"}${app.dirty ? " •" : ""}`);
   $effect(() => {
     document.title = `${title} — drevezak`;
@@ -41,6 +56,20 @@
     }
   }
 
+  /** Opens the private design picked in `e`'s select, as an untitled project. */
+  async function openPrivate(e: Event) {
+    const select = e.target as HTMLSelectElement;
+    const d = privateDesigns[Number(select.value)];
+    select.value = "";
+    if (!d || (app.dirty && !(await confirmDiscard()))) return;
+    try {
+      app.load(parseProject(d.text), null);
+      error = "";
+    } catch (err) {
+      error = `Cannot open ${d.name}: ${err instanceof Error ? err.message : err}`;
+    }
+  }
+
   function preset(e: Event) {
     const select = e.target as HTMLSelectElement;
     const p = schema.presets[Number(select.value)];
@@ -53,10 +82,21 @@
   <strong class="brand">drevezak</strong>
   <label title={schema.description}>
     <span class="muted">Enclosure</span>
-    <select value={app.project.enclosure} onchange={(e) => app.change((q) => (q.enclosure = (e.target as HTMLSelectElement).value))}>
-      {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+    <select value={app.project.enclosure} onchange={(e) => choose((e.target as HTMLSelectElement).value)}>
+      {#if mine.length}
+        <optgroup label="Built-in">
+          {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+        </optgroup>
+        <optgroup label="Yours">
+          {#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+        </optgroup>
+      {:else}
+        {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+      {/if}
     </select>
   </label>
+  <button onclick={() => onedit(null)} title="Write a new enclosure type in the description language">New enclosure…</button>
+  <button onclick={() => onedit(app.project.enclosure)} disabled={builtin} title={builtin ? "Built-in types cannot be edited yet: start a new enclosure from a template" : "Edit this enclosure's source"}>Edit enclosure…</button>
   <select onchange={preset} value="" aria-label="Load a preset" disabled={schema.presets.length === 0}>
     <option value="" disabled>Load preset…</option>
     {#each schema.presets as p, i (p.name)}<option value={i}>{p.name}</option>{/each}
@@ -64,6 +104,12 @@
   <span class="sep"></span>
   <button onclick={create} title="New project (Ctrl+N)">New</button>
   <button onclick={open} title="Open a project (Ctrl+O)">Open…</button>
+  {#if privateDesigns.length}
+    <select onchange={openPrivate} value="" aria-label="Open a private design" title="Project files from your private folder, built into this copy of the app only">
+      <option value="" disabled>Private designs…</option>
+      {#each privateDesigns as d, i (d.name)}<option value={i}>{d.name}</option>{/each}
+    </select>
+  {/if}
   <button onclick={() => save()} title="Save (Ctrl+S)">Save</button>
   <button onclick={() => save(true)} title="Save as (Ctrl+Shift+S)">Save as…</button>
   <span class="sep"></span>

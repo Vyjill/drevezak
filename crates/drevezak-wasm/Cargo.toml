@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 [dependencies]
 drevezak-cabinets.workspace = true
 drevezak-core.workspace = true
+drevezak-lang.workspace = true
 js-sys.workspace = true
 serde.workspace = true
 serde-wasm-bindgen.workspace = true

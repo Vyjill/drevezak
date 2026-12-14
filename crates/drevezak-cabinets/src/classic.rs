@@ -18,7 +18,7 @@ use crate::Enclosure;
 use crate::build::{Build, Drive, Handle, HandleAxis, Losses, Mount, Net, Readout, Section, Shape, ShapeKind, Text};
 use crate::build::{Vent, drive_readout, hz, litres, mm, readout, vent_length};
 use crate::driver::{DriverSpec, Mounting};
-use crate::geometry::{driver_shapes, rect, shape};
+use crate::geometry::{complement, driver_shapes, rect, shape, spread};
 use crate::params::{Preset, Schema, Values, count, parameters};
 use crate::wedge::sealed_resonance;
 
@@ -163,27 +163,6 @@ fn places(l: &Layout, d: &Dims) -> Places {
         port_y: PORT_GAP,
         drivers_from: if tallest > 0.0 { PORT_GAP + tallest + 0.02 } else { 0.0 },
     }
-}
-
-/// Returns `n` z ranges of width `width` spread evenly across `depth`.
-fn spread(n: u32, width: f64, depth: f64) -> Vec<[f64; 2]> {
-    (0..n).map(|i| depth * (f64::from(i) + 0.5) / f64::from(n)).map(|z| [z - width / 2.0, z + width / 2.0]).collect()
-}
-
-/// Returns the parts of [0, `depth`] that `ranges` (sorted, disjoint) leave free.
-fn complement(ranges: &[[f64; 2]], depth: f64) -> Vec<[f64; 2]> {
-    let mut out = Vec::new();
-    let mut z = 0.0;
-    for r in ranges {
-        if r[0] > z {
-            out.push([z, r[0]]);
-        }
-        z = r[1];
-    }
-    if z < depth {
-        out.push([z, depth]);
-    }
-    out
 }
 
 /// Returns a vertical panel at centre line `x` from `y0` to `y1`, opened where `port` passes
@@ -354,41 +333,42 @@ fn section(l: &Layout, d: &Dims, p: &Places, m: &Mounting, warn: bool, air: &Air
         });
     }
     Section {
-        view: "Side section: back on the left, front on the right",
+        view: "Side section: back on the left, front on the right".into(),
         shapes,
         texts: vec![
-            Text { text: "back", at: [0.0, -0.03], anchor: [0.0, 0.0] },
-            Text { text: "front", at: [p.front, -0.03], anchor: [1.0, 0.0] },
+            Text { text: "back".into(), at: [0.0, -0.03], anchor: [0.0, 0.0] },
+            Text { text: "front".into(), at: [p.front, -0.03], anchor: [1.0, 0.0] },
         ],
         mounts,
         thickness: t,
         depth: d.w,
         bounds: [-0.05, -0.09, p.front + 0.08 + if single { 0.04 } else { 0.0 }, h + 0.04],
+        plan: false,
     }
 }
 
 fn handles(l: &Layout, d: &Dims, p: &Places, air: &Air) -> Vec<Handle> {
     let mut out = vec![Handle {
-        id: "corner",
+        id: "corner".into(),
         at: [p.front, d.h],
         axis: HandleAxis::Free,
-        help: "Top front inside corner: box height and depth, width kept. Changes the volumes.",
+        help: "Top front inside corner: box height and depth, width kept. Changes the volumes.".into(),
     }];
     if l.chambers.len() == 2 {
         out.push(Handle {
-            id: "partition",
+            id: "partition".into(),
             at: [p.spans[0].1 + l.t / 2.0, d.h - 0.03],
             axis: HandleAxis::Horizontal,
-            help: "The partition: shares the box between the two chambers.",
+            help: "The partition: shares the box between the two chambers.".into(),
         });
     }
     for i in 0..l.chambers.len() {
         if let Some((port, inner, outer)) = port_ends(l, p, i, air) {
             out.push(Handle {
-                id: if outer < 0.0 { "rear port" } else { "port" },
+                id: (if outer < 0.0 { "rear port" } else { "port" }).into(),
                 at: [inner, p.port_y + port.d / 2.0],
                 axis: HandleAxis::Horizontal,
-                help: "Inner end of the port: its length, which sets the tuning.",
+                help: "Inner end of the port: its length, which sets the tuning.".into(),
             });
         }
     }
@@ -493,11 +473,11 @@ impl<T: Classic + Sync> Enclosure for T {
         let params = T::params();
         let defaults = params.iter().map(|p| (p.key.to_owned(), p.default)).collect();
         Schema {
-            id: T::ID,
-            name: T::NAME,
-            description: T::DESCRIPTION,
+            id: T::ID.into(),
+            name: T::NAME.into(),
+            description: T::DESCRIPTION.into(),
             params,
-            presets: vec![Preset { name: "Default", values: defaults }],
+            presets: vec![Preset { name: "Default".into(), values: defaults }],
         }
     }
 

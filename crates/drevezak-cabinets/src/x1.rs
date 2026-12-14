@@ -184,11 +184,11 @@ fn section(g: &Geometry, m: &Mounting, drivers: u32, warn: bool) -> Section {
     ];
     shapes.extend(driver_shapes(c, d, n, m, true));
     Section {
-        view: "Side section: back on the left, front on the right",
+        view: "Side section: back on the left, front on the right".into(),
         shapes,
         texts: vec![
-            Text { text: "back", at: [0.0, -0.03], anchor: [0.0, 0.0] },
-            Text { text: "front", at: [l, -0.03], anchor: [1.0, 0.0] },
+            Text { text: "back".into(), at: [0.0, -0.03], anchor: [0.0, 0.0] },
+            Text { text: "front".into(), at: [l, -0.03], anchor: [1.0, 0.0] },
         ],
         mounts: vec![Mount {
             centre: c,
@@ -200,6 +200,7 @@ fn section(g: &Geometry, m: &Mounting, drivers: u32, warn: bool) -> Section {
         thickness: t,
         depth: g.width * f64::from(drivers),
         bounds: [-0.05, -0.09, l + 0.08, h + 0.04],
+        plan: false,
     }
 }
 
@@ -208,13 +209,14 @@ pub struct X1;
 
 impl Enclosure for X1 {
     fn schema(&self) -> Schema {
-        let preset = |name, g: Geometry| Preset { name, values: g.values() };
+        let preset = |name: &str, g: Geometry| Preset { name: name.into(), values: g.values() };
         let d = Geometry::default();
         Schema {
-            id: "x1",
-            name: "X1 (parallel 6th-order bandpass, slot vents)",
+            id: "x1".into(),
+            name: "X1 (parallel 6th-order bandpass, slot vents)".into(),
             description: "Rog Mogale's X1 layout: a sloped dividing wall splits the box into a cone chamber \
-                          and a magnet chamber, each vented by a full-width slot on the front.",
+                          and a magnet chamber, each vented by a full-width slot on the front."
+                .into(),
             params: Geometry::schema(),
             presets: vec![
                 preset("Rog Mogale's drawing", d),
@@ -276,16 +278,16 @@ impl Enclosure for X1 {
             section: section(&g, &m, per_cabinet, !one.warnings.is_empty()),
             handles: vec![
                 Handle {
-                    id: "shelf",
+                    id: "shelf".into(),
                     at: [g.shelf_x, g.shelf_y],
                     axis: HandleAxis::Free,
-                    help: "Where the shelf turns into the slope: shelf length and height.",
+                    help: "Where the shelf turns into the slope: shelf length and height.".into(),
                 },
                 Handle {
-                    id: "slope end",
+                    id: "slope end".into(),
                     at: [ex, ey],
                     axis: HandleAxis::Free,
-                    help: "Inner top corner of the bottom slot duct: duct length and slot height.",
+                    help: "Inner top corner of the bottom slot duct: duct length and slot height.".into(),
                 },
             ],
             readouts: vec![

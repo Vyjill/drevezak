@@ -10,18 +10,19 @@ In v1:
 
 | Feature | Notes |
 |---|---|
-| Enclosure type selection | Sealed, vented, 4th-order bandpass, 6th-order bandpass; X1, mirrored double X1, MTB, F1 |
+| Enclosure type selection | Sealed, vented, 4th-order bandpass, 6th-order bandpass, folded rear-loaded horn, split-path paraflex (added after v1, 2026-12-14); X1, mirrored double X1, MTB, F1 |
 | Acoustic diagram | Hornresp-like drawing of the acoustic circuit, for every enclosure type, values updating live |
 | Driver selection | Built-ins + user library + editor with derived values, as in the prototypes; imports `prototypes/drivers.json` |
 | 2D section | Live drag handles, plus typed values and sliders |
 | 3D view | Cheap: the 2D section extruded, plus drivers and ports; updates live |
-| Charts | Every prototype curve: SPL, power, phase, group delay, impedance, excursion, air velocity, max SPL |
+| Charts | Every prototype curve: SPL, power, phase, group delay, impedance, excursion, air velocity, max SPL. Any chart opens full screen with zoom and pan (added after v1, 2026-12-14) |
 | Comparison | Named snapshots overlaid on the charts; 1 / 2 / 4 / 8-cabinet overlay |
 | Read-outs and warnings | Net volumes, tunings, "driver does not fit", "volume ≤ 0" |
 | Drive settings | Voltage or power, cabinet count, frequency range |
 | Save/load, undo | Project files; undo and redo |
 | Losses | Box leakage (Ql) and vent loss (Qp) |
 | Help | A description for every parameter and element, shown as tooltips |
+| Enclosure editor | Added after v1, 2026-12-14: write a cabinet in the description language (`docs/enclosure-language.md`), with a live section, 3D view and diagram. First slice: simple boxes; built-in types not editable yet |
 | Release | Installers for Windows and Linux built in CI; third-party licence notices bundled |
 
 Deferred:
@@ -61,6 +62,8 @@ Each enclosure type in `drevezak-cabinets` provides:
 - Geometry is ported from the prototypes (`volumes()`, `slope_geometry()`, …). Tests compare it with fixtures generated from the prototypes, as `tests/test_prototypes.py` does for the solver.
 - Classic types (sealed, vented, bandpass) are volume-first, like WinISD and Hornresp: litres and tunings in, dimensions out of adjustable proportions, so the section and 3D still work.
 - Custom types (X1, mirrored, MTB, F1) are dimension-first: their shape defines them.
+- The folded rear-loaded horn is dimension-first too, with no prototype behind it: its tests check the chamber volume against the section, and its tuning read-out against the solved impedance.
+- The split-path paraflex is dimension-first, with no prototype either. It is drawn as a top view (`Section.plan`), which the 3D view stands up. Its tests check the cone chamber against the section, the junction of both paths at the mouth, and the path-length read-outs.
 
 ## Acoustic diagram
 
@@ -101,6 +104,8 @@ No solver change is needed: the enclosure type adds `branch` elements. Both foll
 - **Not covered in v1:**
   - **Sealed chambers** get no leakage term: they are airtight by design, and in Small's closed-box theory absorption (stuffing, v2) dominates instead.
   - **Distributed chambers** (Par segments, as in the mirrored and MTB cone chambers) get none either.
+- **Folded rear-loaded horn:** leakage on the rear chamber and vent loss at the line's throat, both at the chamber's resonance with the line (the tuning read-out), with M the mass of the whole line.
+- **Split-path paraflex:** leakage on the cone chamber and loss at the long path's start, both at the chamber's resonance with the long path; loss at the bay's start, at the short path's quarter wave. M is each path's mass.
 
 ## Project state
 
@@ -114,6 +119,10 @@ One object holds everything: enclosure type, parameters, driver, drive, losses, 
 - **Comparison:** a snapshot is a named copy of the solver input, shown dashed on the charts. Snapshots are saved in the project; their curves are recomputed at the current frequency range. At most 5, each with a fixed colour slot for its whole life.
 - **Units:** the UI shows mm, L, cm² and Hz. Specs sent to the solver are SI.
 - **Driver library:** built-ins ship with the app. User drivers live in the app-data folder (through Tauri), or in local storage when running in a browser during development.
+- **User enclosure types** (format version 2):
+  - the project stores the source of each one it uses, in `sources`, so a project file opens without the library;
+  - the library, `enclosures.json` (or local storage), lists the user's types for the Enclosure menu;
+  - choosing a library type copies its source into the project; after that, the project's copy wins.
 
 ## Milestones
 
@@ -126,7 +135,7 @@ One object holds everything: enclosure type, parameters, driver, drive, losses, 
 | 5 | Release | CI builds installers (Tauri's GitHub Action, Windows and Linux runners); `cargo-about` and an npm equivalent bundle third-party licence notices; every parameter has help text | Written, not yet run on GitHub. Notices: `scripts/notices.sh`. Unsigned |
 
 Third-party licences:
-- The WASM solver's crates and the bundled npm packages (Svelte runtime, clsx, uPlot, three.js, Tauri's JS API) are MIT, Apache-2.0, BSD or Unicode-3.0.
+- The WASM solver's crates and the bundled npm packages (Svelte runtime, clsx, uPlot, three.js, CodeMirror 6 and its Lezer and helper packages, Tauri's JS API) are MIT, Apache-2.0, BSD or Unicode-3.0.
 - The Tauri shell adds MPL-2.0 crates. `cssparser`, `selectors` and `dtoa-short` only run at build time, inside a proc-macro. `option-ext` (via `dirs`) is linked into the binary: every Tauri app carries it.
 - Policy: any licence except GPL and AGPL (decision below). All of the above allow distributing the binaries with drevezak's own code under MIT-0, as long as the installers include the notices. `scripts/notices.sh` writes them; the release build ships them next to the app.
 
@@ -136,7 +145,9 @@ Third-party licences:
 - **Linux AppImage.** It bundles WebKitGTK and GTK. Their licence (LGPL) is allowed, but their notices are not in `THIRD-PARTY-NOTICES.txt`, which covers only crates and npm packages. Ship .deb and .rpm only (they depend on the system's copies), or add the LGPL notices and a source offer.
 - **The desktop window under WSL.** The Tauri build starts, but its window never appeared under WSLg in testing. WebKitGTK cannot open `/dev/dri` there, and the cause was not established. Check the shell once on a real desktop before the first release.
 - **macOS.** Possible with Tauri, but it needs an Apple developer account (paid) for notarisation, or Gatekeeper blocks the app.
-- **Presets of other people's designs.** The X1 (Rog Mogale) and MTB-246 enclosure types ship with names and default dimensions taken from their designers' drawings. Before release, check that publishing them is fine, or give them neutral names and dimensions.
+- **Presets of other people's designs.** The X1 (Rog Mogale) and MTB-246 enclosure types ship with names and default dimensions taken from their designers' drawings.
+  - MTB-246: kept as is (author's decision, 2026-12-14): it is cited, and the use is non-profit. Marc.O publishes it for personal builds.
+  - X1: before release, check that publishing it is fine, or give it a neutral name and dimensions.
 
 ## Decisions
 
@@ -157,4 +168,16 @@ Third-party licences:
 | Classic types use round ports | Volume-first types need one port shape to size from; round is the common case. Slots stay in the custom types. |
 | Losses checkboxes, plus Ql and Qp sliders, per project | Losses change peak heights visibly; comparing with and without them is part of exploring. |
 | `app/src-tauri` outside the Cargo workspace | Tauri needs a newer Rust than the workspace's `rust-version` (1.85), which would otherwise hold its dependencies back. |
+| MTL-46 as a generic folded rear-loaded horn; its dimensions outside the repo | Marc.O's MTL-46 plan is "all rights reserved" and for his forum's members. The type has neutral defaults; the author keeps a private project file with the plan's dimensions. |
+| Paraflex plans as a generic split-path type; their dimensions outside the repo (2026-12-14) | Same reason as the MTL-46: the plan the type was built from stays private. The type has neutral defaults. Built from today's elements: both paths meet at one node, so no new solver element (N-port, Y matrix) was needed. |
+| Full-screen charts cover the main area, not the window (2026-12-14) | The controls stay usable, so the zoomed chart follows the sliders live. Gestures: drag a box (or along one axis) to zoom, wheel for frequency, Shift+wheel for level, right-drag to pan as in the 3D view, double-click to fit, Esc to close. |
+| Chart zoom resets each time a chart opens (2026-12-14) | Simplest, and never shows a stale view after the design changed. The zoom lives in the scale range functions, so live updates keep it while the chart is open. An x zoom refits the level to the frequencies on screen. |
+| Private designs built into local builds only | The author wants their private designs at hand in their own app. A Vite plugin reads project files from a folder outside the repo (`drevezak-private`, or `DREVEZAK_PRIVATE`) into a "Private designs…" menu. CI has no such folder, so releases carry none. |
+| Horn tuning read-out solved with the line as exact ducts | The line holds about as much air as the chamber, which puts a lumped Helmholtz estimate well off. Solving X(f) = 1/(ωC) for the line's input reactance lands within 1 % of the solved impedance minimum. |
 | Notices list exactly what ships | A Vite plugin records the packages in the bundle. Svelte's runtime is included, its compiler is not, and nothing is guessed from `package.json`. |
+| Enclosure editor: a modal dialog over most of the window (2026-12-14) | The author's request. Code on the left; section, 3D and diagram stacked on the right; errors and read-outs under each side. The section is not draggable there: handles move the project's values, and the editor previews its own. |
+| CodeMirror 6, loaded on demand | Modular and MIT; only highlighting, lint, search and history are used. A separate 360 kB chunk, fetched when the editor first opens. Monaco is several MB. |
+| Preview rebuilt 150 ms after typing stops, keeping the last good one | A rebuild analyses, builds and solves the source: 1.1 ms for the slot template at 400 frequencies (Node, measured 2026-12-14; `analyze` alone 0.13 ms). While the source has errors the preview stays, faded, and the errors list under the code. |
+| Save keeps the editor open | Writing a cabinet is iterative: save, look at the charts behind, go on. Close asks before dropping unsaved text. Saving switches the project to the type, as one undo step. |
+| User types may not reuse a built-in id; saving a new type over an existing user id replaces it, with a notice | Ids key the project's values and sources. A notice is enough: the replaced source is still in any project that used it. |
+| Project format version 2 (`sources`) | Older apps refuse version 2 files rather than open a project whose enclosure they cannot build. Version 1 files load unchanged. |

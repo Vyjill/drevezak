@@ -38,6 +38,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "drevezak-lang"
+version = "0.1.0"
+dependencies = [
+ "drevezak-cabinets",
+ "drevezak-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "drevezak-py"
 version = "0.1.0"
 dependencies = [
@@ -52,6 +62,7 @@ version = "0.1.0"
 dependencies = [
  "drevezak-cabinets",
  "drevezak-core",
+ "drevezak-lang",
  "js-sys",
  "serde",
  "serde-wasm-bindgen",

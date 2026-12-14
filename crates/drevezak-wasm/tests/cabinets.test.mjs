@@ -23,7 +23,7 @@ function project(type, cabinets = 1) {
 }
 
 test("schemas list every enclosure type with usable parameters", () => {
-  assert.deepEqual(types.map((t) => t.id), ["sealed", "vented", "bandpass4", "bandpass6", "x1", "mirrored", "mtb", "f1"]);
+  assert.deepEqual(types.map((t) => t.id), ["sealed", "vented", "bandpass4", "bandpass6", "rlh", "paraflex", "x1", "mirrored", "mtb", "f1"]);
   for (const t of types) {
     assert.ok(t.params.length > 0 && t.presets.length > 0 && t.description, t.id);
     for (const p of t.params) {
@@ -36,7 +36,7 @@ test("schemas list every enclosure type with usable parameters", () => {
 
 test("built-in drivers load and derive", () => {
   assert.equal(drivers[0].name, "RCF LF18G401");
-  assert.equal(drivers.length, 10);
+  assert.equal(drivers.length, 12);
   const info = driverInfo(drivers[0]);
   assert.deepEqual(info.problems, []);
   assert.deepEqual(info.derived.map((r) => r.label), ["Mms", "Bl", "Cms", "Rms", "Qts", "Vd", "EBP"]);

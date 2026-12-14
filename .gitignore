@@ -36,3 +36,5 @@ Thumbs.db
 
 # Windows download markers (files copied into WSL)
 *:Zone.Identifier
+
+designs/

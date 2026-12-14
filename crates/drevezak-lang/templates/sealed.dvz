@@ -1,0 +1,57 @@
+drevezak 1
+
+## A sealed box: drivers on the front baffle, side by side across the width.
+enclosure sealed_box "Sealed box"
+
+view "Side section: back on the left, front on the right"
+
+group "Box (internal)"
+## Internal depth, back to front.
+param depth "Depth" = 500 mm in 150..1200
+## Internal height, floor to top.
+param height "Height" = 650 mm in 200..1500
+## Internal width: the extent across the section.
+param width "Width" = 560 mm in 200..1500
+
+group "Drivers"
+## Drivers per cabinet, side by side across the width, wired in parallel.
+param drivers "Drivers" = 1 in 1..4
+
+group "Construction"
+## Thickness of every panel.
+param t "Panel thickness" = 18 mm in 9..40
+
+extrude width
+box rect((0, 0), (depth, height)) panels t
+
+text "back" at (0, -30 mm)
+text "front" at (depth, -30 mm) anchor (1, 0)
+
+## The outer face of the front panel, where the drivers sit.
+let baffle = segment((depth + t, 0), (depth + t, height))
+
+driver woofer front open rear cavity
+  count drivers
+  at baffle.at(50 %) normal (-1, 0)
+
+## Its volume: the box minus the drivers' displacement.
+chamber cavity = rect((0, 0), (depth, height))
+
+## The closed-box resonance and Q, per driver.
+let fit = sealed_resonance(cavity.volume / drivers)
+
+readout "Cabinet (inside)" = "{width / 1 mm:.0} × {height / 1 mm:.0} × {depth / 1 mm:.0} mm (W × H × D)"
+readout "Cabinet (outside)" = "{(width + 2 * t) / 1 mm:.0} × {(height + 2 * t) / 1 mm:.0} × {(depth + 2 * t) / 1 mm:.0} mm"
+readout "Box" = "{cavity.volume} net, fc {fit.fc}, Qtc {fit.qtc:.2}"
+
+warn cavity.volume <= 1 L on cavity: "The drivers fill the box: make it bigger"
+warn width < drivers * (woofer.cutout + 10 mm): "Box too narrow for {drivers} × {woofer.cutout} cutouts side by side"
+warn height < woofer.cutout + 10 mm: "Baffle too short for the {woofer.cutout} cutout"
+warn depth + t < woofer.depth + 10 mm: "Box too shallow for the {woofer.depth} driver depth"
+
+## Top front inside corner: box depth and height, width kept.
+handle corner at (depth, height) moves depth, height
+
+preset "Defaults"
+preset "Small"
+  depth = 400 mm, height = 540 mm, width = 540 mm

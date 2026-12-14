@@ -1,12 +1,12 @@
 <script lang="ts">
   // The cabinet section, true to scale (panels are drawn at their real thickness), with drag
-  // handles. A drag calls the enclosure type's `drag`, then the app re-evaluates; a whole
-  // drag is one undo step.
+  // handles unless `interactive` is false. A drag calls the enclosure type's `drag`, then the
+  // app re-evaluates; a whole drag is one undo step.
   import { solverInput } from "../lib/project";
   import { drag, type Evaluation, type Handle, type Point } from "../lib/solver";
   import { app } from "../lib/state.svelte";
 
-  let { ev }: { ev: Evaluation } = $props();
+  let { ev, interactive = true }: { ev: Evaluation; interactive?: boolean } = $props();
 
   const s = $derived(ev.section);
   const b = $derived(s.bounds);
@@ -60,7 +60,7 @@
           {/if}
         {/if}
       {/each}
-      {#each ev.handles as h (h.id)}
+      {#each interactive ? ev.handles : [] as h (h.id)}
         <g
           class="handle"
           class:active={active?.id === h.id}

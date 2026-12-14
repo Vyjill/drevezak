@@ -74,7 +74,7 @@ def validate(s: DriverSpec) -> list[str]:
     return problems
 
 
-# Manufacturer datasheets; estimated values are flagged in the note.
+# Manufacturer datasheets, or a published measurement where there is none; estimated values are flagged in the note.
 BUILTIN: tuple[DriverSpec, ...] = (
     DriverSpec("RCF LF18G401", 33, 4.8, 1.8, 0.30, 7.6, 268, 1220, 9, 900, 424, 205, 7,
                "RCF datasheet"),
@@ -96,6 +96,11 @@ BUILTIN: tuple[DriverSpec, ...] = (
                "B&C datasheet"),
     DriverSpec("LaVoce SAN214.50", 33, 5.2, 4.7, 0.29, 6.14, 218, 1690, 15.4, 1700, 495, 259, 10.3,
                "LaVoce datasheet; cutout estimated"),
+    DriverSpec("18 Sound 15NMB1000 (8 Ω)", 46, 5.3, 0.89, 0.24, 8.3, 124, 855, 6.5, 900, 357, 174, 4,
+               "18 Sound datasheet; displacement estimated"),
+    DriverSpec("the box 15LB100-8W", 40.9, 5.5, 1.4, 0.35, 7.13, 113.5, 895, 6, 500, 355, 170, 5,
+               "No datasheet: T/S from a 2012 paforum.de measurement, Sd derived from Vas and Cms; "
+               "Xmax, cutout, depth and displacement estimated"),
 )
 
 

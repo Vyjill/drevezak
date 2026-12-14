@@ -117,11 +117,12 @@ impl DriverSpec {
     }
 }
 
-/// The built-in drivers: manufacturer datasheets, estimated values flagged in `note`.
-/// Same list as the prototypes' `BUILTIN`; the first one is the default.
+/// The built-in drivers: manufacturer datasheets, or a published measurement where there is
+/// none; estimated values flagged in `note`. Same list as the prototypes' `BUILTIN`; the first
+/// one is the default.
 pub fn builtin_drivers() -> Vec<DriverSpec> {
     #[rustfmt::skip]
-    let rows: [(&str, [f64; 12], &str); 10] = [
+    let rows: [(&str, [f64; 12], &str); 12] = [
         ("RCF LF18G401", [33.0, 4.8, 1.8, 0.30, 7.6, 268.0, 1220.0, 9.0, 900.0, 424.0, 205.0, 7.0],
          "RCF datasheet"),
         ("B&C 18SW115-8", [32.0, 5.3, 1.9, 0.32, 5.6, 187.0, 1210.0, 14.0, 1700.0, 422.0, 242.0, 6.0],
@@ -142,6 +143,10 @@ pub fn builtin_drivers() -> Vec<DriverSpec> {
          "B&C datasheet"),
         ("LaVoce SAN214.50", [33.0, 5.2, 4.7, 0.29, 6.14, 218.0, 1690.0, 15.4, 1700.0, 495.0, 259.0, 10.3],
          "LaVoce datasheet; cutout estimated"),
+        ("18 Sound 15NMB1000 (8 Ω)", [46.0, 5.3, 0.89, 0.24, 8.3, 124.0, 855.0, 6.5, 900.0, 357.0, 174.0, 4.0],
+         "18 Sound datasheet; displacement estimated"),
+        ("the box 15LB100-8W", [40.9, 5.5, 1.4, 0.35, 7.13, 113.5, 895.0, 6.0, 500.0, 355.0, 170.0, 5.0],
+         "No datasheet: T/S from a 2012 paforum.de measurement, Sd derived from Vas and Cms; Xmax, cutout, depth and displacement estimated"),
     ];
     rows.iter()
         .map(|&(name, [fs, re, le, qes, qms, vas, sd, xmax, pe, cutout, depth, displacement], note)| DriverSpec {

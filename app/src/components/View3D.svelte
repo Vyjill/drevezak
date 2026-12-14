@@ -1,7 +1,8 @@
 <script lang="ts">
   // Cheap 3D: the section extruded along z. Panels and walls become slabs of their real
   // thickness, vents translucent volumes, drivers a basket and a magnet; the near side panel
-  // is left off so the inside shows. Rebuilt on every change; the camera is kept unless the
+  // is left off so the inside shows. A top view (section.plan) is stood up: its z becomes the
+  // height, and the open side the top. Rebuilt on every change; the camera is kept unless the
   // enclosure type changes.
   import { onMount } from "svelte";
   import * as THREE from "three";
@@ -23,9 +24,18 @@
 
   const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+  const probe = document.createElement("canvas").getContext("2d");
+
+  /** Returns CSS colour `color` as an opaque rgb() or #rrggbb that three.js parses. Goes through
+   * a canvas because the minifier rewrites rgba() as #rrggbbaa, which three.js rejects. */
+  function opaque(color: string): string {
+    if (!probe) return color;
+    probe.fillStyle = color;
+    return String(probe.fillStyle).replace(/rgba\(([^)]+),\s*[\d.]+\)/, "rgb($1)");
+  }
+
   function material(color: string, opacity = 1): THREE.Material {
-    const c = new THREE.Color();
-    c.setStyle(color.startsWith("rgba") ? color.replace(/rgba\(([^)]+),\s*[\d.]+\)/, "rgb($1)") : color);
+    const c = new THREE.Color().setStyle(opaque(color));
     return new THREE.MeshStandardMaterial({ color: c, transparent: opacity < 1, opacity, roughness: 0.8, metalness: 0.05, depthWrite: opacity === 1 });
   }
 
@@ -54,6 +64,8 @@
       if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
     content.clear();
+    // a top view's y runs from the front to the back: turn it so z points up and y away
+    content.rotation.x = s.plan ? -Math.PI / 2 : 0;
     const mats = {
       panel: material(css("--panel")),
       wall: material(css("--wall")),
@@ -106,7 +118,7 @@
 
   function frame(s: Section) {
     const [x0, y0, x1, y1] = outline(s);
-    const centre = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, s.depth / 2);
+    const centre = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, s.depth / 2).applyEuler(content.rotation);
     const radius = Math.hypot(x1 - x0, y1 - y0, s.depth) / 2;
     const half = THREE.MathUtils.degToRad(camera.fov / 2);
     const fit = Math.min(Math.tan(half), Math.tan(half) * camera.aspect);

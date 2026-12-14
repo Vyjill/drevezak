@@ -16,8 +16,10 @@
       <li><b>Parameters</b> on the left: drag a slider or type a value. Hover a label for what it does.</li>
       <li><b>Section</b>: drag the red handles. Every change updates the read-outs, warnings, diagram, 3D view and charts at once.</li>
       <li><b>Snapshots</b> keep a design's curves, dashed, while you change it. <b>Overlay</b> shows 1, 2, 4 and 8 cabinets.</li>
+      <li><b>Charts</b>: the corner button or a double-click opens one full screen, still live as you change the design. Drag a box to zoom, wheel to zoom the frequency (Shift: the level), right-drag to pan, double-click to fit, Esc to close.</li>
       <li><b>Undo</b> Ctrl+Z, <b>redo</b> Ctrl+Shift+Z or Ctrl+Y, <b>save</b> Ctrl+S, <b>open</b> Ctrl+O. A project file stores the driver's values too.</li>
       <li><b>Drivers</b>: edit one, save it to your drivers, or import a <code>drivers.json</code> list.</li>
+      <li><b>Your own enclosures</b>: New enclosure… writes one in drevezak's description language, from a template, with the section, 3D view and diagram following as you type. Errors show in the text and under it. Save adds it to the Enclosure menu; Edit enclosure… reopens it. A project file carries the enclosures it uses.</li>
     </ul>
 
     <h3>What is simulated</h3>

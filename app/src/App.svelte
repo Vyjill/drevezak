@@ -5,6 +5,7 @@
   import Diagram from "./components/Diagram.svelte";
   import DrivePanel from "./components/DrivePanel.svelte";
   import DriverPanel from "./components/DriverPanel.svelte";
+  import EnclosureEditor from "./components/EnclosureEditor.svelte";
   import Help from "./components/Help.svelte";
   import ParamControls from "./components/ParamControls.svelte";
   import Readouts from "./components/Readouts.svelte";
@@ -18,11 +19,13 @@
 
   let toolbar: Toolbar;
   let help = $state(false);
+  /** The enclosure editor: closed (undefined), on a new type (null), or on a user type. */
+  let editing = $state<string | null | undefined>(undefined);
   let view = $state<"diagram" | "3d">("diagram");
 
   const input = $derived(solverInput($state.snapshot(app.project)));
   const ev = $derived(evaluate(input));
-  const schema = $derived(schemaOf(app.project.enclosure));
+  const schema = $derived(schemaOf(app.project.enclosure, app.project.sources));
 
   const overlay = $derived.by((): Overlay | null => {
     if (!app.project.overlay) return null;
@@ -46,6 +49,8 @@
   });
 
   function keys(e: KeyboardEvent) {
+    // a dialog (help, the enclosure editor) handles its own keys
+    if (document.querySelector("dialog[open]")) return;
     const typing = e.target instanceof HTMLInputElement && e.target.type !== "range" && e.target.type !== "checkbox";
     if (!(e.ctrlKey || e.metaKey)) return;
     const k = e.key.toLowerCase();
@@ -64,7 +69,7 @@
 <svelte:window onkeydown={keys} onbeforeunload={(e) => app.dirty && e.preventDefault()} />
 
 <div class="shell">
-  <Toolbar bind:this={toolbar} onhelp={() => (help = true)} />
+  <Toolbar bind:this={toolbar} onhelp={() => (help = true)} onedit={(id) => (editing = id)} />
   <aside>
     <p class="description">{schema.description}</p>
     <DriverPanel />
@@ -97,6 +102,7 @@
 </div>
 
 {#if help}<Help onclose={() => (help = false)} />{/if}
+{#if editing !== undefined}<EnclosureEditor id={editing} onclose={() => (editing = undefined)} />{/if}
 
 <style>
   .shell {
@@ -107,7 +113,8 @@
   .shell > :global(header) { grid-column: 1 / -1; }
   aside { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--border); }
   .description { margin: 0 2px; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
-  main { display: grid; grid-template-rows: minmax(220px, 36%) auto minmax(0, 1fr); gap: 8px; padding: 10px; min-height: 0; }
+  /* Positioned: a chart opened full screen covers it. */
+  main { position: relative; display: grid; grid-template-rows: minmax(220px, 36%) auto minmax(0, 1fr); gap: 8px; padding: 10px; min-height: 0; }
   .views { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 8px; min-height: 0; }
   .views > .panel { min-height: 0; display: flex; flex-direction: column; }
   .section :global(figure), .tab :global(figure) { border: none; padding: 0; }

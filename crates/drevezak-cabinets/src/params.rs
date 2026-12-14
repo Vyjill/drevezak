@@ -11,32 +11,32 @@ pub type Values = BTreeMap<String, f64>;
 /// One parameter, as the frontend shows it: the value displayed is the SI value × `scale`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Param {
-    pub key: &'static str,
-    pub label: &'static str,
-    pub group: &'static str,
-    pub unit: &'static str,
+    pub key: String,
+    pub label: String,
+    pub group: String,
+    pub unit: String,
     pub scale: f64,
     /// Display step: 1 mm, 0.5 L, … Integer parameters (counts) have step 1 and scale 1.
     pub step: f64,
     pub min: f64,
     pub max: f64,
     pub default: f64,
-    pub help: &'static str,
+    pub help: String,
 }
 
 /// A named parameter set.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Preset {
-    pub name: &'static str,
+    pub name: String,
     pub values: Values,
 }
 
 /// An enclosure type as the frontend sees it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Schema {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub description: &'static str,
+    pub id: String,
+    pub name: String,
+    pub description: String,
     pub params: Vec<Param>,
     pub presets: Vec<Preset>,
 }
@@ -94,8 +94,8 @@ macro_rules! parameters {
                 vec![$({
                     let (unit, scale, step) = $crate::params::Unit::$unit.display();
                     $crate::params::Param {
-                        key: stringify!($field), label: $label, group: $group, unit, scale, step,
-                        min: $min, max: $max, default: $default, help: $help,
+                        key: stringify!($field).into(), label: $label.into(), group: $group.into(), unit: unit.into(), scale, step,
+                        min: $min, max: $max, default: $default, help: $help.into(),
                     }
                 },)*]
             }

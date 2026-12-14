@@ -18,7 +18,7 @@ pub const INNER_END: f64 = 0.614;
 pub const OUTER_END: f64 = 8.0 / (3.0 * PI);
 
 /// Everything the frontend shows for one enclosure, derived from its parameters.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Build {
     pub network: NetworkSpec,
     /// Volts rms per cabinet, from the drive settings.
@@ -30,10 +30,10 @@ pub struct Build {
 }
 
 /// A section of one cabinet, SI, y up. The 3D view extrudes it by `depth` along z.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Section {
     /// What the section shows and from where, e.g. "Side section, front on the right".
-    pub view: &'static str,
+    pub view: String,
     /// Drawn in order; panels and walls are polylines of thickness `thickness`.
     pub shapes: Vec<Shape>,
     pub texts: Vec<Text>,
@@ -43,6 +43,10 @@ pub struct Section {
     pub depth: f64,
     /// x0, y0, x1, y1: the region to frame.
     pub bounds: [f64; 4],
+    /// A top view: the 3D view stands the extrusion up (z becomes the height) instead of
+    /// laying it along the width.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub plan: bool,
 }
 
 /// A polygon (air, driver parts) or a polyline (panels, walls).
@@ -79,7 +83,7 @@ pub enum ShapeKind {
 /// left, [0.5, 1] the middle of its bottom edge.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Text {
-    pub text: &'static str,
+    pub text: String,
     pub at: P,
     pub anchor: P,
 }
@@ -98,10 +102,10 @@ pub struct Mount {
 /// A drag handle in section coordinates. `axis` restricts how it moves.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Handle {
-    pub id: &'static str,
+    pub id: String,
     pub at: P,
     pub axis: HandleAxis,
-    pub help: &'static str,
+    pub help: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -208,6 +212,40 @@ impl Vent {
     }
 }
 
+/// Returns the lowest frequency (Hz) at which chamber `volume` resonates with the line
+/// `ducts`, given as (area, length) from the chamber to the mouth, end corrections included.
+/// That is where the line's input reactance X equals the chamber's 1 / (ωC), with lossless
+/// ducts and the mouth as a pressure release. Unlike a lumped Helmholtz estimate, it holds
+/// when the line holds as much air as the chamber. If no resonance is found below 1 kHz,
+/// it returns 1 kHz.
+pub fn line_tuning(air: &Air, volume: f64, ducts: &[(f64, f64)]) -> f64 {
+    let compliance = volume / (air.rho * air.c * air.c);
+    let mismatch = |f: f64| {
+        let w = 2.0 * PI * f;
+        let x = ducts.iter().rev().fold(0.0, |x, &(area, length)| {
+            let z0 = air.rho * air.c / area;
+            let t = (w / air.c * length).tan();
+            z0 * (x + z0 * t) / (z0 - x * t)
+        });
+        x - 1.0 / (w * compliance)
+    };
+    // mismatch rises from -∞ to +∞ below the line's first pole: the first sign change is the root
+    let mut f = 1.0;
+    while f < 1000.0 {
+        let next = f * 1.01;
+        if mismatch(next) >= 0.0 {
+            let (mut lo, mut hi) = (f, next);
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if mismatch(mid) < 0.0 { lo = mid } else { hi = mid }
+            }
+            return 0.5 * (lo + hi);
+        }
+        f = next;
+    }
+    1000.0
+}
+
 /// Returns the length of `count` separate round or square vents of area `area_one` that tunes
 /// volume `volume` to `fb`; negative if the end corrections alone tune it lower.
 pub fn vent_length(air: &Air, volume: f64, fb: f64, area_one: f64, count: u32) -> f64 {
@@ -286,30 +324,47 @@ impl Net {
         }
     }
 
+    /// Adds a branch from node `a` to node `b`: resistance, mass and, if given, compliance in
+    /// series.
+    pub fn branch(&mut self, a: &str, b: &str, resistance: f64, mass: f64, compliance: Option<f64>, label: &str) {
+        self.elements.push(ElementSpec::Branch {
+            a: a.into(),
+            b: b.into(),
+            resistance,
+            mass,
+            compliance,
+            label: Some(label.into()),
+        });
+    }
+
+    /// Adds a lossless duct of area `area` and length `length` from node `a` to node `b`.
+    pub fn duct(&mut self, a: &str, b: &str, area: f64, length: f64, label: &str) {
+        self.elements.push(ElementSpec::Duct { a: a.into(), b: b.into(), area, length, label: Some(label.into()) });
+    }
+
+    /// Adds the loss of opening `name`, of acoustic mass `mass`, leaving node `node`:
+    /// R = 2π `fb` M / Qp in series, into node "{name} inlet". Returns the node the opening
+    /// continues from: that inlet, or `node` itself if vent loss is off.
+    pub fn vent_loss(&mut self, node: &str, mass: f64, fb: f64, name: &str) -> String {
+        let Some(qp) = self.losses.qp else { return node.to_owned() };
+        let inlet = format!("{name} inlet");
+        self.elements.push(ElementSpec::Branch {
+            a: node.into(),
+            b: inlet.clone(),
+            resistance: 2.0 * PI * fb * mass / qp,
+            mass: 0.0,
+            compliance: None,
+            label: Some(format!("{name} loss, Qp {qp}")),
+        });
+        inlet
+    }
+
     /// Adds vents `v` from node `node`, radiating as `name`; `fb` is the tuning their loss
     /// is defined at: R = 2π fb M / Qp in series, M the vents' acoustic mass.
     pub fn vent(&mut self, node: &str, v: &Vent, fb: f64, name: &str) {
         let mouth = format!("{name} mouth");
-        let mut inlet = node.to_owned();
-        if let Some(qp) = self.losses.qp {
-            let mass = self.air.rho * v.acoustic_length() / v.area();
-            inlet = format!("{name} inlet");
-            self.elements.push(ElementSpec::Branch {
-                a: node.into(),
-                b: inlet.clone(),
-                resistance: 2.0 * PI * fb * mass / qp,
-                mass: 0.0,
-                compliance: None,
-                label: Some(format!("{name} loss, Qp {qp}")),
-            });
-        }
-        self.elements.push(ElementSpec::Duct {
-            a: inlet,
-            b: mouth.clone(),
-            area: v.area(),
-            length: v.duct_length(),
-            label: Some(name.into()),
-        });
+        let inlet = self.vent_loss(node, self.air.rho * v.acoustic_length() / v.area(), fb, name);
+        self.duct(&inlet, &mouth, v.area(), v.duct_length(), name);
         self.radiator(&mouth, v.area(), v.count / v.group.max(1), name);
     }
 }

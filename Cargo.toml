@@ -12,6 +12,7 @@ license = "MIT-0"
 [workspace.dependencies]
 drevezak-cabinets = { path = "crates/drevezak-cabinets" }
 drevezak-core = { path = "crates/drevezak-core" }
+drevezak-lang = { path = "crates/drevezak-lang" }
 js-sys = "0.3"
 libm = "0.2.16"
 num-complex = "0.4.6"

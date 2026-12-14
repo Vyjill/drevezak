@@ -1,0 +1,55 @@
+drevezak 1
+
+## A box vented by a full-width slot along the floor.
+enclosure slot_box "Slot-vented box"
+
+view "Side section: back on the left, front on the right"
+
+group "Box (internal)"
+## Internal depth, back to front.
+param depth "Depth" = 600 mm in 200..1200
+## Internal height, floor to top panel.
+param height "Height" = 700 mm in 200..1500
+## Internal width. The slot spans all of it.
+param width "Width" = 600 mm in 200..1500
+
+group "Slot"
+## Height of the slot along the floor.
+param slot_h "Height" = 80 mm in 10..250
+## Length of the slot duct, front panel included.
+param slot_l "Length" = 350 mm in 20 mm..depth
+
+group "Construction"
+## Thickness of every panel.
+param t "Panel thickness" = 18 mm in 9..40
+
+extrude width
+box rect((0, 0), (depth, height)) panels t
+
+text "back" at (0, -30 mm)
+text "front" at (depth, -30 mm) anchor (1, 0)
+
+## Where the slot starts, inside the box.
+let slot_x = depth + t - slot_l
+## The front panel above the slot, where the driver sits.
+let baffle = segment((depth + t, slot_h + t), (depth + t, height))
+## The wall above the slot.
+wall shelf = path((slot_x, slot_h + t / 2), (depth, slot_h + t / 2))
+
+driver woofer front open rear cavity
+  at baffle.at(50 %) normal (-1, 0)
+
+## The box minus the slot and the wall above it.
+chamber cavity = poly((0, 0), (slot_x, 0), (slot_x, slot_h + t), (depth, slot_h + t), (depth, height), (0, height))
+
+vent port from cavity = slot(rect((slot_x, 0), (depth + t, slot_h)))
+
+readout "Box" = "{cavity.volume} net, tuned {port.tuning}"
+readout "Slot" = "{slot_h} × {width}, {slot_l} long"
+
+warn cavity.volume <= 1 L on cavity: "The slot fills the box: make it bigger"
+warn baffle.length < woofer.cutout + 10 mm: "Baffle too short for the {woofer.cutout} cutout"
+warn depth + t < woofer.depth + 10 mm: "Box too shallow for the {woofer.depth} driver depth"
+
+## Inner top corner of the slot duct: its length and height.
+handle slot_corner at (slot_x, slot_h + t / 2) moves slot_l, slot_h

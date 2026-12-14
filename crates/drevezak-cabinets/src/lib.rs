@@ -10,12 +10,16 @@
 //!   net litres and tunings in, dimensions out of adjustable proportions.
 //! - Custom types ([`X1`], [`Mirrored`], [`Mtb`], [`F1`]) are dimension-first, ported from the
 //!   numpy prototypes in `prototypes/` and tested against them.
+//! - [`Rlh`], the folded rear-loaded horn, and [`Paraflex`], the split-path paraflex, are
+//!   dimension-first too, with no prototype behind them.
 
 mod build;
 mod classic;
 mod driver;
-mod geometry;
+pub mod geometry;
+mod paraflex;
 mod params;
+mod rlh;
 pub mod spec;
 mod wedge;
 mod x1;
@@ -23,12 +27,17 @@ mod x1;
 #[cfg(test)]
 mod tests;
 
-pub use build::{Build, Drive, DriveMode, Handle, HandleAxis, Losses, Mount, Readout, Section, Shape, ShapeKind, Text};
+pub use build::{
+    Build, Drive, DriveMode, Handle, HandleAxis, Losses, Mount, Net, Readout, Section, Shape, ShapeKind, Text, Vent,
+};
+pub use build::{INNER_END, OUTER_END, drive_readout, line_tuning, vent_length};
 pub use classic::{Bandpass4, Bandpass6, Sealed, Vented};
-pub use driver::{DriverSpec, builtin_drivers};
+pub use driver::{DriverSpec, Mounting, builtin_drivers};
+pub use paraflex::Paraflex;
 pub use params::{Param, Preset, Schema, Values};
+pub use rlh::Rlh;
 pub use spec::{AirSpec, DriverParams, ElementSpec, NetworkSpec};
-pub use wedge::{F1, Mirrored, Mtb};
+pub use wedge::{F1, Mirrored, Mtb, sealed_resonance};
 pub use x1::X1;
 
 /// An enclosure type: its parameters, how to build it, and how its drag handles move it.
@@ -49,8 +58,8 @@ pub trait Enclosure: Sync {
 }
 
 /// Every enclosure type, in menu order.
-pub fn enclosures() -> [&'static dyn Enclosure; 8] {
-    [&Sealed, &Vented, &Bandpass4, &Bandpass6, &X1, &Mirrored, &Mtb, &F1]
+pub fn enclosures() -> [&'static dyn Enclosure; 10] {
+    [&Sealed, &Vented, &Bandpass4, &Bandpass6, &Rlh, &Paraflex, &X1, &Mirrored, &Mtb, &F1]
 }
 
 /// Returns the enclosure type whose schema id is `id`, if any.

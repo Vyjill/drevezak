@@ -9,7 +9,8 @@ A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyo
 | Solver | `crates/drevezak-core` (Rust) | Done. Matches the prototypes to ~1e-13. |
 | WASM bindings, for the GUI | `crates/drevezak-wasm` | Done. ~1 ms per full solve at 500 frequencies. |
 | Python bindings, for scripting and tests | `crates/drevezak-py`, package `drevezak` | Done. |
-| Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, X1, mirrored double X1, MTB, F1. Matches the prototypes. |
+| Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, folded rear-loaded horn, split-path paraflex, X1, mirrored double X1, MTB, F1. The custom types match the prototypes; the horn and the paraflex have none. |
+| Enclosure language | `crates/drevezak-lang` | First slice: simple boxes (sealed, vented, slot) written in the app's editor. Design and status: [docs/enclosure-language.md](docs/enclosure-language.md). |
 | App | `app/` (Svelte + Vite), `app/src-tauri` (Tauri v2) | v1 built. Plan and decisions: [docs/gui-v1.md](docs/gui-v1.md). |
 | Prototypes | `prototypes/` (numpy, PySide6) | Numerical reference: `tests/` checks the solver against them. |
 
@@ -39,28 +40,40 @@ npm run tauri build            # installers, into app/src-tauri/target/release/b
 In the app:
 - Pick an enclosure type and a preset in the toolbar, and a driver on the left.
 - Shape the cabinet with the sliders, typed values or the red handles on the section. Read-outs, warnings, acoustic diagram, 3D view and charts follow live.
+- Any chart opens full screen (its corner button, or a double-click) and stays live: drag a box to zoom, wheel to zoom the frequency (Shift: the level), right-drag to pan, double-click to fit, Esc to close.
 - Snapshots keep a design's curves on the charts while you change it. Help (toolbar) covers the rest.
+- New enclosure… (toolbar) opens the enclosure editor: write a cabinet in the description language, starting from a template, with the section, 3D view and acoustic diagram updating as you type. Save adds it to the Enclosure menu, under "Yours"; Edit enclosure… reopens it. Built-in types cannot be edited yet.
 
-The browser version keeps user drivers in local storage; the desktop app keeps them in `drivers.json` in its data folder. Both import the prototypes' `drivers.json`.
+The browser version keeps user drivers and enclosures in local storage; the desktop app keeps them in `drivers.json` and `enclosures.json` in its data folder. Both import the prototypes' `drivers.json`. A project file carries the sources of the enclosures it uses, so it opens anywhere.
+
+### Private designs
+
+For project files built from plans you may not publish. They stay out of the repo, and only your local builds show them.
+
+- Put the project files (`*.json`, saved by the app) in a folder named `drevezak-private` next to the repo, or set `DREVEZAK_PRIVATE` to another folder.
+- `make web` and `make gui` list them in the toolbar, under "Private designs…". A design opens as an untitled project.
+- The files are built into that copy of the app: don't share a build made with them. CI has no such folder, so release builds have none.
+- `make web` reloads when a listed file changes. A new file needs a restart.
 
 ## Layout
 
 ```
 crates/drevezak-core/   solver: elements, driver, network (MNA), charts; pure Rust
 crates/drevezak-cabinets/ enclosure types: parameters in, network, section, read-outs out
+crates/drevezak-lang/   the enclosure description language: parser, evaluator, templates
 crates/drevezak-wasm/   wasm-bindgen bindings: stateless, NetworkSpec in, Float64Arrays out
 crates/drevezak-py/     PyO3 bindings, built by maturin as drevezak._solver
 python/drevezak/        the Python package (scripting, notebooks, tests)
 app/                    the frontend (Svelte 5, TypeScript, uPlot, three.js)
 app/src-tauri/          the desktop shell; outside the Cargo workspace, own Cargo.lock
-Makefile                make gui, wasm, clean, distclean; runs on Linux and Windows
 Makefile                make gui, web, wasm, clean, distclean; runs on Linux and Windows
 scripts/build-wasm.mjs  builds crates/drevezak-wasm/pkg, an ES module the frontend imports (make wasm)
 scripts/notices.sh      third-party licence notices for the installers (cargo-about)
 .github/workflows/      ci.yml: every check below; release.yml: installers on a v* tag
 tests/                  solver vs prototypes, every cabinet × driver × 1/2/4 cabinets
 prototypes/             the numpy simulators: see prototypes/README.md
-docs/                   gui-v1.md: the GUI plan; transparent-front.md: infinity-mirror build notes
+docs/                   gui-v1.md: the GUI plan; enclosure-language.md: the language;
+                        transparent-front.md: infinity-mirror build notes
 ```
 
 ## Build and test
@@ -161,6 +174,19 @@ const moved = drag(project, "port", -0.3, 0.05);   // the values a drop there ch
 - `enclosureTypes()` gives each type's parameter schema (units, limits, defaults, help) and presets.
 - Values are SI; missing ones take their defaults. `drive` (default 2.83 V, 1 cabinet) and `losses` (default Ql 7, Qp 100) are optional.
 - `evaluate` does not throw on an unsolvable design: `charts` is then null and `error` says why.
+
+An enclosure written in the description language goes in the project's `source`; `enclosure` is then only a name.
+
+```ts
+import { analyze, enclosureTemplates, evaluate } from "drevezak-wasm";
+
+const source = enclosureTemplates()[0].source;
+const { diagnostics, schema } = analyze(source);   // located errors (UTF-16 offsets), schema or null
+const ev = evaluate({ ...project, enclosure: schema.id, source, values: schema.presets[0].values });
+```
+
+- A source with errors gives an empty build, null `charts`, and its first error in `error`.
+- `drag` works the same with a `source`.
 
 ## From Python (scripting, tests)
 

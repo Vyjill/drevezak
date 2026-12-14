@@ -1,11 +1,12 @@
 // The project: everything the user set, saved as JSON. Everything on screen derives from it.
 import type { Drive, DriverSpec, FrequencyRange, Losses, Project, Values } from "./solver";
 
-/** A solver input with every field given: what the app always sends and stores. */
-export type SolverInput = Required<Project>;
-import { builtinDrivers, enclosureTypes, schemaOf } from "./solver";
+/** A solver input with every field given but the source, which only user types have. */
+export type SolverInput = Required<Omit<Project, "source">> & Pick<Project, "source">;
+import { builtinDrivers, enclosureTypes, isBuiltin, schemaOf } from "./solver";
 
-export const PROJECT_VERSION = 1;
+/** 2 added `sources`. */
+export const PROJECT_VERSION = 2;
 
 /** A named copy of a project's solver inputs, overlaid dashed on the charts. */
 export interface Snapshot {
@@ -21,6 +22,8 @@ export interface ProjectState {
   enclosure: string;
   /** Parameter values per enclosure type, so switching type and back keeps each type's edits. */
   params: Record<string, Values>;
+  /** Sources of the user enclosure types the project uses, by id: the project needs no library. */
+  sources: Record<string, string>;
   driver: DriverSpec;
   drive: Drive;
   losses: Losses;
@@ -38,6 +41,7 @@ export function newProject(): ProjectState {
     version: PROJECT_VERSION,
     enclosure: enclosureTypes()[0].id,
     params: {},
+    sources: {},
     driver: structuredClone(builtinDrivers()[0]),
     drive: { mode: "volts", level: 2.83, cabinets: 1 },
     losses: { ...DEFAULT_LOSSES },
@@ -49,13 +53,14 @@ export function newProject(): ProjectState {
 
 /** Returns the values of `p`'s current enclosure type: its edits over the first preset. */
 export function currentValues(p: ProjectState): Values {
-  return { ...schemaOf(p.enclosure).presets[0].values, ...p.params[p.enclosure] };
+  return { ...schemaOf(p.enclosure, p.sources).presets[0].values, ...p.params[p.enclosure] };
 }
 
 /** Returns what the solver needs from `p`. */
 export function solverInput(p: ProjectState): SolverInput {
   return {
     enclosure: p.enclosure,
+    source: p.sources[p.enclosure],
     values: currentValues(p),
     driver: p.driver,
     drive: p.drive,
@@ -73,7 +78,7 @@ export function parseProject(text: string): ProjectState {
   if (raw.version > PROJECT_VERSION) {
     throw new Error(`Project file version ${raw.version} is newer than this app (${PROJECT_VERSION}): update drevezak`);
   }
-  if (!enclosureTypes().some((t) => t.id === raw.enclosure)) {
+  if (!isBuiltin(raw.enclosure) && typeof raw.sources?.[raw.enclosure] !== "string") {
     throw new Error(`Unknown enclosure type "${raw.enclosure}"`);
   }
   const base = newProject();

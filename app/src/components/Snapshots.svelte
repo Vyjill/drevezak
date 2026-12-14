@@ -14,7 +14,7 @@
     const n = snaps.length + 1;
     app.change((q) =>
       q.snapshots.push({
-        name: `${n}: ${schemaOf(p.enclosure).name.split(" (")[0]}, ${p.driver.name}`,
+        name: `${n}: ${schemaOf(p.enclosure, p.sources).name.split(" (")[0]}, ${p.driver.name}`,
         slot: free[0],
         visible: true,
         project: $state.snapshot(solverInput(p)),
@@ -26,6 +26,7 @@
     const s = $state.snapshot(snaps[i].project);
     app.change((q) => {
       q.enclosure = s.enclosure;
+      if (s.source !== undefined) q.sources[s.enclosure] = s.source;
       q.params[s.enclosure] = s.values;
       q.driver = s.driver;
       q.drive = s.drive;

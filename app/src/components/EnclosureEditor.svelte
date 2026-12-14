@@ -1,0 +1,211 @@
+<script lang="ts">
+  // The enclosure editor: the description language on the left, a live preview on the right
+  // (section, 3D, acoustic diagram) built with the project's driver, drive and losses. The
+  // preview keeps the last good build while the source has errors. Saving adds the type to the
+  // user's library and to the project, and switches the project to it; the dialog stays open.
+  import { onMount, untrack } from "svelte";
+
+  import type { CodeEditor } from "../lib/editor";
+  import { library } from "../lib/enclosures.svelte";
+  import { solverInput } from "../lib/project";
+  import { analyze, enclosureTemplates, evaluate, isBuiltin, type Analysis, type Evaluation } from "../lib/solver";
+  import { app } from "../lib/state.svelte";
+  import { confirmDiscard } from "../lib/storage";
+  import Diagram from "./Diagram.svelte";
+  import Readouts from "./Readouts.svelte";
+  import Section from "./Section.svelte";
+  import View3D from "./View3D.svelte";
+
+  /** `id`: the user type to edit, or null for a new one. */
+  let { id, onclose }: { id: string | null; onclose: () => void } = $props();
+
+  const templates = enclosureTemplates();
+  // read once: the dialog opens on one type, then keeps its own state
+  const opened = untrack(() => id);
+  const start = (opened && (app.project.sources[opened] ?? library.source(opened))) || templates[0].source;
+  /** The type as last saved, null before the first save. */
+  let current = $state(opened);
+  let text = $state(start);
+  /** The text as last loaded or saved, to tell whether it changed. */
+  let clean = $state(start);
+  let analysis = $state<Analysis>(analyze(start));
+  let preview = $state<Evaluation | null>(null);
+  let stale = $state(false);
+  let message = $state("");
+  let editor = $state.raw<CodeEditor | null>(null);
+  let host: HTMLDivElement;
+  let dialog: HTMLDialogElement;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const errors = $derived(analysis.diagnostics.filter((d) => d.severity === "error"));
+  const schema = $derived(errors.length ? null : analysis.schema);
+  const builtinId = $derived(schema !== null && isBuiltin(schema.id));
+  const replaces = $derived(schema !== null && schema.id !== current && library.source(schema.id) !== undefined);
+
+  /** Analyses `src`, shows its diagnostics, and rebuilds the preview if it has no errors. */
+  function refresh(src: string) {
+    analysis = analyze(src);
+    editor?.diagnose(analysis.diagnostics);
+    const s = analysis.schema;
+    if (!s || analysis.diagnostics.some((d) => d.severity === "error")) {
+      stale = preview !== null;
+      return;
+    }
+    const values = { ...s.presets[0].values, ...app.project.params[s.id] };
+    const ev = evaluate({ ...solverInput($state.snapshot(app.project)), enclosure: s.id, source: src, values });
+    if (ev.section.shapes.length === 0 && ev.error) {
+      stale = preview !== null;
+      message = ev.error;
+      return;
+    }
+    preview = ev;
+    stale = false;
+    message = "";
+  }
+
+  function edited(t: string) {
+    text = t;
+    clearTimeout(timer);
+    timer = setTimeout(() => refresh(t), 150);
+  }
+
+  async function save() {
+    clearTimeout(timer);
+    refresh(text);
+    if (!schema || builtinId) {
+      message = builtinId ? "Choose an id that no built-in type uses" : "Fix the errors before saving";
+      return;
+    }
+    try {
+      const entry = await library.save(text);
+      const src = text;
+      app.change((p) => {
+        p.sources[entry.id] = src;
+        p.enclosure = entry.id;
+      });
+      current = entry.id;
+      clean = src;
+      message = `Saved "${entry.name}"`;
+    } catch (e) {
+      message = `Cannot save: ${e instanceof Error ? e.message : e}`;
+    }
+  }
+
+  async function close() {
+    if (text !== clean && !(await confirmDiscard("Discard your changes to this enclosure?"))) return;
+    onclose();
+  }
+
+  async function useTemplate(e: Event) {
+    const select = e.target as HTMLSelectElement;
+    const t = templates[Number(select.value)];
+    select.value = "";
+    if (!t || (text !== clean && !(await confirmDiscard("Replace your text with this template?")))) return;
+    editor?.replace(t.source);
+    clean = t.source;
+  }
+
+  onMount(() => {
+    dialog.showModal();
+    let alive = true;
+    refresh(text);
+    import("../lib/editor").then(({ createEditor }) => {
+      if (!alive) return;
+      editor = createEditor(host, text, edited, save);
+      editor.diagnose(analysis.diagnostics);
+      editor.jump(0);
+    });
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      editor?.destroy();
+    };
+  });
+</script>
+
+<dialog
+  bind:this={dialog}
+  aria-label="Enclosure editor"
+  oncancel={(e) => {
+    e.preventDefault();
+    close();
+  }}
+>
+  <div class="layout">
+    <header>
+      <strong>{current ? `Edit ${schema?.name ?? current}` : "New enclosure"}</strong>
+      {#if !current}
+        <select onchange={useTemplate} value="" aria-label="Start from a template">
+          <option value="" disabled>Start from…</option>
+          {#each templates as t, i (t.name)}<option value={i}>{t.name}</option>{/each}
+        </select>
+      {/if}
+      <span class="grow"></span>
+      {#if builtinId}
+        <span class="bad">"{schema?.id}" is a built-in type's id: rename it in the enclosure line</span>
+      {:else if replaces}
+        <span class="muted">Saving replaces your enclosure "{schema?.id}"</span>
+      {/if}
+      {#if message}<span class="muted">{message}</span>{/if}
+      <button class="primary" onclick={save} disabled={!schema || builtinId} title="Save to your enclosures and use it (Ctrl+S)">Save</button>
+      <button onclick={close} title="Close (Esc)">Close</button>
+    </header>
+    <div class="body">
+      <div class="left">
+        <div class="code" bind:this={host}></div>
+        <section class="panel status" aria-live="polite">
+          {#if errors.length}
+            <h2>{errors.length} error{errors.length === 1 ? "" : "s"}</h2>
+            <ul>
+              {#each errors as d, i (i)}
+                {@const [line, col] = editor?.lineCol(d.from) ?? [0, 0]}
+                <li><button class="link" onclick={() => editor?.jump(d.from)}>{line}:{col}</button> {d.message}</li>
+              {/each}
+            </ul>
+          {:else}
+            <h2>No errors</h2>
+          {/if}
+          {#each analysis.diagnostics.filter((d) => d.severity === "warning") as d, i (i)}
+            <p class="muted">Warning, <button class="link" onclick={() => editor?.jump(d.from)}>{editor?.lineCol(d.from).join(":")}</button>: {d.message}</p>
+          {/each}
+        </section>
+      </div>
+      <div class="right" class:stale>
+        {#if preview}
+          <div class="panel"><Section ev={preview} interactive={false} /></div>
+          <div class="panel"><View3D section={preview.section} kind={schema?.id ?? current ?? ""} /></div>
+          <div class="panel"><Diagram network={preview.network} /></div>
+          <Readouts ev={preview} />
+        {:else}
+          <p class="muted empty">Nothing to show yet: fix the errors on the left.</p>
+        {/if}
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<style>
+  dialog {
+    width: 96vw; height: 94vh; max-width: none; max-height: none; padding: 0;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--page); color: var(--ink);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+  .layout { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .grow { flex: 1; }
+  .bad { color: var(--critical); }
+  .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px; min-height: 0; }
+  .left { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; min-height: 0; }
+  .code { min-height: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .code :global(.cm-editor) { height: 100%; }
+  .status { max-height: 26vh; overflow: auto; }
+  .status ul { margin: 0; padding-left: 0; list-style: none; }
+  .status li { margin: 2px 0; }
+  .status p { margin: 4px 0 0; }
+  .link { border: none; background: none; padding: 0; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .right { display: grid; grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.9fr) auto; gap: 8px; min-height: 0; }
+  .right > .panel { min-height: 0; display: flex; flex-direction: column; }
+  .right :global(figure) { border: none; padding: 0; }
+  .right.stale > .panel { opacity: 0.5; }
+  .empty { align-self: center; justify-self: center; }
+</style>

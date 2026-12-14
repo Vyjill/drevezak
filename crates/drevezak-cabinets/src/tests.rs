@@ -278,7 +278,7 @@ fn drag_in_place_is_identity() {
             let b = e.build(&preset.values, d, &volts(1), &Losses::NONE);
             assert!(!b.handles.is_empty(), "{}", s.id);
             for h in &b.handles {
-                let moved = e.drag(h.id, h.at[0], h.at[1], &preset.values, d);
+                let moved = e.drag(&h.id, h.at[0], h.at[1], &preset.values, d);
                 for (k, v) in &preset.values {
                     close(moved[k], *v, 1e-9, &format!("{} {} {} {k}", s.id, preset.name, h.id));
                 }
@@ -297,11 +297,13 @@ fn drag_lands_where_dropped() {
         let b = e.build(values, d, &volts(1), &Losses::NONE);
         for h in &b.handles {
             let to = [h.at[0] + 0.01, h.at[1] - 0.01];
-            let moved = e.build(&e.drag(h.id, to[0], to[1], values, d), d, &volts(1), &Losses::NONE);
+            let moved = e.build(&e.drag(&h.id, to[0], to[1], values, d), d, &volts(1), &Losses::NONE);
             let at = moved.handles.iter().find(|x| x.id == h.id).unwrap().at;
             let what = format!("{} {}", s.id, h.id);
-            close(at[0], to[0], 1e-6, &what);
-            if h.axis == crate::HandleAxis::Free {
+            if h.axis != crate::HandleAxis::Vertical {
+                close(at[0], to[0], 1e-6, &what);
+            }
+            if h.axis != crate::HandleAxis::Horizontal {
                 close(at[1], to[1], 1e-6, &what);
             }
         }
@@ -404,4 +406,85 @@ fn drivers_round_trip_through_json() {
     assert!(all.iter().all(|d| d.problems().is_empty()));
     let bad = DriverSpec { name: " ".into(), vas: 0.0, ..all[0].clone() };
     assert_eq!(bad.problems(), ["Give the driver a name", "Vas must be greater than 0"]);
+}
+
+/// The folded rear-loaded horn: the chamber holds its outline's air minus the driver, and
+/// with no losses or inductance the impedance minimum sits at the tuning read-out, which
+/// treats the line as exact ducts too (it differs only in the mouth's radiation load).
+#[test]
+fn rlh_chamber_and_tuning() {
+    let d = &DriverSpec { le: 1e-9, ..builtin_drivers()[0].clone() };
+    let e = find("rlh").unwrap();
+    for cabinets in [1, 4] {
+        let b = e.build(&Values::new(), d, &volts(cabinets), &Losses::NONE);
+        let chamber: f64 = elements(&b.network, |e| matches!(e, ElementSpec::Chamber { .. }))
+            .map(|e| if let ElementSpec::Chamber { volume, .. } = e { *volume } else { 0.0 })
+            .sum();
+        let rear: f64 = b
+            .section
+            .shapes
+            .iter()
+            .filter(|s| s.kind == crate::ShapeKind::Rear)
+            .map(|s| crate::geometry::shoelace(&s.points))
+            .sum();
+        let n = f64::from(cabinets);
+        close(chamber, n * (rear * b.section.depth - d.mounting().displacement), 1e-12, "chamber");
+
+        let value = &b.readouts.iter().find(|r| r.label == "Rear chamber").unwrap().value;
+        let fb: f64 = value.split("tuned ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+        let freqs = drevezak_core::acoustics::log_frequencies(fb / 2.0, fb * 1.5, 3000);
+        let z: Vec<f64> = charts(&b.network, &freqs, b.voltage).impedance.iter().map(|z| z.norm()).collect();
+        let i = (1..z.len() - 1)
+            .filter(|&i| z[i] < z[i - 1] && z[i] < z[i + 1])
+            .min_by(|&a, &b| z[a].total_cmp(&z[b]))
+            .unwrap();
+        eprintln!("rlh ×{cabinets}: {value}; impedance minimum {:.2} Hz", freqs[i]);
+        close(freqs[i], fb, 0.02, &format!("impedance minimum ×{cabinets}"));
+    }
+}
+
+/// The split-path paraflex: the cone chamber holds its outline's air, both paths and the mouth
+/// meet at one node, and the read-outs' path lengths are the ducts' (plus the mouth's end
+/// correction, which no duct carries).
+#[test]
+fn paraflex_chamber_and_paths() {
+    let d = &builtin_drivers()[0];
+    let e = find("paraflex").unwrap();
+    for cabinets in [1, 3] {
+        let b = e.build(&Values::new(), d, &volts(cabinets), &Losses::NONE);
+        let what = format!("paraflex ×{cabinets}");
+        let chamber: f64 = elements(&b.network, |e| matches!(e, ElementSpec::Chamber { .. }))
+            .map(|e| if let ElementSpec::Chamber { volume, .. } = e { *volume } else { 0.0 })
+            .sum();
+        let front: f64 = b
+            .section
+            .shapes
+            .iter()
+            .filter(|s| s.kind == crate::ShapeKind::Front)
+            .map(|s| crate::geometry::shoelace(&s.points))
+            .sum();
+        close(chamber, f64::from(cabinets) * front * b.section.depth, 1e-12, &format!("{what} chamber"));
+
+        let ducts: Vec<(&str, &str, f64, f64)> = elements(&b.network, |e| matches!(e, ElementSpec::Duct { .. }))
+            .map(|e| match e {
+                ElementSpec::Duct { a, b, area, length, .. } => (a.as_str(), b.as_str(), *area, *length),
+                _ => unreachable!(),
+            })
+            .collect();
+        let at_junction = ducts.iter().filter(|(a, b, ..)| *a == "mouth zone" || *b == "mouth zone").count();
+        assert_eq!(at_junction, 3, "{what}: return, bay and mouth meet at the mouth zone");
+
+        // no losses: no loss branches, so the bay duct leaves the driver's rear node, "bay"
+        let length = |a: &str| ducts.iter().find(|d| d.0 == a).unwrap().3;
+        let mouth_area = ducts.iter().find(|d| d.0 == "mouth zone").unwrap().2;
+        let end = OUTER_END * (mouth_area / PI).sqrt();
+        let long: f64 = ducts.iter().filter(|d| d.0 != "bay").map(|d| d.3).sum::<f64>() + end;
+        let short = length("bay") + length("mouth zone") + end;
+        let readout_cm = |label: &str| -> f64 {
+            let value = &b.readouts.iter().find(|r| r.label == label).unwrap().value;
+            value.split(' ').next().unwrap().parse().unwrap()
+        };
+        close(readout_cm("Long path (cone side)"), (long * 100.0).round(), 1e-12, &format!("{what} long path"));
+        close(readout_cm("Short path (magnet side)"), (short * 100.0).round(), 1e-12, &format!("{what} short path"));
+    }
 }

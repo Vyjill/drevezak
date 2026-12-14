@@ -68,3 +68,24 @@ pub fn body_points(c: P, u: P, n: P, m: &Mounting, offset: f64) -> [P; 4] {
     let pt = |a: f64, k: f64| add(c, add(mul(u, a), mul(n, k + offset)));
     [pt(0.15, dep * 0.6), pt(-0.15, dep * 0.6), pt(0.1, dep), pt(-0.1, dep)]
 }
+
+/// Returns `n` z ranges of width `width` spread evenly across `depth`.
+pub fn spread(n: u32, width: f64, depth: f64) -> Vec<[f64; 2]> {
+    (0..n).map(|i| depth * (f64::from(i) + 0.5) / f64::from(n)).map(|z| [z - width / 2.0, z + width / 2.0]).collect()
+}
+
+/// Returns the parts of [0, `depth`] that `ranges` (sorted, disjoint) leave free.
+pub fn complement(ranges: &[[f64; 2]], depth: f64) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    let mut z = 0.0;
+    for r in ranges {
+        if r[0] > z {
+            out.push([z, r[0]]);
+        }
+        z = r[1];
+    }
+    if z < depth {
+        out.push([z, depth]);
+    }
+    out
+}

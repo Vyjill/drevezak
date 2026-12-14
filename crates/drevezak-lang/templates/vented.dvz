@@ -1,0 +1,68 @@
+drevezak 1
+
+## A vented box: drivers on the front baffle, round ports through the front panel along the
+## floor. Dimension-first: the port length sets the tuning.
+enclosure vented_box "Vented box (round ports)"
+
+view "Side section: back on the left, front on the right"
+
+group "Box (internal)"
+## Internal depth, back to front.
+param depth "Depth" = 600 mm in 150..1200
+## Internal height, floor to top.
+param height "Height" = 750 mm in 200..1500
+## Internal width: the extent across the section.
+param width "Width" = 600 mm in 200..1500
+
+group "Ports"
+## Inside diameter of each port.
+param port_d "Diameter" = 125 mm in 30..250
+## Ports per cabinet, side by side across the width.
+param ports "Ports" = 2 in 1..6
+## Length of each port, front panel included.
+param port_l "Length" = 250 mm in 20 mm..depth
+
+group "Drivers"
+## Drivers per cabinet, side by side across the width, wired in parallel.
+param drivers "Drivers" = 1 in 1..4
+
+group "Construction"
+## Thickness of every panel.
+param t "Panel thickness" = 18 mm in 9..40
+
+extrude width
+box rect((0, 0), (depth, height)) panels t
+
+text "back" at (0, -30 mm)
+text "front" at (depth, -30 mm) anchor (1, 0)
+
+## Gap between the floor and the ports.
+let port_y = 20 mm
+let tubes = rect((depth + t - port_l, port_y), (depth + t, port_y + port_d))
+## The front panel above the ports, where the drivers sit.
+let baffle = segment((depth + t, port_y + port_d + 20 mm), (depth + t, height))
+
+driver woofer front open rear cavity
+  count drivers
+  at baffle.at(50 %) normal (-1, 0)
+
+## The box minus the drivers and the tubes inside it, with 3 mm walls.
+chamber cavity = rect((0, 0), (depth, height))
+  volume depth * height * width - woofer.displacement - ports * pi / 4 * (port_d + 6 mm) ** 2 * (port_l - t)
+
+vent port from cavity = round(tubes, count=ports)
+
+readout "Cabinet (inside)" = "{width / 1 mm:.0} × {height / 1 mm:.0} × {depth / 1 mm:.0} mm (W × H × D)"
+readout "Box" = "{cavity.volume} net, tuned {port.tuning}"
+readout "Ports" = "{ports} × Ø{port_d}, {port_l} long"
+
+warn cavity.volume <= 1 L on cavity: "The ports fill the box: make it bigger"
+warn ports * (port_d + 10 mm) > width: "The ports do not fit side by side across the width"
+warn baffle.length < woofer.cutout + 10 mm: "Baffle too short for the {woofer.cutout} cutout above the ports"
+warn depth + t < woofer.depth + 10 mm: "Box too shallow for the {woofer.depth} driver depth"
+
+## Inner end of the ports: their length, which sets the tuning.
+handle port_end at (depth + t - port_l, port_y + port_d / 2) along x moves port_l
+
+## Top front inside corner: box depth and height, width kept.
+handle corner at (depth, height) moves depth, height

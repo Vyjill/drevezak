@@ -1,12 +1,19 @@
-// Files and the user's driver library: Tauri's dialogs and app-data folder in the desktop
-// app; downloads, file pickers and local storage in a browser.
+// Files and the user's libraries (drivers, enclosures): Tauri's dialogs and app-data folder in
+// the desktop app; downloads, file pickers and local storage in a browser.
 import type { DriverSpec } from "./solver";
 
 export const isTauri = "__TAURI_INTERNALS__" in window;
 
 const PROJECT_FILTER = { name: "drevezak project", extensions: ["json"] };
-const LIBRARY_FILE = "drivers.json";
-const LIBRARY_KEY = "drevezak.drivers";
+const DRIVERS = { file: "drivers.json", key: "drevezak.drivers" };
+const ENCLOSURES = { file: "enclosures.json", key: "drevezak.enclosures" };
+
+/** A user enclosure type as the library stores it; id and name are copies of its header's. */
+export interface StoredEnclosure {
+  id: string;
+  name: string;
+  source: string;
+}
 
 /** Asks for a file to open and returns its name and text, or null if cancelled. */
 export async function openText(title: string): Promise<{ file: string; text: string } | null> {
@@ -53,32 +60,42 @@ export async function saveText(text: string, path: string | null, suggested: str
 /** Returns the base name of `path`. */
 export const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
-/** Reads the user's drivers; [] if there are none yet or the library cannot be read. */
-export async function loadLibrary(): Promise<DriverSpec[]> {
+/** Reads the list in library `lib` (app-data file, or local storage key); [] if there is none
+ * yet or it cannot be read. */
+async function loadList<T>(lib: { file: string; key: string }): Promise<T[]> {
   try {
     if (isTauri) {
       const { BaseDirectory, exists, readTextFile } = await import("@tauri-apps/plugin-fs");
-      if (!(await exists(LIBRARY_FILE, { baseDir: BaseDirectory.AppData }))) return [];
-      return JSON.parse(await readTextFile(LIBRARY_FILE, { baseDir: BaseDirectory.AppData }));
+      if (!(await exists(lib.file, { baseDir: BaseDirectory.AppData }))) return [];
+      return JSON.parse(await readTextFile(lib.file, { baseDir: BaseDirectory.AppData }));
     }
-    return JSON.parse(localStorage.getItem(LIBRARY_KEY) ?? "[]");
+    return JSON.parse(localStorage.getItem(lib.key) ?? "[]");
   } catch (e) {
-    console.error("cannot read the driver library", e);
+    console.error(`cannot read ${lib.file}`, e);
     return [];
   }
 }
 
-/** Overwrites the user's driver library with `drivers`. */
-export async function saveLibrary(drivers: DriverSpec[]): Promise<void> {
-  const text = JSON.stringify(drivers, null, 2);
+/** Overwrites library `lib` with `items`. */
+async function saveList<T>(lib: { file: string; key: string }, items: T[]): Promise<void> {
+  const text = JSON.stringify(items, null, 2);
   if (isTauri) {
     const { BaseDirectory, mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
     await mkdir("", { baseDir: BaseDirectory.AppData, recursive: true });
-    await writeTextFile(LIBRARY_FILE, text, { baseDir: BaseDirectory.AppData });
+    await writeTextFile(lib.file, text, { baseDir: BaseDirectory.AppData });
   } else {
-    localStorage.setItem(LIBRARY_KEY, text);
+    localStorage.setItem(lib.key, text);
   }
 }
+
+/** Reads the user's drivers. */
+export const loadLibrary = (): Promise<DriverSpec[]> => loadList(DRIVERS);
+/** Overwrites the user's driver library with `drivers`. */
+export const saveLibrary = (drivers: DriverSpec[]): Promise<void> => saveList(DRIVERS, drivers);
+/** Reads the user's enclosure types. */
+export const loadEnclosures = (): Promise<StoredEnclosure[]> => loadList(ENCLOSURES);
+/** Overwrites the user's enclosure library with `items`. */
+export const saveEnclosures = (items: StoredEnclosure[]): Promise<void> => saveList(ENCLOSURES, items);
 
 const NUMBER_KEYS = ["Fs", "Re", "Le", "Qes", "Qms", "Vas", "Sd", "Xmax", "Pe", "cutout", "depth", "displacement"] as const;
 
@@ -91,9 +108,8 @@ export function parseDrivers(text: string): DriverSpec[] {
     .map((d) => ({ name: d.name, ...Object.fromEntries(NUMBER_KEYS.map((k) => [k, d[k]])), note: d.note ?? "" }) as DriverSpec);
 }
 
-/** Asks whether to discard unsaved changes. */
-export async function confirmDiscard(): Promise<boolean> {
-  const text = "Discard the unsaved changes to this project?";
+/** Asks `text`, a question whose yes discards unsaved changes. */
+export async function confirmDiscard(text = "Discard the unsaved changes to this project?"): Promise<boolean> {
   if (isTauri) {
     const { ask } = await import("@tauri-apps/plugin-dialog");
     return ask(text, { title: "drevezak", kind: "warning", okLabel: "Discard", cancelLabel: "Cancel" });

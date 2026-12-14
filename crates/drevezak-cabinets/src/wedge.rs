@@ -199,13 +199,14 @@ fn mirrored_section(g: &Mg, m: &Mounting, warn: bool) -> Section {
         shapes.extend(driver_shapes(f(c), f(u), f(n), m, true));
     }
     Section {
-        view: "Front section: the mouth is the open bottom between the baffles",
+        view: "Front section: the mouth is the open bottom between the baffles".into(),
         shapes,
-        texts: vec![Text { text: "mouth", at: [0.0, -0.03], anchor: [0.5, 0.0] }],
+        texts: vec![Text { text: "mouth".into(), at: [0.0, -0.03], anchor: [0.5, 0.0] }],
         mounts: mounts(c, n, m, g.depth),
         thickness: t,
         depth: g.depth,
         bounds: [-w2 - 0.05, -0.08, w2 + 0.05, h + 0.05],
+        plan: false,
     }
 }
 
@@ -227,15 +228,16 @@ impl Enclosure for Mirrored {
             ..Mg::default()
         };
         Schema {
-            id: "mirrored",
-            name: "Mirrored double X1 (reversed horn)",
+            id: "mirrored".into(),
+            name: "Mirrored double X1 (reversed horn)".into(),
             description: "Two drivers on tilted baffles fire into a shared centre chamber, closed at the top and \
                           open at the bottom: a reversed (contracting) horn. Each magnet sits in a back \
-                          chamber vented by a slot.",
+                          chamber vented by a slot."
+                .into(),
             params: Mg::schema(),
             presets: vec![
-                Preset { name: "Default", values: Mg::default().values() },
-                Preset { name: "Reference (1440 × 824 × 600 mm)", values: reference.values() },
+                Preset { name: "Default".into(), values: Mg::default().values() },
+                Preset { name: "Reference (1440 × 824 × 600 mm)".into(), values: reference.values() },
             ],
         }
     }
@@ -265,16 +267,16 @@ impl Enclosure for Mirrored {
             section: mirrored_section(&g, &m, !one.warnings.is_empty()),
             handles: vec![
                 Handle {
-                    id: "baffle top",
+                    id: "baffle top".into(),
                     at: [top, g.height],
                     axis: HandleAxis::Horizontal,
-                    help: "Top of the right baffle: moves the baffles and tilts them.",
+                    help: "Top of the right baffle: moves the baffles and tilts them.".into(),
                 },
                 Handle {
-                    id: "baffle bottom",
+                    id: "baffle bottom".into(),
                     at: [bot, 0.0],
                     axis: HandleAxis::Horizontal,
-                    help: "Bottom of the right baffle: moves the baffles and tilts them.",
+                    help: "Bottom of the right baffle: moves the baffles and tilts them.".into(),
                 },
             ],
             readouts: vec![
@@ -424,16 +426,17 @@ impl Wedge {
         let (c, _, n, _) = self.frame();
         let w2 = self.half_width;
         Section {
-            view,
+            view: view.into(),
             shapes,
             texts: vec![
-                Text { text: "back", at: [0.0, self.back + 0.03], anchor: [0.5, 1.0] },
-                Text { text: front, at: [0.0, -0.03], anchor: [0.5, 0.0] },
+                Text { text: "back".into(), at: [0.0, self.back + 0.03], anchor: [0.5, 1.0] },
+                Text { text: front.into(), at: [0.0, -0.03], anchor: [0.5, 0.0] },
             ],
             mounts: mounts(c, n, m, self.depth),
             thickness: self.t,
             depth: self.depth,
             bounds: [-w2 - 0.05, -0.1, w2 + 0.05, self.back + 0.08],
+            plan: false,
         }
     }
 }
@@ -558,19 +561,20 @@ pub struct Mtb;
 impl Enclosure for Mtb {
     fn schema(&self) -> Schema {
         #[rustfmt::skip]
-        let preset = |name, [width, height, depth, back_x, driver_pos, centre_slot_w, centre_slot_l, outer_slot_w, outer_slot_l]: [f64; 9]| Preset {
-            name,
+        let preset = |name: &str, [width, height, depth, back_x, driver_pos, centre_slot_w, centre_slot_l, outer_slot_w, outer_slot_l]: [f64; 9]| Preset {
+            name: name.into(),
             values: MtbGeometry { width, height, depth, back_x, driver_pos, centre_slot_w, centre_slot_l, outer_slot_w, outer_slot_l, t: 0.018 }.values(),
         };
         Schema {
-            id: "mtb",
-            name: "MTB (converging baffles, centre slot)",
+            id: "mtb".into(),
+            name: "MTB (converging baffles, centre slot)".into(),
             description: "X1 physics in the MTB-246 layout: two drivers on baffles converging from the back panel \
                           onto the walls of a centre slot duct. The cone chamber is the V between them; the \
-                          magnet chambers take the rest and vent through slots against the outer walls.",
+                          magnet chambers take the rest and vent through slots against the outer walls."
+                .into(),
             params: MtbGeometry::schema(),
             presets: vec![
-                Preset { name: "Default", values: MtbGeometry::default().values() },
+                Preset { name: "Default".into(), values: MtbGeometry::default().values() },
                 preset(
                     "As sketched: V converging onto the duct",
                     [1.555, 0.754, 0.524, 0.300, 0.46, 0.283, 0.255, 0.077, 0.512],
@@ -621,16 +625,16 @@ impl Enclosure for Mtb {
             ),
             handles: vec![
                 Handle {
-                    id: "baffle back",
+                    id: "baffle back".into(),
                     at: [g.back_x, h],
                     axis: HandleAxis::Horizontal,
-                    help: "Where the baffles meet the back panel.",
+                    help: "Where the baffles meet the back panel.".into(),
                 },
                 Handle {
-                    id: "duct corner",
+                    id: "duct corner".into(),
                     at: [cw / 2.0 + t, yf],
                     axis: HandleAxis::Free,
-                    help: "Top corner of the centre duct: slot width and duct length.",
+                    help: "Top corner of the centre duct: slot width and duct length.".into(),
                 },
             ],
             readouts: vec![
@@ -770,14 +774,15 @@ pub struct F1;
 impl Enclosure for F1 {
     fn schema(&self) -> Schema {
         Schema {
-            id: "f1",
-            name: "F1 (4th-order bandpass, front slot)",
+            id: "f1".into(),
+            name: "F1 (4th-order bandpass, front slot)".into(),
             description: "Two drivers on baffles running from the back panel to a pair of lip walls, firing into a \
                           tapered cone chamber whose only opening is the front slot. The magnet chambers are \
-                          sealed.",
+                          sealed."
+                .into(),
             params: F1Geometry::schema(),
             presets: vec![Preset {
-                name: "F1 InfraBass plan (1326 × 723 × 496 outside)",
+                name: "F1 InfraBass plan (1326 × 723 × 496 outside)".into(),
                 values: F1Geometry::default().values(),
             }],
         }
@@ -817,16 +822,16 @@ impl Enclosure for F1 {
             ),
             handles: vec![
                 Handle {
-                    id: "baffle back",
+                    id: "baffle back".into(),
                     at: [g.back_x, g.length],
                     axis: HandleAxis::Horizontal,
-                    help: "Where the baffles meet the back panel.",
+                    help: "Where the baffles meet the back panel.".into(),
                 },
                 Handle {
-                    id: "lip corner",
+                    id: "lip corner".into(),
                     at: [sw / 2.0 + t, lip],
                     axis: HandleAxis::Free,
-                    help: "Inner end of the right lip wall: slot width and lip length.",
+                    help: "Inner end of the right lip wall: slot width and lip length.".into(),
                 },
             ],
             readouts: vec![

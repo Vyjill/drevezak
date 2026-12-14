@@ -5,7 +5,7 @@
   import { app } from "../lib/state.svelte";
   import ParamRow from "./ParamRow.svelte";
 
-  const schema = $derived(schemaOf(app.project.enclosure));
+  const schema = $derived(schemaOf(app.project.enclosure, app.project.sources));
   const values = $derived(currentValues(app.project));
   const groups = $derived.by(() => {
     const out = new Map<string, typeof schema.params>();

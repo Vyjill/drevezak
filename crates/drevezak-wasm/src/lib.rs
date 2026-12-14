@@ -1,4 +1,5 @@
-//! WebAssembly bindings of drevezak-core and drevezak-cabinets, for the web / Tauri frontend.
+//! WebAssembly bindings of drevezak-core, drevezak-cabinets and drevezak-lang, for the web /
+//! Tauri frontend.
 //!
 //! Stateless: the frontend sends plain objects (a `Project`, or a `NetworkSpec` with nodes
 //! named by strings, "ground" being the ambient air) and gets plain objects of
@@ -108,6 +109,8 @@ export interface FrequencyRange { min: number; max: number; points: number }
 /** What evaluate and drag need. Other fields (snapshots, version, …) are ignored. */
 export interface Project {
   enclosure: string;
+  /** An enclosure written in the description language: used instead of the built-in type. */
+  source?: string;
   values: Values;
   driver: DriverSpec;
   /** Default: 2.83 V into one cabinet. */
@@ -128,13 +131,16 @@ export interface Mount { centre: Point; normal: Point; cutout: number; depth: nu
 export interface Section {
   view: string; shapes: Shape[]; texts: Text[]; mounts: Mount[];
   thickness: number; depth: number; bounds: [number, number, number, number];
+  /** A top view: the extrusion (z) is the height. */
+  plan?: boolean;
 }
 export interface Handle { id: string; at: Point; axis: "free" | "horizontal" | "vertical"; help: string }
 export interface Readout { label: string; value: string }
 
 /**
  * Everything the frontend shows for a project. charts.impedance is per amplifier channel
- * (one cabinet); error is set, and charts null, when the network cannot be solved.
+ * (one cabinet); error is set, and charts null, when the network cannot be solved. A source
+ * with errors gives an empty build and its first error in error; analyze locates them all.
  */
 export interface Evaluation {
   network: NetworkSpec;
@@ -146,6 +152,12 @@ export interface Evaluation {
   charts: Charts | null;
   error: string | null;
 }
+
+/** A problem in an enclosure source; from and to are UTF-16 offsets, as editors count. */
+export interface Diagnostic { from: number; to: number; severity: "error" | "warning"; message: string }
+/** What analyze finds: the diagnostics, sorted, and the schema if the parameters evaluate. */
+export interface Analysis { diagnostics: Diagnostic[]; schema: Schema | null }
+export interface Template { name: string; source: string }
 "#;
 
 #[derive(Deserialize)]
@@ -294,6 +306,8 @@ struct FrequencyRange {
 #[derive(Deserialize)]
 struct Project {
     enclosure: String,
+    #[serde(default)]
+    source: Option<String>,
     values: Values,
     driver: DriverSpec,
     #[serde(default)]
@@ -303,11 +317,59 @@ struct Project {
     frequencies: FrequencyRange,
 }
 
-fn project(p: JsValue) -> Result<(Project, &'static dyn cabinets::Enclosure), JsError> {
+/// Reads project `p`, with its built-in enclosure type if it has no source.
+fn project(p: JsValue) -> Result<(Project, Option<&'static dyn cabinets::Enclosure>), JsError> {
     let p: Project = serde_wasm_bindgen::from_value(p).map_err(js_error)?;
+    if p.source.is_some() {
+        return Ok((p, None));
+    }
     let e = cabinets::find(&p.enclosure)
         .ok_or_else(|| JsError::new(&format!("unknown enclosure type {:?}", p.enclosure)))?;
-    Ok((p, e))
+    Ok((p, Some(e)))
+}
+
+/// Returns the UTF-16 offset of byte `byte` of `src`.
+fn utf16(src: &str, byte: usize) -> usize {
+    src[..byte.min(src.len())].encode_utf16().count()
+}
+
+/// Checks enclosure source `source` as it is typed: its diagnostics, located, and its schema.
+#[wasm_bindgen(unchecked_return_type = "Analysis")]
+pub fn analyze(source: &str) -> Result<JsValue, JsError> {
+    let a = drevezak_lang::analyze(source);
+    let diagnostics = Array::new();
+    for d in &a.diagnostics {
+        let o = Object::new();
+        set(&o, "from", utf16(source, d.span.start) as f64);
+        set(&o, "to", utf16(source, d.span.end) as f64);
+        set(&o, "severity", if d.is_error() { "error" } else { "warning" });
+        set(&o, "message", d.message.as_str());
+        diagnostics.push(&o);
+    }
+    let out = Object::new();
+    set(&out, "diagnostics", diagnostics);
+    set(
+        &out,
+        "schema",
+        match &a.schema {
+            Some(s) => to_js(s)?,
+            None => JsValue::NULL,
+        },
+    );
+    Ok(out.into())
+}
+
+/// Returns the sources the enclosure editor offers to start from.
+#[wasm_bindgen(js_name = enclosureTemplates, unchecked_return_type = "Template[]")]
+pub fn enclosure_templates() -> Result<JsValue, JsError> {
+    let out = Array::new();
+    for (name, source) in drevezak_lang::TEMPLATES {
+        let o = Object::new();
+        set(&o, "name", name);
+        set(&o, "source", source);
+        out.push(&o);
+    }
+    Ok(out.into())
 }
 
 /// Returns every enclosure type's schema, in menu order.
@@ -340,7 +402,21 @@ pub fn driver_info(#[wasm_bindgen(unchecked_param_type = "DriverSpec")] spec: Js
 #[wasm_bindgen(unchecked_return_type = "Evaluation")]
 pub fn evaluate(#[wasm_bindgen(unchecked_param_type = "Project")] project_js: JsValue) -> Result<JsValue, JsError> {
     let (p, e) = project(project_js)?;
-    let b = e.build(&p.values, &p.driver, &p.drive, &p.losses);
+    let built = match (e, &p.source) {
+        (Some(e), _) => Ok(e.build(&p.values, &p.driver, &p.drive, &p.losses)),
+        (None, Some(src)) => drevezak_lang::build(src, &p.values, &p.driver, &p.drive, &p.losses),
+        (None, None) => unreachable!("project() gives a type when there is no source"),
+    };
+    let b = match built {
+        Ok(b) => b,
+        Err(diags) => {
+            let out: Object = to_js(&cabinets::Build::default())?.into();
+            let first = diags.first().map_or("Errors in the enclosure source", |d| d.message.as_str());
+            set(&out, "charts", JsValue::NULL);
+            set(&out, "error", first);
+            return Ok(out.into());
+        }
+    };
     let f = &p.frequencies;
     let freqs = core::acoustics::log_frequencies(f.min, f.max, f.points);
     let solved = b.network.to_network().and_then(|(net, _)| net.solve(&freqs, b.voltage).map_err(|e| e.to_string()));
@@ -367,5 +443,9 @@ pub fn drag(
     y: f64,
 ) -> Result<JsValue, JsError> {
     let (p, e) = project(project_js)?;
-    to_js(&e.drag(handle, x, y, &p.values, &p.driver))
+    match (e, &p.source) {
+        (Some(e), _) => to_js(&e.drag(handle, x, y, &p.values, &p.driver)),
+        (None, Some(src)) => to_js(&drevezak_lang::drag(src, handle, x, y, &p.values, &p.driver)),
+        (None, None) => unreachable!("project() gives a type when there is no source"),
+    }
 }

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "simu-caissons"
+version = "0.1.0"
+description = "Real-time simulators for X1-style 6th-order bandpass subwoofer cabinets (X1, mirrored double X1, MTB layout)."
+readme = "README.md"
+requires-python = ">=3.10,<3.15"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "PySide6>=6.5",
+    "pyqtgraph>=0.13.3",
+]
+
+[project.scripts]
+x1-app = "simu_caissons.ui.x1_app:main"
+mirrored-app = "simu_caissons.ui.mirrored_app:main"
+mtb-app = "simu_caissons.ui.mtb_app:main"
+
+[tool.setuptools.packages.find]
+include = ["simu_caissons*"]

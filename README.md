@@ -21,7 +21,8 @@ Needs Node 22, Rust and GNU make, plus the WASM setup below.
 
 ```sh
 make gui                       # the desktop app: app/src-tauri/target/release/drevezak-app (.exe on Windows)
-make clean                     # removes every build output (keeps app/node_modules)
+make clean                     # removes the build outputs (keeps app/node_modules)
+make distclean                 # also app/node_modules and Python leftovers: back to a fresh clone
 ```
 
 On Linux, `make gui` finds Node 22 in nvm even when nvm is not loaded in the shell. To work on the app:
@@ -51,7 +52,7 @@ crates/drevezak-py/     PyO3 bindings, built by maturin as drevezak._solver
 python/drevezak/        the Python package (scripting, notebooks, tests)
 app/                    the frontend (Svelte 5, TypeScript, uPlot, three.js)
 app/src-tauri/          the desktop shell; outside the Cargo workspace, own Cargo.lock
-Makefile                make gui, make wasm, make clean; runs on Linux and Windows
+Makefile                make gui, wasm, clean, distclean; runs on Linux and Windows
 scripts/build-wasm.mjs  builds crates/drevezak-wasm/pkg, an ES module the frontend imports (make wasm)
 scripts/notices.sh      third-party licence notices for the installers (cargo-about)
 .github/workflows/      ci.yml: every check below; release.yml: installers on a v* tag
@@ -84,7 +85,7 @@ make wasm
 node --test crates/drevezak-wasm/tests/*.test.mjs   # WASM vs native, enclosure types, errors, memory
 ```
 
-**Python.** Use a Linux venv: the `.venv/` in the root is a Windows one and does not work here.
+**Python**, in a venv:
 
 ```sh
 python -m venv venv && . venv/bin/activate

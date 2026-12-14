@@ -1,0 +1,22 @@
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "drevezak"
+version = "0.1.0"
+description = "Loudspeaker-cabinet simulator in the spirit of Hornresp, with a Rust solver."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+test = ["pytest", "scipy>=1.10"]
+
+[tool.maturin]
+manifest-path = "crates/drevezak-py/Cargo.toml"
+module-name = "drevezak._solver"
+python-source = "python"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

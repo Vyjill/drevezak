@@ -1,0 +1,16 @@
+[package]
+name = "drevezak-py"
+description = "Python bindings of drevezak-core, built by maturin as drevezak._solver."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "_solver"
+crate-type = ["cdylib"]
+
+[dependencies]
+drevezak-core.workspace = true
+numpy.workspace = true
+pyo3.workspace = true

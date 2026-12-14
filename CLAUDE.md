@@ -44,16 +44,26 @@ Readers, in order: someone running the apps to explore a cabinet design; a devel
 
 ## Project
 
-drevezak: a loudspeaker-cabinet simulator in the spirit of Hornresp. Planned split: a Rust acoustic solver (frequency-domain network of lumped and distributed two-port elements) and a Python/PySide6 GUI that calls it. Neither exists yet. Today the repo holds the Python prototypes they will be built from.
+drevezak: a loudspeaker-cabinet simulator in the spirit of Hornresp. Rust solver (done); GUI decided on 2026-12-14: Tauri v2 with a web frontend that runs the solver as WASM (not started). README.md has the overview and both APIs.
 
 Layout:
-- `prototypes/`: the current numpy simulators (own `pyproject.toml`, package `simu_caissons`). They are the numerical reference for the Rust port. README: `prototypes/README.md`.
+- `crates/drevezak-core/`: the solver. Pure Rust, no bindings. Modules: `special` (Bessel via libm, Struve H1), `acoustics` (Air, ABCD two-ports, radiation), `driver`, `network` (elements + MNA solve), `charts` (display curves), `linalg` (dense complex LU).
+- `crates/drevezak-wasm/`: wasm-bindgen bindings for the GUI. Stateless on purpose: `NetworkSpec` (string node names, "ground") in, plain objects of `Float64Array`s out, no class handles, so nothing leaks when solving on every slider move. TS types live in its `TS_TYPES` section. Built by `scripts/build-wasm.sh` into `pkg/` (gitignored).
+- `crates/drevezak-py/`: PyO3 0.30 bindings (builder API, integer nodes), built by maturin (root `pyproject.toml`) as `drevezak._solver`. For scripting and tests. Update `python/drevezak/_solver.pyi` with any API change.
+- Both binding crates are thin: keep physics in core.
+- `tests/test_prototypes.py`: rebuilds each prototype cabinet as a `Network` and compares every chart curve (rtol 1e-9; actual ~1e-13). `crates/drevezak-wasm/tests/`: Node test of WASM vs `fixture.json`, which `make_fixture.py` generates from the Python bindings (regenerate after physics changes).
+- `prototypes/`: the numpy simulators (own `pyproject.toml`, package `simu_caissons`), the numerical reference. README: `prototypes/README.md`.
 - `prototypes/legacy/`: the F1 InfraBass app plus the pre-cleanup flat modules it imports. Delete once F1 is ported into `simu_caissons`.
 - `docs/`: build notes not tied to the code (`transparent-front.md`: infinity-mirror front).
+
+Solver:
+- Not pure LEM: chambers, branches and drivers are lumped; ducts and Par segments are exact ABCD two-ports; radiators are exact flanged pistons. Every element gets a flow unknown (MNA), so two-ports stay regular where B = 0 (half-wave ducts).
+- SI everywhere except charts (dB, °, ms, mm, m/s). The charts' impedance is the whole network's: multiply by the cabinet count for one channel.
+- Checks after any change: `cargo fmt`, `cargo clippy --workspace --all-targets` and `cargo clippy -p drevezak-wasm --target wasm32-unknown-unknown`, `cargo test`; then `scripts/build-wasm.sh` + `node --test crates/drevezak-wasm/tests/`, and `maturin develop --release` + `pytest` in a Linux venv (the root `.venv/` is a dead Windows venv). wasm-bindgen-cli must match the `wasm-bindgen` version in Cargo.lock. Code style: `rustfmt.toml` (120 columns).
 
 Prototypes (paths relative to `prototypes/`):
 - Run: `poetry install`, then `poetry run x1-app | mirrored-app | mtb-app`, or `python -m simu_caissons.ui.<name>_app` from `prototypes/`. F1: `python3 legacy/f1_app.py`.
 - `simu_caissons/acoustics.py` holds every shared physics block; `models/*.py` are pure (SI units, frozen dataclasses, no Qt); all Qt code is under `ui/`. Every model's `charts()` returns `acoustics.Charts` via `charts_from_flows`.
 - Names: `models/x1.py` is Rog Mogale's real X1 layout; `models/mirrored.py` is the user's mirrored double X1 (reversed-horn centre chamber), not the X1; `models/mtb.py` is X1 physics in the MTB-246 layout. In `legacy/`, `x1_model.py` is the mirrored design and `x1true_*` the real X1.
 - `prototypes/drivers.json` is user data written by the apps (package and legacy share it): never overwrite it in tests.
-- No test suite. After a physics or UI refactor, check for regressions: dump `charts()` for every model × built-in driver × 1/2/4 cabinets before and after, and compare with `np.allclose(rtol=1e-12)`. For the UI, grab windows offscreen (`QT_QPA_PLATFORM=offscreen`, `QWidget.grab()`) and pixel-diff them.
+- No test suite of their own (`tests/` compares them to the solver). After a physics or UI refactor, check for regressions: dump `charts()` for every model × built-in driver × 1/2/4 cabinets before and after, and compare with `np.allclose(rtol=1e-12)`. For the UI, grab windows offscreen (`QT_QPA_PLATFORM=offscreen`, `QWidget.grab()`) and pixel-diff them.

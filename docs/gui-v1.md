@@ -127,14 +127,13 @@ One object holds everything: enclosure type, parameters, driver, drive, losses, 
 
 Third-party licences:
 - The WASM solver's crates and the bundled npm packages (Svelte runtime, clsx, uPlot, three.js, Tauri's JS API) are MIT, Apache-2.0, BSD or Unicode-3.0.
-- The Tauri shell adds MPL-2.0 crates. `cssparser`, `selectors` and `dtoa-short` only run at build time, inside a proc-macro. `option-ext` (via `dirs`) is linked into the binary: every Tauri app carries it (open question below).
-- All allow distributing the binaries with drevezak's own code under MIT-0, as long as the installers include the notices. `scripts/notices.sh` writes them; the release build ships them next to the app.
+- The Tauri shell adds MPL-2.0 crates. `cssparser`, `selectors` and `dtoa-short` only run at build time, inside a proc-macro. `option-ext` (via `dirs`) is linked into the binary: every Tauri app carries it.
+- Policy: any licence except GPL and AGPL (decision below). All of the above allow distributing the binaries with drevezak's own code under MIT-0, as long as the installers include the notices. `scripts/notices.sh` writes them; the release build ships them next to the app.
 
 ## Open questions
 
 - **Code signing.** Unsigned Windows installers trigger SmartScreen warnings. Signing costs money: a certificate, or a signing service. `release.yml` builds unsigned until this is decided.
-- **MPL-2.0 in the shell.** `option-ext` (MPL-2.0) is not in the permissive list CLAUDE.md allows. It cannot be avoided with Tauri. MPL is file-level copyleft: unmodified, it only asks that its source stay available (crates.io) and its notice ship. `about.toml` accepts it for now: confirm, or reject and revisit Tauri.
-- **Linux AppImage.** It bundles WebKitGTK and GTK, which are LGPL. Their notices are not in `THIRD-PARTY-NOTICES.txt`, which covers only crates and npm packages. Ship .deb and .rpm only (they depend on the system's copies), or add the LGPL notices and a source offer.
+- **Linux AppImage.** It bundles WebKitGTK and GTK. Their licence (LGPL) is allowed, but their notices are not in `THIRD-PARTY-NOTICES.txt`, which covers only crates and npm packages. Ship .deb and .rpm only (they depend on the system's copies), or add the LGPL notices and a source offer.
 - **The desktop window under WSL.** The Tauri build starts, but its window never appeared under WSLg in testing. WebKitGTK cannot open `/dev/dri` there, and the cause was not established. Check the shell once on a real desktop before the first release.
 - **macOS.** Possible with Tauri, but it needs an Apple developer account (paid) for notarisation, or Gatekeeper blocks the app.
 - **Presets of other people's designs.** The X1 (Rog Mogale) and MTB-246 enclosure types ship with names and default dimensions taken from their designers' drawings. Before release, check that publishing them is fine, or give them neutral names and dimensions.
@@ -144,6 +143,7 @@ Third-party licences:
 | Decision | Why |
 |---|---|
 | Public release under MIT-0 | The author's choice: anyone may use, change and redistribute, without attribution. |
+| Dependencies under any licence except GPL and AGPL | The author's choice. drevezak is MIT-0 anyway; weak copyleft (MPL, LGPL) only asks for notices and available source, which a public repo and the bundled notices give. Strong copyleft would bind the whole app. `about.toml` enforces it, by listing what is accepted. |
 | Tauri + web frontend rather than PySide6 | Small installers; a browser version comes almost free through WASM; SVG suits the drag handles. Cost: the GUI is written in TypeScript, not Python. |
 | Solver in WASM, inside the frontend | No IPC per update; the same build runs in the browser for development. |
 | Stateless WASM API (specs in, typed arrays out) | WASM-side objects must be freed by hand: solving on every slider move would grow WASM memory, which never shrinks. |

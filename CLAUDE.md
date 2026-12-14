@@ -44,7 +44,7 @@ Readers, in order: someone running the apps to explore a cabinet design; a devel
 
 ## Project
 
-drevezak: a loudspeaker-cabinet simulator in the spirit of Hornresp. Rust solver (done); GUI: Tauri v2 with a web frontend that runs the solver as WASM, v1 built on 2026-12-14. Plan, architecture, milestone status and decision log in `docs/gui-v1.md`: follow it, and update it when a decision changes. README.md has the overview, how to run the app, and the APIs. Public release under MIT-0 (`LICENSE`): every new crate or package declares `license = "MIT-0"`, and new dependencies must be permissive (MIT, Apache-2.0, BSD, Unicode). Pending exception: Tauri links `option-ext` (MPL-2.0); `about.toml` accepts it until the user decides (docs/gui-v1.md, open questions).
+drevezak: a loudspeaker-cabinet simulator in the spirit of Hornresp. Rust solver (done); GUI: Tauri v2 with a web frontend that runs the solver as WASM, v1 built on 2026-12-14. Plan, architecture, milestone status and decision log in `docs/gui-v1.md`: follow it, and update it when a decision changes. README.md has the overview, how to run the app, and the APIs. Public release under MIT-0 (`LICENSE`): every new crate or package declares `license = "MIT-0"`. Dependencies may use any licence except GPL and AGPL (user's decision, 2026-12-14); weak copyleft (MPL, LGPL) is fine. `about.toml` lists the accepted licences explicitly: when cargo-about rejects a new dependency, add its licence there unless it is GPL or AGPL.
 
 Layout:
 - `crates/drevezak-core/`: the solver. Pure Rust, no bindings. Modules: `special` (Bessel via libm, Struve H1), `acoustics` (Air, ABCD two-ports, radiation), `driver`, `network` (elements + MNA solve), `charts` (display curves), `linalg` (dense complex LU).

@@ -21,6 +21,7 @@ Needs Node 22, Rust and GNU make, plus the WASM setup below.
 
 ```sh
 make gui                       # the desktop app: app/src-tauri/target/release/drevezak-app (.exe on Windows)
+make web                       # the same app in a browser, at http://localhost:5173 (Ctrl+C stops it)
 make clean                     # removes the build outputs (keeps app/node_modules)
 make distclean                 # also app/node_modules and Python leftovers: back to a fresh clone
 ```
@@ -53,6 +54,7 @@ python/drevezak/        the Python package (scripting, notebooks, tests)
 app/                    the frontend (Svelte 5, TypeScript, uPlot, three.js)
 app/src-tauri/          the desktop shell; outside the Cargo workspace, own Cargo.lock
 Makefile                make gui, wasm, clean, distclean; runs on Linux and Windows
+Makefile                make gui, web, wasm, clean, distclean; runs on Linux and Windows
 scripts/build-wasm.mjs  builds crates/drevezak-wasm/pkg, an ES module the frontend imports (make wasm)
 scripts/notices.sh      third-party licence notices for the installers (cargo-about)
 .github/workflows/      ci.yml: every check below; release.yml: installers on a v* tag

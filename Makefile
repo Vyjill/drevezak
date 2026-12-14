@@ -1,5 +1,6 @@
 # Builds drevezak from the repo root, on Linux and on Windows. Prerequisites: README.md, "Run the app".
 #   make gui         the desktop app: app/src-tauri/target/release/drevezak-app (.exe on Windows)
+#   make web         the app in a browser: a dev server at http://localhost:5173 (live reload, Ctrl+C stops it)
 #   make wasm        the solver as an npm package: crates/drevezak-wasm/pkg
 #   make clean       removes the build outputs; keeps app/node_modules
 #   make distclean   also removes app/node_modules and Python leftovers (maturin develop's module, caches)
@@ -16,11 +17,14 @@ NODE22 := $(shell ls -d $(or $(NVM_DIR),$(HOME)/.nvm)/versions/node/v22.*/bin 2>
 export PATH := $(if $(NODE22),$(NODE22):)$(PATH)
 endif
 
-.PHONY: gui wasm clean distclean check-node
+.PHONY: gui web wasm clean distclean check-node
 
 gui: check-node wasm app/node_modules/.package-lock.json
 	cd app && npm run tauri -- build --no-bundle
 	@echo Built app/src-tauri/target/release/drevezak-app$(EXE)
+
+web: check-node wasm app/node_modules/.package-lock.json
+	cd app && npm run dev
 
 wasm:
 	node scripts/build-wasm.mjs

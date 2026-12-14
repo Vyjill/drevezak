@@ -1,0 +1,120 @@
+<script lang="ts">
+  // The window: toolbar; controls on the left; section, diagram or 3D, read-outs and charts
+  // on the right. Everything shown derives from `app.project` through one `evaluate` call.
+  import Charts, { type Overlay, type SnapshotCurves } from "./components/Charts.svelte";
+  import Diagram from "./components/Diagram.svelte";
+  import DrivePanel from "./components/DrivePanel.svelte";
+  import DriverPanel from "./components/DriverPanel.svelte";
+  import Help from "./components/Help.svelte";
+  import ParamControls from "./components/ParamControls.svelte";
+  import Readouts from "./components/Readouts.svelte";
+  import Section from "./components/Section.svelte";
+  import Snapshots from "./components/Snapshots.svelte";
+  import Toolbar from "./components/Toolbar.svelte";
+  import View3D from "./components/View3D.svelte";
+  import { solverInput } from "./lib/project";
+  import { evaluate, schemaOf } from "./lib/solver";
+  import { app } from "./lib/state.svelte";
+
+  let toolbar: Toolbar;
+  let help = $state(false);
+  let view = $state<"diagram" | "3d">("diagram");
+
+  const input = $derived(solverInput($state.snapshot(app.project)));
+  const ev = $derived(evaluate(input));
+  const schema = $derived(schemaOf(app.project.enclosure));
+
+  const overlay = $derived.by((): Overlay | null => {
+    if (!app.project.overlay) return null;
+    const spl = [1, 2, 4, 8].map((n) => evaluate({ ...input, drive: { ...input.drive, cabinets: n } }).charts?.spl);
+    return spl.every((s) => s) ? { spl: spl as Float64Array[] } : null;
+  });
+
+  const cache = new Map<string, SnapshotCurves["charts"] | null>();
+  const snapshots = $derived.by((): SnapshotCurves[] => {
+    const freqs = $state.snapshot(app.project.frequencies);
+    const out: SnapshotCurves[] = [];
+    for (const s of $state.snapshot(app.project.snapshots)) {
+      if (!s.visible) continue;
+      const p = { ...s.project, frequencies: freqs };
+      const key = JSON.stringify(p);
+      if (!cache.has(key)) cache.set(key, evaluate(p).charts);
+      const charts = cache.get(key);
+      if (charts) out.push({ name: s.name, slot: s.slot, charts });
+    }
+    return out;
+  });
+
+  function keys(e: KeyboardEvent) {
+    const typing = e.target instanceof HTMLInputElement && e.target.type !== "range" && e.target.type !== "checkbox";
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    const act = (fn: () => void) => {
+      e.preventDefault();
+      fn();
+    };
+    if (k === "z" && !typing) act(() => (e.shiftKey ? app.redo() : app.undo()));
+    else if (k === "y" && !typing) act(() => app.redo());
+    else if (k === "s") act(() => toolbar.save(e.shiftKey));
+    else if (k === "o") act(() => toolbar.open());
+    else if (k === "n") act(() => toolbar.create());
+  }
+</script>
+
+<svelte:window onkeydown={keys} onbeforeunload={(e) => app.dirty && e.preventDefault()} />
+
+<div class="shell">
+  <Toolbar bind:this={toolbar} onhelp={() => (help = true)} />
+  <aside>
+    <p class="description">{schema.description}</p>
+    <DriverPanel />
+    <ParamControls />
+    <DrivePanel />
+    <Snapshots />
+  </aside>
+  <main>
+    <div class="views">
+      <div class="panel section"><Section {ev} /></div>
+      <div class="panel right">
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected={view === "diagram"} class:on={view === "diagram"} onclick={() => (view = "diagram")}>Acoustic diagram</button>
+          <button role="tab" aria-selected={view === "3d"} class:on={view === "3d"} onclick={() => (view = "3d")}>3D</button>
+        </div>
+        <div class="tab">
+          {#if view === "diagram"}
+            <Diagram network={ev.network} />
+          {:else}
+            <View3D section={ev.section} kind={app.project.enclosure} />
+          {/if}
+        </div>
+      </div>
+    </div>
+    <Readouts {ev} />
+    <div class="charts">
+      <Charts charts={ev.charts} xmax={app.project.driver.Xmax} {overlay} {snapshots} />
+    </div>
+  </main>
+</div>
+
+{#if help}<Help onclose={() => (help = false)} />{/if}
+
+<style>
+  .shell {
+    display: grid; height: 100vh;
+    grid-template-columns: 330px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .shell > :global(header) { grid-column: 1 / -1; }
+  aside { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--border); }
+  .description { margin: 0 2px; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
+  main { display: grid; grid-template-rows: minmax(220px, 36%) auto minmax(0, 1fr); gap: 8px; padding: 10px; min-height: 0; }
+  .views { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 8px; min-height: 0; }
+  .views > .panel { min-height: 0; display: flex; flex-direction: column; }
+  .section :global(figure), .tab :global(figure) { border: none; padding: 0; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+  .tabs button { border-radius: 6px; padding: 2px 10px; }
+  .tabs button.on { background: var(--accent); color: #fff; border-color: transparent; }
+  .tab { flex: 1; min-height: 0; }
+  .charts { min-height: 0; }
+  :global(figure.panel) { background: transparent; }
+</style>

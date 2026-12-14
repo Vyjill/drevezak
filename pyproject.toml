@@ -7,6 +7,8 @@ name = "drevezak"
 version = "0.1.0"
 description = "Loudspeaker-cabinet simulator in the spirit of Hornresp, with a Rust solver."
 readme = "README.md"
+license = "MIT-0"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24"]
 

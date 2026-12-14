@@ -1,15 +1,17 @@
 [package]
 name = "drevezak-wasm"
-description = "WebAssembly bindings of drevezak-core, for the Tauri/web frontend."
+description = "WebAssembly bindings of drevezak-core and drevezak-cabinets, for the Tauri/web frontend."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
+drevezak-cabinets.workspace = true
 drevezak-core.workspace = true
 js-sys.workspace = true
 serde.workspace = true

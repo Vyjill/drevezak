@@ -1,6 +1,6 @@
 // The WASM build against the native solver (fixture.json, from make_fixture.py), plus its
-// error messages and memory use. Run after scripts/build-wasm.sh:
-//     node --test crates/drevezak-wasm/tests/
+// error messages and memory use. Run after make wasm:
+//     node --test crates/drevezak-wasm/tests/*.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

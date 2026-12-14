@@ -1,0 +1,51 @@
+# The checks from CLAUDE.md, on every push and pull request: Rust, WASM, Python, frontend.
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Rust
+        run: |
+          cargo fmt --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy -p drevezak-wasm --target wasm32-unknown-unknown -- -D warnings
+          cargo test --workspace
+      - name: WASM
+        run: |
+          node scripts/build-wasm.mjs
+          node --test crates/drevezak-wasm/tests/*.test.mjs
+      - name: Python
+        run: |
+          python -m venv .ci-venv
+          . .ci-venv/bin/activate
+          pip install maturin pytest scipy
+          maturin develop --release
+          pytest
+      - name: Frontend
+        working-directory: app
+        run: |
+          npm ci
+          npm run check
+          npm run build

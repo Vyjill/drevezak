@@ -1,0 +1,160 @@
+# GUI v1 plan
+
+The plan for the first version of the drevezak desktop app. For whoever builds or reviews the GUI: what v1 contains, how it is put together, in which order it gets built, and why each decision was taken. Decided on 2026-12-14; v1 built the same day (status under Milestones).
+
+drevezak is a public release under MIT-0 (see `LICENSE`): v1 must be usable by people who did not write it.
+
+## Scope
+
+In v1:
+
+| Feature | Notes |
+|---|---|
+| Enclosure type selection | Sealed, vented, 4th-order bandpass, 6th-order bandpass; X1, mirrored double X1, MTB, F1 |
+| Acoustic diagram | Hornresp-like drawing of the acoustic circuit, for every enclosure type, values updating live |
+| Driver selection | Built-ins + user library + editor with derived values, as in the prototypes; imports `prototypes/drivers.json` |
+| 2D section | Live drag handles, plus typed values and sliders |
+| 3D view | Cheap: the 2D section extruded, plus drivers and ports; updates live |
+| Charts | Every prototype curve: SPL, power, phase, group delay, impedance, excursion, air velocity, max SPL |
+| Comparison | Named snapshots overlaid on the charts; 1 / 2 / 4 / 8-cabinet overlay |
+| Read-outs and warnings | Net volumes, tunings, "driver does not fit", "volume ≤ 0" |
+| Drive settings | Voltage or power, cabinet count, frequency range |
+| Save/load, undo | Project files; undo and redo |
+| Losses | Box leakage (Ql) and vent loss (Qp) |
+| Help | A description for every parameter and element, shown as tooltips |
+| Release | Installers for Windows and Linux built in CI; third-party licence notices bundled |
+
+Deferred:
+- v1.1: export (CSV, FRD/ZMA, PNG), cut list.
+- v2: horns, tapped horns and transmission lines (need conical and exponential segments), stuffing (absorption, Qa), frequency-dependent duct friction, optimiser and sweeps, cone and air animation, auto-update.
+
+## Architecture
+
+| Layer | Where | Role |
+|---|---|---|
+| Solver | `crates/drevezak-core` | Network physics (done) |
+| Enclosure types | `crates/drevezak-cabinets` (new) | Parameters → network, section, handles, read-outs |
+| Bindings | `crates/drevezak-wasm` | Stateless JS API over both crates |
+| Frontend | `app/` (new) | Svelte 5, TypeScript, Vite; uPlot charts; SVG section and diagram; three.js 3D |
+| Shell | `app/src-tauri` (new) | Tauri v2: window, file dialogs, app-data storage |
+
+On every input change:
+
+1. The project state changes (a slider, a drag, a driver).
+2. One WASM call builds the enclosure: network spec, section, handles, read-outs, warnings.
+3. `charts(spec, …)` solves it (~1 ms at 500 frequencies).
+4. The frontend redraws charts, diagram, section and 3D from those results.
+
+All physics and geometry stays in Rust. The frontend holds state and draws; it computes nothing acoustic.
+
+## Enclosure type contract
+
+Each enclosure type in `drevezak-cabinets` provides:
+
+| Function | Returns |
+|---|---|
+| `schema()` | Parameters: name, unit, min, max, default, group, description. The frontend generates sliders, fields and tooltips from it. |
+| `build(params, driver, drive, losses)` | Network spec (elements labelled, e.g. "rear port"), section polygons, handle positions, read-outs, warnings |
+| `drag(handle, x, y, params)` | New parameters. Lets a handle move several parameters consistently (the end of the X1 slope also moves the bottom duct's inner corner). |
+
+- Adding an enclosure type means writing Rust only: no new frontend code.
+- Geometry is ported from the prototypes (`volumes()`, `slope_geometry()`, …). Tests compare it with fixtures generated from the prototypes, as `tests/test_prototypes.py` does for the solver.
+- Classic types (sealed, vented, bandpass) are volume-first, like WinISD and Hornresp: litres and tunings in, dimensions out of adjustable proportions, so the section and 3D still work.
+- Custom types (X1, mirrored, MTB, F1) are dimension-first: their shape defines them.
+
+## Acoustic diagram
+
+Generated from the network spec, not drawn per enclosure type:
+- It always shows what is actually simulated.
+- Every enclosure type, including future ones, gets one for free.
+
+Layout:
+- The driver sits in the middle, the front side branching one way and the rear side the other.
+- Every v1 enclosure type is a tree from the driver outward, so a tree layout is enough.
+- If a future network has a loop, the extra connection is drawn as a link line.
+
+| Element | Symbol |
+|---|---|
+| Chamber | Box |
+| Duct | Narrow tube |
+| Par segment | Tapered trapezoid |
+| Radiator | Open end with an arrow |
+| Branch (leak) | Resistor |
+| Branch (passive radiator) | Membrane |
+
+- Labels show the element's label and live values (118 L, 200 cm² × 30 cm, fb 32 Hz).
+- Needs one spec addition: an optional `label` per element, which the solver ignores.
+
+## Section and 3D
+
+- The section is SVG. A handle drag calls `drag()`, then rebuilds; a whole drag is one undo step.
+- The 3D view extrudes the section along the box width: panels and walls become slabs of the real panel thickness, ports translucent `ExtrudeGeometry` prisms, drivers a basket frustum and a magnet cylinder. The near side panel is left off so the inside shows. Shapes carry their own z ranges, for parts that do not span the whole width (a port between two drivers). It is rebuilt on change; there is no separate 3D geometry.
+
+## Losses
+
+No solver change is needed: the enclosure type adds `branch` elements. Both follow Small's definitions, at f_B, the Helmholtz tuning of the vented chamber.
+- **Box leakage:** a resistance from each vented chamber to ground, R = Ql / (2π f_B · C), with C = V / (ρc²).
+- **Vent loss:** a resistance in series before each duct, R = 2π f_B · M / Qp, with M = ρ L_eff / S the duct's acoustic mass (L_eff with both end corrections, as for the tuning).
+- **Defaults:** Ql = 7, Qp = 100. Both are editable per project.
+  - Ql = 7 is the value the literature calls most typical (Bywater & Wiebell's alignment tables assume it). WinISD defaults to 10, according to its users, so our curves are slightly less optimistic than WinISD's out of the box.
+  - Qp = 100 is a good port: small losses.
+- **Not covered in v1:**
+  - **Sealed chambers** get no leakage term: they are airtight by design, and in Small's closed-box theory absorption (stuffing, v2) dominates instead.
+  - **Distributed chambers** (Par segments, as in the mirrored and MTB cone chambers) get none either.
+
+## Project state
+
+One object holds everything: enclosure type, parameters, driver, drive, losses, snapshots. Everything on screen is derived from it.
+
+- **Parameters per type:** the project keeps one set of values per enclosure type, so switching type and back loses nothing.
+- **Drive:** volts at the terminals, or watts into Re (V = √(P·Re/n) for n drivers per cabinet).
+
+- **Save/load:** that object as JSON, with a `version` field for migrations. The driver's parameters are stored in the project, so editing the library cannot change an old design silently.
+- **Undo:** a stack of past states.
+- **Comparison:** a snapshot is a named copy of the solver input, shown dashed on the charts. Snapshots are saved in the project; their curves are recomputed at the current frequency range. At most 5, each with a fixed colour slot for its whole life.
+- **Units:** the UI shows mm, L, cm² and Hz. Specs sent to the solver are SI.
+- **Driver library:** built-ins ship with the app. User drivers live in the app-data folder (through Tauri), or in local storage when running in a browser during development.
+
+## Milestones
+
+| # | Content | Done when | Status |
+|---|---|---|---|
+| 1 | `drevezak-cabinets`: sealed, vented, X1; WASM `build` and `drag` | Volumes, tunings and networks match the prototypes | Done, with every type: charts match at 1e-9, volumes and tunings at 1e-11, warnings exactly |
+| 2 | App scaffold, first page | Choose an enclosure type and driver, sliders, charts, warnings, save/load, in the browser and in Tauri | Done. Browser: tested headless. Tauri: builds; its window was not seen (below) |
+| 3 | Exploration | Section with handles, acoustic diagram, comparison, undo, losses, remaining enclosure types | Done |
+| 4 | 3D view | Extruded section, live | Done |
+| 5 | Release | CI builds installers (Tauri's GitHub Action, Windows and Linux runners); `cargo-about` and an npm equivalent bundle third-party licence notices; every parameter has help text | Written, not yet run on GitHub. Notices: `scripts/notices.sh`. Unsigned |
+
+Third-party licences:
+- The WASM solver's crates and the bundled npm packages (Svelte runtime, clsx, uPlot, three.js, Tauri's JS API) are MIT, Apache-2.0, BSD or Unicode-3.0.
+- The Tauri shell adds MPL-2.0 crates. `cssparser`, `selectors` and `dtoa-short` only run at build time, inside a proc-macro. `option-ext` (via `dirs`) is linked into the binary: every Tauri app carries it (open question below).
+- All allow distributing the binaries with drevezak's own code under MIT-0, as long as the installers include the notices. `scripts/notices.sh` writes them; the release build ships them next to the app.
+
+## Open questions
+
+- **Code signing.** Unsigned Windows installers trigger SmartScreen warnings. Signing costs money: a certificate, or a signing service. `release.yml` builds unsigned until this is decided.
+- **MPL-2.0 in the shell.** `option-ext` (MPL-2.0) is not in the permissive list CLAUDE.md allows. It cannot be avoided with Tauri. MPL is file-level copyleft: unmodified, it only asks that its source stay available (crates.io) and its notice ship. `about.toml` accepts it for now: confirm, or reject and revisit Tauri.
+- **Linux AppImage.** It bundles WebKitGTK and GTK, which are LGPL. Their notices are not in `THIRD-PARTY-NOTICES.txt`, which covers only crates and npm packages. Ship .deb and .rpm only (they depend on the system's copies), or add the LGPL notices and a source offer.
+- **The desktop window under WSL.** The Tauri build starts, but its window never appeared under WSLg in testing. WebKitGTK cannot open `/dev/dri` there, and the cause was not established. Check the shell once on a real desktop before the first release.
+- **macOS.** Possible with Tauri, but it needs an Apple developer account (paid) for notarisation, or Gatekeeper blocks the app.
+- **Presets of other people's designs.** The X1 (Rog Mogale) and MTB-246 enclosure types ship with names and default dimensions taken from their designers' drawings. Before release, check that publishing them is fine, or give them neutral names and dimensions.
+
+## Decisions
+
+| Decision | Why |
+|---|---|
+| Public release under MIT-0 | The author's choice: anyone may use, change and redistribute, without attribution. |
+| Tauri + web frontend rather than PySide6 | Small installers; a browser version comes almost free through WASM; SVG suits the drag handles. Cost: the GUI is written in TypeScript, not Python. |
+| Solver in WASM, inside the frontend | No IPC per update; the same build runs in the browser for development. |
+| Stateless WASM API (specs in, typed arrays out) | WASM-side objects must be freed by hand: solving on every slider move would grow WASM memory, which never shrinks. |
+| Geometry in Rust, not TypeScript | Physics, section, 3D and diagram come from the same numbers and cannot disagree; geometry is tested against the prototypes. |
+| Diagram generated from the network | Shows what is simulated; works for every enclosure type without per-type drawings. |
+| Parameter schema drives the UI | New enclosure types need no frontend code. |
+| Losses as `branch` elements | No solver change for v1. |
+| Ql = 7 by default, not WinISD's 10 | 7 is the typical measured value in the literature; erring on the lossy side keeps peaks honest. |
+| Svelte 5, uPlot, plain three.js | Svelte: the lightest framework. uPlot: fast enough for live log-axis charts. three.js without a wrapper: the 3D view is a few extrusions. |
+| Vent ducts carry only the inner end correction (0.614·a) | The radiator at the mouth is a flanged piston: its mass load is the outer end correction already. The prototypes add 1.46·a to the duct and count the outer end twice: their simulated tunings sit below the ones they display, by up to ~14 % for the X1 slots. Prototype parity is still tested, by patching the duct lengths. |
+| Classic types use round ports | Volume-first types need one port shape to size from; round is the common case. Slots stay in the custom types. |
+| Losses checkboxes, plus Ql and Qp sliders, per project | Losses change peak heights visibly; comparing with and without them is part of exploring. |
+| `app/src-tauri` outside the Cargo workspace | Tauri needs a newer Rust than the workspace's `rust-version` (1.85), which would otherwise hold its dependencies back. |
+| Notices list exactly what ships | A Vite plugin records the packages in the bundle. Svelte's runtime is included, its compiler is not, and nothing is guessed from `package.json`. |

@@ -4,6 +4,7 @@ description = "Frequency-domain acoustic network solver for loudspeaker cabinets
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 libm.workspace = true

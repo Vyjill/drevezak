@@ -1,6 +1,6 @@
 # drevezak
 
-A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyone opening the repo: what the project aims at, where it stands, how to build and test the solver, and how to call it from JavaScript or Python.
+A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyone opening the repo: how to run the app, where each part stands, how to build and test, and how to call the solver from JavaScript or Python.
 
 ## Status
 
@@ -9,30 +9,65 @@ A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyo
 | Solver | `crates/drevezak-core` (Rust) | Done. Matches the prototypes to ~1e-13. |
 | WASM bindings, for the GUI | `crates/drevezak-wasm` | Done. ~1 ms per full solve at 500 frequencies. |
 | Python bindings, for scripting and tests | `crates/drevezak-py`, package `drevezak` | Done. |
-| GUI | Tauri v2 + web frontend, solver in WASM | Not started. |
+| Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, X1, mirrored double X1, MTB, F1. Matches the prototypes. |
+| App | `app/` (Svelte + Vite), `app/src-tauri` (Tauri v2) | v1 built. Plan and decisions: [docs/gui-v1.md](docs/gui-v1.md). |
 | Prototypes | `prototypes/` (numpy, PySide6) | Numerical reference: `tests/` checks the solver against them. |
+
+## Run the app
+
+Needs Node 22, Rust and GNU make, plus the WASM setup below.
+- Linux: Tauri also needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-dev`).
+- Windows: Rust's MSVC toolchain (Visual Studio Build Tools). GNU make from Scoop (`scoop install make`) or Chocolatey (`choco install make`); it works from cmd, PowerShell or Git Bash.
+
+```sh
+make gui                       # the desktop app: app/src-tauri/target/release/drevezak-app (.exe on Windows)
+make clean                     # removes every build output (keeps app/node_modules)
+```
+
+On Linux, `make gui` finds Node 22 in nvm even when nvm is not loaded in the shell. To work on the app:
+
+```sh
+make wasm                      # the solver, as the npm package the app imports
+cd app && npm install
+npm run dev                    # in a browser: http://localhost:5173
+npm run tauri dev              # as the desktop app, reloading live
+npm run tauri build            # installers, into app/src-tauri/target/release/bundle/
+```
+
+In the app:
+- Pick an enclosure type and a preset in the toolbar, and a driver on the left.
+- Shape the cabinet with the sliders, typed values or the red handles on the section. Read-outs, warnings, acoustic diagram, 3D view and charts follow live.
+- Snapshots keep a design's curves on the charts while you change it. Help (toolbar) covers the rest.
+
+The browser version keeps user drivers in local storage; the desktop app keeps them in `drivers.json` in its data folder. Both import the prototypes' `drivers.json`.
 
 ## Layout
 
 ```
 crates/drevezak-core/   solver: elements, driver, network (MNA), charts; pure Rust
+crates/drevezak-cabinets/ enclosure types: parameters in, network, section, read-outs out
 crates/drevezak-wasm/   wasm-bindgen bindings: stateless, NetworkSpec in, Float64Arrays out
 crates/drevezak-py/     PyO3 bindings, built by maturin as drevezak._solver
 python/drevezak/        the Python package (scripting, notebooks, tests)
-scripts/build-wasm.sh   builds crates/drevezak-wasm/pkg, an ES module the frontend imports
+app/                    the frontend (Svelte 5, TypeScript, uPlot, three.js)
+app/src-tauri/          the desktop shell; outside the Cargo workspace, own Cargo.lock
+Makefile                make gui, make wasm, make clean; runs on Linux and Windows
+scripts/build-wasm.mjs  builds crates/drevezak-wasm/pkg, an ES module the frontend imports (make wasm)
+scripts/notices.sh      third-party licence notices for the installers (cargo-about)
+.github/workflows/      ci.yml: every check below; release.yml: installers on a v* tag
 tests/                  solver vs prototypes, every cabinet × driver × 1/2/4 cabinets
 prototypes/             the numpy simulators: see prototypes/README.md
-docs/                   build notes (transparent-front.md: infinity-mirror front)
+docs/                   gui-v1.md: the GUI plan; transparent-front.md: infinity-mirror build notes
 ```
 
 ## Build and test
 
-Needs Rust ≥ 1.85, Python ≥ 3.10 and Node ≥ 18. Run everything from the repo root.
+Needs Rust ≥ 1.85 (the Tauri shell: a recent stable), Python ≥ 3.10 and Node 22. Run everything from the repo root.
 
 **Rust:**
 
 ```sh
-cargo test                            # solver physics: closed forms, special functions
+cargo test                            # solver physics; enclosure types vs the prototypes
 ```
 
 **WASM.** One-time setup: the wasm-bindgen CLI must be exactly the `wasm-bindgen` version in `Cargo.lock` (0.2.130 today).
@@ -45,8 +80,8 @@ cargo binstall wasm-bindgen-cli@0.2.130
 Then:
 
 ```sh
-scripts/build-wasm.sh
-node --test crates/drevezak-wasm/tests/   # WASM vs native solver, errors, memory
+make wasm
+node --test crates/drevezak-wasm/tests/*.test.mjs   # WASM vs native, enclosure types, errors, memory
 ```
 
 **Python.** Use a Linux venv: the `.venv/` in the root is a Windows one and does not work here.
@@ -58,7 +93,15 @@ maturin develop --release             # builds and installs drevezak into the ve
 pytest                                # solver vs prototypes (210 cases)
 ```
 
-After changing Rust code, rebuild before testing (`scripts/build-wasm.sh`, `maturin develop --release`). After changing the physics, also regenerate the WASM reference: `python crates/drevezak-wasm/tests/make_fixture.py`.
+**App:**
+
+```sh
+cd app && npm run check && npm run build   # types, then the production bundle
+```
+
+After changing Rust code, rebuild before testing (`make wasm`, `maturin develop --release`). Regenerate the references, both from the Python venv:
+- after changing the solver's physics: `python crates/drevezak-wasm/tests/make_fixture.py`;
+- after changing a prototype model: `python crates/drevezak-cabinets/tests/make_fixture.py`.
 
 ## The network model
 
@@ -74,9 +117,9 @@ A cabinet is a network: nodes hold acoustic pressures, elements join them. Each 
 | driver (driver, front, rear, count) | Thiele-Small, `Le` as a plain inductor; `count` in parallel | into front |
 
 - SI units, rms. Charts use dB (SPL at 1 m, half-space), °, ms, mm peak and m/s.
-- Port end corrections are up to the caller: lengthen the duct (the prototypes use 1.46 × the equivalent radius of one slot).
+- Port end corrections are up to the caller: lengthen the duct. A radiator already models the outer end, as a flanged piston, so only the inner end belongs in the duct. `drevezak-cabinets` adds 0.614 × the opening's radius (unflanged end). The prototypes add 1.46 × the radius, counting the outer end twice: their tunings sit up to ~14 % lower than they display.
 - The impedance is the whole network's: multiply it by the cabinet count for one amplifier channel of an array.
-- Limits: small-signal and lossless (add a branch for damping or leakage), no port compression, outlets summed as if at the same point.
+- Limits: small-signal and lossless (add a branch for damping or leakage: `drevezak-cabinets` adds Small's Ql and Qp losses that way), no port compression, outlets summed as if at the same point.
 
 ## From JavaScript (the GUI)
 
@@ -101,6 +144,21 @@ c.spl, c.outlets[1].spl, c.excursion[0], c.impedance;   // Float64Arrays
 
 Invalid specs throw an `Error` naming the problem, such as `element 3: duct area and length must be > 0` or ``unknown field `lenght` ``.
 
+The enclosure types sit on top: a project in, everything the app draws out.
+
+```ts
+import { builtinDrivers, drag, enclosureTypes, evaluate } from "drevezak-wasm";
+
+const project = { enclosure: "vented", values: { volume: 0.12, fb: 32 }, driver: builtinDrivers()[0],
+                  frequencies: { min: 10, max: 500, points: 400 } };
+const ev = evaluate(project);    // network, section, handles, readouts, warnings, charts
+const moved = drag(project, "port", -0.3, 0.05);   // the values a drop there changes: merge them into values
+```
+
+- `enclosureTypes()` gives each type's parameter schema (units, limits, defaults, help) and presets.
+- Values are SI; missing ones take their defaults. `drive` (default 2.83 V, 1 cabinet) and `losses` (default Ql 7, Qp 100) are optional.
+- `evaluate` does not throw on an unsolvable design: `charts` is then null and `error` says why.
+
 ## From Python (scripting, tests)
 
 Same model, as a builder: nodes are integers (`GROUND` = 0), and every element method returns the element's index.
@@ -122,3 +180,7 @@ net.radiator(mouth, 0.02, "port")
 c = net.solve(np.geomspace(10, 500, 500), eg=2.83).charts()
 c.spl["combined"], c.spl["port"], c.excursion[0], abs(c.impedance)
 ```
+
+## Licence
+
+[MIT-0](LICENSE): use, change and redistribute freely, no attribution required.

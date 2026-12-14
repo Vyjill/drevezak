@@ -1,0 +1,10 @@
+# cargo-about: licences allowed in what drevezak ships, and the platforms it ships on.
+# MPL-2.0: option-ext, linked into every Tauri app through `dirs`; file-level copyleft, kept
+# unmodified, its source is on crates.io. See docs/gui-v1.md, "Third-party licences".
+accepted = [
+    "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+    "0BSD", "ISC", "Zlib", "Unicode-3.0", "Unlicense", "CC0-1.0", "MPL-2.0",
+]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "wasm32-unknown-unknown"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

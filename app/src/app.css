@@ -1,0 +1,116 @@
+/* Light and dark tokens. Chart series follow the validated categorical order (slots 1–8). */
+:root {
+  color-scheme: light;
+  --page: #f4f4f2;
+  --surface: #ffffff;
+  --surface-2: #f9f9f9;
+  --ink: #191919;
+  --ink-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.12);
+  --accent: #1b64be;
+  --critical: #dc3c3d;
+  --warning: #fbb315;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --ordinal-1: #c2c2c2;
+  --ordinal-2: #9c9c9c;
+  --ordinal-3: #666666;
+  --ordinal-4: #383838;
+  /* section */
+  --air-front: rgba(37, 125, 224, 0.28);
+  --air-rear: rgba(0, 138, 23, 0.16);
+  --air-port: rgba(242, 166, 0, 0.55);
+  --panel: #c8a46e;
+  --wall: #5b5b5b;
+  --basket: rgba(236, 70, 71, 0.55);
+  --magnet: #444444;
+  --cone: #222222;
+  --handle: #dc3c3d;
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--page);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --surface-2: #222222;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.12);
+    --accent: #519ced;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --series-8: #eb6263;
+    --ordinal-1: #474747;
+    --ordinal-2: #6b6b6b;
+    --ordinal-3: #9c9c9c;
+    --ordinal-4: #cfcfcf;
+    --air-front: rgba(51, 140, 237, 0.30);
+    --air-rear: rgba(10, 172, 35, 0.18);
+    --air-port: rgba(210, 142, 5, 0.55);
+    --panel: #a88552;
+    --wall: #a0a0a0;
+    --magnet: #8a8a8a;
+    --cone: #cfcfcf;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+#app { height: 100%; }
+
+button, select, input { font: inherit; color: inherit; }
+button {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+  padding: 3px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--surface-2); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+select, input[type="number"], input[type="text"] {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px;
+}
+input[type="number"] { font-variant-numeric: tabular-nums; }
+input[type="range"] { accent-color: var(--accent); }
+
+.panel {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+}
+.panel h2 {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--ink-2); margin: 0 0 8px;
+}
+.muted { color: var(--ink-2); }
+.help {
+  display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%;
+  border: 1px solid var(--axis); color: var(--ink-2); font-size: 10px; cursor: help; flex: none;
+}
+
+/* uPlot, themed */
+.uplot { font-family: var(--font); }
+.u-legend { font-size: 11px; color: var(--ink-2); text-align: left; }
+.u-legend .u-marker { width: 14px; height: 2px; border-radius: 1px; }
+.u-legend th { font-weight: 400; }
+.u-legend td { font-variant-numeric: tabular-nums; color: var(--ink); }
+.u-legend .u-series { padding: 0 4px; }
+.u-legend .u-series:first-child { display: none; }

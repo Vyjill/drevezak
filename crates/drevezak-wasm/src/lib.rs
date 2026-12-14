@@ -1,13 +1,12 @@
-//! WebAssembly bindings of drevezak-core, for the web / Tauri frontend.
+//! WebAssembly bindings of drevezak-core and drevezak-cabinets, for the web / Tauri frontend.
 //!
-//! Stateless: the frontend describes a cabinet as a plain `NetworkSpec` object, with
-//! nodes named by strings ("ground" is the ambient air), and gets plain objects of
+//! Stateless: the frontend sends plain objects (a `Project`, or a `NetworkSpec` with nodes
+//! named by strings, "ground" being the ambient air) and gets plain objects of
 //! `Float64Array`s back. Nothing stays allocated on the WASM side between calls, so
-//! solving on every slider move leaks nothing. The TypeScript types are in `TS_TYPES`
+//! evaluating on every slider move leaks nothing. The TypeScript types are in `TS_TYPES`
 //! and end up in `drevezak_wasm.d.ts`. Errors are thrown as JS `Error`s.
 
-use std::collections::HashMap;
-
+use drevezak_cabinets::{self as cabinets, AirSpec, Drive, DriverParams, DriverSpec, Losses, NetworkSpec, Values};
 use drevezak_core::{self as core, Complex64};
 use js_sys::{Array, Float64Array, Object, Reflect};
 use serde::{Deserialize, Serialize};
@@ -38,13 +37,14 @@ export interface ThieleSmall {
  * chamber: into the volume; branch: a → b; duct, par: out of b;
  * radiator: out of the cabinet; driver: cone volume velocity, into front.
  */
-export type Element =
+export type Element = (
   | { type: "chamber"; node: NodeName; volume: number }
   | { type: "branch"; a: NodeName; b: NodeName; resistance?: number; mass?: number; compliance?: number }
   | { type: "duct"; a: NodeName; b: NodeName; area: number; length: number }
   | { type: "par"; a: NodeName; b: NodeName; areaA: number; areaB: number; length: number }
   | { type: "radiator"; node: NodeName; area: number; name: string; count?: number }
-  | { type: "driver"; front: NodeName; rear: NodeName; driver: DriverParams; count?: number };
+  | { type: "driver"; front: NodeName; rear: NodeName; driver: DriverParams; count?: number }
+) & { /** Names the element in the acoustic diagram; the solver ignores it. */ label?: string };
 
 export interface NetworkSpec { air?: Air; elements: Element[] }
 
@@ -78,36 +78,75 @@ export interface Charts {
   xmaxLimit: Float64Array;
   thermalLimit: Float64Array;
 }
+
+/** A driver as datasheets give it; keys and units as in the prototypes' drivers.json. */
+export interface DriverSpec {
+  name: string;
+  /** Hz */ Fs: number; /** Ω */ Re: number; /** mH */ Le: number; Qes: number; Qms: number;
+  /** L */ Vas: number; /** cm² */ Sd: number; /** mm, one way */ Xmax: number; /** W */ Pe: number;
+  /** mm */ cutout: number; /** mm behind the baffle */ depth: number; /** L */ displacement: number;
+  note?: string;
+}
+
+/** What is wrong with a driver spec (empty if valid), and values derived from it. */
+export interface DriverInfo { problems: string[]; derived: Readout[] }
+
+/** One parameter: the value shown is the SI value × scale, in unit. */
+export interface Param {
+  key: string; label: string; group: string; unit: string; scale: number; step: number;
+  min: number; max: number; default: number; help: string;
+}
+export type Values = Record<string, number>;
+export interface Preset { name: string; values: Values }
+export interface Schema { id: string; name: string; description: string; params: Param[]; presets: Preset[] }
+
+export interface Drive { mode: "volts" | "watts"; level: number; cabinets: number }
+/** Small's leakage and vent-loss Q; null leaves the loss out. */
+export interface Losses { ql: number | null; qp: number | null }
+export interface FrequencyRange { min: number; max: number; points: number }
+
+/** What evaluate and drag need. Other fields (snapshots, version, …) are ignored. */
+export interface Project {
+  enclosure: string;
+  values: Values;
+  driver: DriverSpec;
+  /** Default: 2.83 V into one cabinet. */
+  drive?: Drive;
+  /** Default: Ql 7, Qp 100. */
+  losses?: Losses;
+  frequencies: FrequencyRange;
+}
+
+export type Point = [number, number];
+export type ShapeKind = "front" | "rear" | "port" | "panel" | "wall" | "basket" | "magnet" | "cone";
+/** Air and driver parts are polygons; panels and walls are polylines of the section's thickness. */
+export interface Shape { kind: ShapeKind; points: Point[]; warn?: boolean; behind?: boolean; z?: Point[] }
+/** anchor: the point of the text box placed at `at`, [0, 0] top left, [0.5, 1] bottom middle. */
+export interface Text { text: string; at: Point; anchor: Point }
+export interface Mount { centre: Point; normal: Point; cutout: number; depth: number; z: number[] }
+/** A cabinet section, SI, y up. The 3D view extrudes it by depth along z. bounds: x0, y0, x1, y1. */
+export interface Section {
+  view: string; shapes: Shape[]; texts: Text[]; mounts: Mount[];
+  thickness: number; depth: number; bounds: [number, number, number, number];
+}
+export interface Handle { id: string; at: Point; axis: "free" | "horizontal" | "vertical"; help: string }
+export interface Readout { label: string; value: string }
+
+/**
+ * Everything the frontend shows for a project. charts.impedance is per amplifier channel
+ * (one cabinet); error is set, and charts null, when the network cannot be solved.
+ */
+export interface Evaluation {
+  network: NetworkSpec;
+  voltage: number;
+  section: Section;
+  handles: Handle[];
+  readouts: Readout[];
+  warnings: string[];
+  charts: Charts | null;
+  error: string | null;
+}
 "#;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NetworkSpec {
-    #[serde(default)]
-    air: Option<AirSpec>,
-    elements: Vec<ElementSpec>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AirSpec {
-    rho: f64,
-    c: f64,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DriverParams {
-    re: f64,
-    le: f64,
-    bl: f64,
-    mms: f64,
-    cms: f64,
-    rms: f64,
-    sd: f64,
-    xmax: f64,
-    p_rated: f64,
-}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -123,141 +162,19 @@ struct ThieleSmall {
     p_rated: f64,
 }
 
-fn one() -> u32 {
-    1
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase", rename_all_fields = "camelCase", deny_unknown_fields)]
-enum ElementSpec {
-    Chamber {
-        node: String,
-        volume: f64,
-    },
-    Branch {
-        a: String,
-        b: String,
-        #[serde(default)]
-        resistance: f64,
-        #[serde(default)]
-        mass: f64,
-        #[serde(default)]
-        compliance: Option<f64>,
-    },
-    Duct {
-        a: String,
-        b: String,
-        area: f64,
-        length: f64,
-    },
-    Par {
-        a: String,
-        b: String,
-        area_a: f64,
-        area_b: f64,
-        length: f64,
-    },
-    Radiator {
-        node: String,
-        area: f64,
-        name: String,
-        #[serde(default = "one")]
-        count: u32,
-    },
-    Driver {
-        front: String,
-        rear: String,
-        driver: DriverParams,
-        #[serde(default = "one")]
-        count: u32,
-    },
-}
-
-impl From<AirSpec> for core::Air {
-    fn from(a: AirSpec) -> Self {
-        Self { rho: a.rho, c: a.c }
-    }
-}
-
-impl From<DriverParams> for core::Driver {
-    fn from(d: DriverParams) -> Self {
-        Self {
-            re: d.re,
-            le: d.le,
-            bl: d.bl,
-            mms: d.mms,
-            cms: d.cms,
-            rms: d.rms,
-            sd: d.sd,
-            xmax: d.xmax,
-            p_rated: d.p_rated,
-        }
-    }
-}
-
-impl From<core::Driver> for DriverParams {
-    fn from(d: core::Driver) -> Self {
-        Self {
-            re: d.re,
-            le: d.le,
-            bl: d.bl,
-            mms: d.mms,
-            cms: d.cms,
-            rms: d.rms,
-            sd: d.sd,
-            xmax: d.xmax,
-            p_rated: d.p_rated,
-        }
-    }
-}
-
 fn js_error(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
-}
-
-/// Node names in order of first use; index = node in the core network.
-struct Nodes(HashMap<String, core::Node>, Vec<String>);
-
-impl Nodes {
-    fn new() -> Self {
-        Self(HashMap::from([("ground".to_owned(), core::GROUND)]), vec!["ground".to_owned()])
-    }
-
-    /// Returns the node named `name`, adding it to `net` on first use.
-    fn get(&mut self, net: &mut core::Network, name: String) -> core::Node {
-        *self.0.entry(name).or_insert_with_key(|k| {
-            self.1.push(k.clone());
-            net.node()
-        })
-    }
 }
 
 /// Builds the core network `spec` describes. Returns it with its node names, indexed by node.
 fn build(spec: JsValue) -> Result<(core::Network, Vec<String>), JsError> {
     let spec: NetworkSpec = serde_wasm_bindgen::from_value(spec).map_err(js_error)?;
-    let mut net = core::Network::new(spec.air.map_or_else(core::Air::default, Into::into));
-    let mut nodes = Nodes::new();
-    for (i, e) in spec.elements.into_iter().enumerate() {
-        let mut n = |name| nodes.get(&mut net, name);
-        let element = match e {
-            ElementSpec::Chamber { node, volume } => core::Element::Chamber { node: n(node), volume },
-            ElementSpec::Branch { a, b, resistance, mass, compliance } => {
-                core::Element::Branch { a: n(a), b: n(b), resistance, mass, compliance }
-            }
-            ElementSpec::Duct { a, b, area, length } => core::Element::Duct { a: n(a), b: n(b), area, length },
-            ElementSpec::Par { a, b, area_a, area_b, length } => {
-                core::Element::Par { a: n(a), b: n(b), area_a, area_b, length }
-            }
-            ElementSpec::Radiator { node, area, name, count } => {
-                core::Element::Radiator { node: n(node), area, count, name }
-            }
-            ElementSpec::Driver { front, rear, driver, count } => {
-                core::Element::Driver { front: n(front), rear: n(rear), driver: driver.into(), count }
-            }
-        };
-        net.add(element).map_err(|err| JsError::new(&format!("element {i}: {err}")))?;
-    }
-    Ok((net, nodes.1))
+    spec.to_network().map_err(|e| JsError::new(&e))
+}
+
+/// Returns `value` as plain JS objects and arrays (maps as objects, not `Map`s).
+fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsError> {
+    value.serialize(&serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true)).map_err(js_error)
 }
 
 fn set(obj: &Object, key: &str, value: impl Into<JsValue>) {
@@ -295,7 +212,7 @@ pub fn driver_from_thiele_small(
         p_rated: t.p_rated,
     };
     let driver = ts.to_driver(&air.map_or_else(core::Air::default, Into::into));
-    serde_wasm_bindgen::to_value(&DriverParams::from(driver)).map_err(js_error)
+    to_js(&DriverParams::from(driver))
 }
 
 /// Returns `n` frequencies from `lo` to `hi` Hz, both included, evenly spaced on a log scale.
@@ -334,7 +251,11 @@ pub fn charts(
     eg: f64,
 ) -> Result<JsValue, JsError> {
     let (net, _) = build(spec)?;
-    let c = core::Charts::new(&net.solve(freqs, eg).map_err(js_error)?);
+    Ok(charts_object(&core::Charts::new(&net.solve(freqs, eg).map_err(js_error)?), freqs, 1.0).into())
+}
+
+/// Returns charts `c` over `freqs` as a JS object, the impedance multiplied by `z_scale`.
+fn charts_object(c: &core::Charts, freqs: &[f64], z_scale: f64) -> Object {
     let outlets: Array = c
         .outlets
         .iter()
@@ -353,11 +274,98 @@ pub fn charts(
     set(&out, "power", floats(&c.power));
     set(&out, "phase", floats(&c.phase));
     set(&out, "groupDelay", floats(&c.group_delay));
-    set(&out, "impedance", floats(&c.impedance.iter().map(|z| z.norm()).collect::<Vec<_>>()));
+    set(&out, "impedance", floats(&c.impedance.iter().map(|z| z.norm() * z_scale).collect::<Vec<_>>()));
     set(&out, "impedancePhase", floats(&c.impedance.iter().map(|z| z.arg().to_degrees()).collect::<Vec<_>>()));
     set(&out, "outlets", outlets);
     set(&out, "excursion", c.excursion.iter().map(|x| floats(x)).collect::<Array>());
     set(&out, "xmaxLimit", floats(&c.xmax_limit));
     set(&out, "thermalLimit", floats(&c.thermal_limit));
+    out
+}
+
+#[derive(Deserialize)]
+struct FrequencyRange {
+    min: f64,
+    max: f64,
+    points: usize,
+}
+
+/// The part of the frontend's project state the bindings need.
+#[derive(Deserialize)]
+struct Project {
+    enclosure: String,
+    values: Values,
+    driver: DriverSpec,
+    #[serde(default)]
+    drive: Drive,
+    #[serde(default)]
+    losses: Losses,
+    frequencies: FrequencyRange,
+}
+
+fn project(p: JsValue) -> Result<(Project, &'static dyn cabinets::Enclosure), JsError> {
+    let p: Project = serde_wasm_bindgen::from_value(p).map_err(js_error)?;
+    let e = cabinets::find(&p.enclosure)
+        .ok_or_else(|| JsError::new(&format!("unknown enclosure type {:?}", p.enclosure)))?;
+    Ok((p, e))
+}
+
+/// Returns every enclosure type's schema, in menu order.
+#[wasm_bindgen(js_name = enclosureTypes, unchecked_return_type = "Schema[]")]
+pub fn enclosure_types() -> Result<JsValue, JsError> {
+    to_js(&cabinets::enclosures().map(|e| e.schema()))
+}
+
+/// Returns the built-in drivers; the first one is the default.
+#[wasm_bindgen(js_name = builtinDrivers, unchecked_return_type = "DriverSpec[]")]
+pub fn builtin_drivers() -> Result<JsValue, JsError> {
+    to_js(&cabinets::builtin_drivers())
+}
+
+/// Returns what is wrong with driver `spec`, and the values derived from it to check
+/// against the datasheet. Derived values are empty while the spec has problems.
+#[wasm_bindgen(js_name = driverInfo, unchecked_return_type = "DriverInfo")]
+pub fn driver_info(#[wasm_bindgen(unchecked_param_type = "DriverSpec")] spec: JsValue) -> Result<JsValue, JsError> {
+    let s: DriverSpec = serde_wasm_bindgen::from_value(spec).map_err(js_error)?;
+    let problems = s.problems();
+    let derived = if problems.is_empty() { s.derived() } else { Vec::new() };
+    let out = Object::new();
+    set(&out, "problems", to_js(&problems)?);
+    set(&out, "derived", to_js(&derived)?);
     Ok(out.into())
+}
+
+/// Builds and solves `project`: network, section, handles, read-outs, warnings and charts.
+/// A network that cannot be solved gives `error` and null `charts`, not an exception.
+#[wasm_bindgen(unchecked_return_type = "Evaluation")]
+pub fn evaluate(#[wasm_bindgen(unchecked_param_type = "Project")] project_js: JsValue) -> Result<JsValue, JsError> {
+    let (p, e) = project(project_js)?;
+    let b = e.build(&p.values, &p.driver, &p.drive, &p.losses);
+    let f = &p.frequencies;
+    let freqs = core::acoustics::log_frequencies(f.min, f.max, f.points);
+    let solved = b.network.to_network().and_then(|(net, _)| net.solve(&freqs, b.voltage).map_err(|e| e.to_string()));
+    let out: Object = to_js(&b)?.into();
+    match solved {
+        Ok(s) => {
+            set(&out, "charts", charts_object(&core::Charts::new(&s), &freqs, f64::from(p.drive.cabinets.max(1))));
+            set(&out, "error", JsValue::NULL);
+        }
+        Err(err) => {
+            set(&out, "charts", JsValue::NULL);
+            set(&out, "error", err);
+        }
+    }
+    Ok(out.into())
+}
+
+/// Returns `project`'s values with handle `handle` dragged to (`x`, `y`), section coordinates.
+#[wasm_bindgen(unchecked_return_type = "Values")]
+pub fn drag(
+    #[wasm_bindgen(unchecked_param_type = "Project")] project_js: JsValue,
+    handle: &str,
+    x: f64,
+    y: f64,
+) -> Result<JsValue, JsError> {
+    let (p, e) = project(project_js)?;
+    to_js(&e.drag(handle, x, y, &p.values, &p.driver))
 }

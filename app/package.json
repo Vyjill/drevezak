@@ -1,0 +1,32 @@
+{
+  "name": "drevezak-app",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT-0",
+  "type": "module",
+  "scripts": {
+    "wasm": "node ../scripts/build-wasm.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "~2.13.0",
+    "@tauri-apps/plugin-dialog": "~2.9.0",
+    "@tauri-apps/plugin-fs": "~2.8.0",
+    "drevezak-wasm": "file:../crates/drevezak-wasm/pkg",
+    "three": "^0.187.0",
+    "uplot": "^1.6.32"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tauri-apps/cli": "~2.13.1",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/three": "^0.187.0",
+    "svelte": "^5.61.0",
+    "svelte-check": "^4.8.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.3"
+  }
+}

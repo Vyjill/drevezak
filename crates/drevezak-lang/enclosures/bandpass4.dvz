@@ -1,0 +1,104 @@
+drevezak 1
+
+## Drivers on a partition between a sealed rear chamber and a vented front chamber. Only
+## the ports radiate: a band-pass response.
+enclosure bandpass4 "4th-order bandpass"
+
+view "Side section: back on the left, front on the right"
+
+group "Rear chamber (sealed)"
+## Sealed chamber behind the partition, holding the magnets. Net of their displacement.
+param rear_volume "Net volume" = 80 L in 5..2000
+
+group "Front chamber (vented)"
+## Vented chamber in front of the partition, loaded by the cones. Net of the ports.
+param front_volume "Net volume" = 100 L in 5..2000
+## Helmholtz tuning of the front chamber and its ports. Sets the port length.
+param fb "Tuning" = 50 Hz in 10..200
+## Inner diameter of each round port.
+param port_d "Port diameter" = 120 mm in 25..300
+## Number of identical ports.
+param ports "Ports" = 2 in 1..6
+
+group "Box"
+## Drivers per cabinet, stacked on the partition, wired in parallel.
+param drivers "Drivers" = 1 in 1..4
+
+group "Proportions"
+## Internal height divided by internal width. Shape only: the volumes stay.
+param height_ratio "Height / width" = 1.25 in 0.3..4
+## Both chambers' internal depth divided by internal width. Shape only: the volumes stay.
+param depth_ratio "Depth / width" = 1.2 in 0.3..4
+
+group "Construction"
+## Thickness of every panel.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "Default"
+
+## The port length that tunes the front chamber to fb; the tubes are at least the panel thick.
+let port_raw = vent_length(front_volume, fb, pi * port_d ** 2 / 4, count=ports)
+let port_l = max(port_raw, t)
+## Volume-first: each chamber takes its net volume plus what sits in it (the magnets, the
+## tubes with 5 mm walls), the box the proportions given.
+let gross_rear = rear_volume + drivers * driver.displacement
+let gross_front = front_volume + ports * pi * (port_d + 10 mm) ** 2 / 4 * port_l
+let width = cbrt((gross_rear + gross_front) / (height_ratio * depth_ratio))
+let height = height_ratio * width
+let rear_depth = max(gross_rear / (width * height), 1 mm)
+let front_depth = max(gross_front / (width * height), 1 mm)
+let front = rear_depth + t + front_depth
+let port_y = 20 mm
+let drivers_from = port_y + port_d + 20 mm
+
+extrude width
+box rect((0, 0), (front, height)) panels t
+bounds rect((-50 mm, -90 mm), (front + 80 mm, height + 40 mm))
+
+text "back" at (0, -30 mm)
+text "front" at (front, -30 mm) anchor (1, 0)
+
+wall partition = segment((rear_depth + t / 2, 0), (rear_depth + t / 2, height))
+
+driver woofer front front_chamber rear rear_chamber
+  at [(rear_depth + t, drivers_from + (height - drivers_from) * (k + 0.5) / drivers) for k in 0..drivers]
+  along (0, 1) normal (-1, 0)
+
+chamber rear_chamber = rect((0, 0), (rear_depth, height))
+  volume rear_volume
+  label "rear chamber (sealed)"
+chamber front_chamber = rect((rear_depth + t, 0), (front, height))
+  volume front_volume
+
+vent port from front_chamber = round(rect((front + t - port_l, port_y), (front + t, port_y + port_d)), count=ports)
+
+let sealed = sealed_resonance(rear_volume / drivers)
+
+readout "Cabinet (inside)" = "{width / 1 mm:.0} × {height / 1 mm:.0} × {(front) / 1 mm:.0} mm (W × H × D)"
+readout "Cabinet (outside)" = "{(width + 2 * t) / 1 mm:.0} × {(height + 2 * t) / 1 mm:.0} × {(front + 2 * t) / 1 mm:.0} mm"
+readout "Rear chamber" = "{rear_volume} net, fc {sealed.fc}, Qtc {sealed.qtc:.2}"
+readout "Front chamber" = "{front_volume} net, tuned {port.tuning}"
+readout "Port" = "{ports} × Ø{port_d}, {port_l} long"
+
+warn (height - drivers_from) / drivers < driver.cutout + 10 mm on partition:
+  "Baffle too short for the {driver.cutout} cutout above the ports" if drivers == 1
+  else "Baffle too short for {drivers} × {driver.cutout} cutouts above the ports"
+warn width < driver.cutout + 10 mm on partition:
+  "Box too narrow for the {driver.cutout} cutout: needs ≥ {driver.cutout + 10 mm} inside"
+warn rear_depth + t - driver.depth < 10 mm on partition:
+  "Rear chamber too shallow for the {driver.depth} driver depth"
+warn port_raw < t on partition: "Port: too short to reach {fb} (would be {port_raw}); use smaller or fewer ports"
+  else port_raw > front_depth + t - port_d / 2 on partition: "Port longer than its chamber is deep: it needs a bend"
+warn ports * (port_d + 10 mm + 10 mm) > width on partition: "Ports do not fit side by side across the width"
+
+## Top front inside corner: box height and depth, width kept. Changes the volumes.
+handle corner at (front, height)
+  moves rear_volume, front_volume, height_ratio, depth_ratio
+  keeping width, rear_depth / (rear_depth + front_depth)
+
+## The partition: shares the box between the two chambers.
+handle partition at (rear_depth + t / 2, height - 30 mm) along x
+  moves rear_volume, front_volume keeping gross_rear + gross_front
+
+## Inner end of the port: its length, which sets the tuning.
+handle port at (front + t - port_l, port_y + port_d / 2) along x moves front_volume, fb keeping gross_front

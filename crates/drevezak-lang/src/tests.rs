@@ -1,7 +1,7 @@
 use std::f64::consts::PI;
 
 use drevezak_cabinets::spec::ElementSpec;
-use drevezak_cabinets::{Drive, DriveMode, Losses, Net, ShapeKind, Values, Vent, builtin_drivers};
+use drevezak_cabinets::{Build, Drive, DriveMode, Losses, Net, ShapeKind, Values, Vent, builtin_drivers};
 
 use super::*;
 
@@ -81,8 +81,10 @@ fn sealed_network_matches_the_builder() {
         let b = build(SEALED, &values(&[("drivers", 2.0)]), d, &volts(n), &Losses::NONE).unwrap();
         let volume = 0.5 * 0.65 * 0.56 - 2.0 * d.displacement * 1e-3;
         let mut net = Net::new(&Losses::NONE);
+        net.part("woofer");
         net.driver("woofer cone", "cavity", d, 2 * n);
         net.radiator("woofer cone", d.sd * 1e-4 * 2.0 * f64::from(n), 2 * n, "woofer");
+        net.part("cavity");
         net.chamber("cavity", volume * f64::from(n), "cavity");
         same_network(&b.network.elements, &net.finish().elements);
         assert_eq!(b.voltage, 2.83);
@@ -101,10 +103,14 @@ fn vented_network_matches_the_builder() {
     let air = drevezak_core::Air::default();
     let fb = one.tuning(&air, volume);
     let mut net = Net::new(&losses);
+    net.part("woofer");
     net.driver("woofer cone", "cavity", d, 2);
     net.radiator("woofer cone", d.sd * 1e-4 * 2.0, 2, "woofer");
+    // the leakage is the chamber's, though its vent defines it
+    net.part("cavity");
     net.chamber("cavity", volume * 2.0, "cavity");
     net.leak("cavity", volume * 2.0, fb);
+    net.part("port");
     net.vent("cavity", &Vent { count: 4, ..one }, fb, "port");
     same_network(&b.network.elements, &net.finish().elements);
     assert!(b.readouts[1].value.contains(&format!("{fb:.1} Hz")), "{:?}", b.readouts);
@@ -252,4 +258,285 @@ fn values_out_of_range_warn() {
         "{:?}",
         b.warnings
     );
+}
+
+#[test]
+fn the_ports_analyze_cleanly() {
+    for (id, src) in ENCLOSURES {
+        let a = analyze(src);
+        assert!(a.diagnostics.is_empty(), "{id}: {:?}", a.diagnostics);
+    }
+}
+
+/// Returns the readout labelled `label` of `b`.
+fn readout<'a>(b: &'a Build, label: &str) -> &'a str {
+    &b.readouts.iter().find(|r| r.label == label).unwrap_or_else(|| panic!("{label}: {:?}", b.readouts)).value
+}
+
+#[test]
+fn a_line_runs_on_into_the_next() {
+    use drevezak_cabinets::{INNER_END, OUTER_END, line_tuning};
+    let src = file(
+        "node joint\n\
+         line a = cavity -> duct(100 cm2, 300 mm) -> joint\n\
+         line b = joint -> duct(200 cm2, 200 mm) -> open \"mouth\"\n\
+         readout \"a\" = \"{a.acoustic_length / 1 mm:.9} {a.tuning:.9 Hz} {a.length / 1 mm:.9}\"\n\
+         readout \"b\" = \"{b.quarter_wave:.9 Hz}\"",
+    );
+    let d = &builtin_drivers()[0];
+    let air = drevezak_core::Air::default();
+    for n in [1u32, 3] {
+        let b = build(&src, &Values::new(), d, &volts(n), &Losses::default()).unwrap();
+        let nf = f64::from(n);
+        let (inner, outer) = (INNER_END * (0.01 / PI).sqrt(), OUTER_END * (0.02 * nf / PI).sqrt());
+        let length = 0.3 + inner + 0.2 + outer;
+        let volume = (0.4 * 0.6 * 0.5 - d.displacement * 1e-3) * nf;
+        let fb = line_tuning(&air, volume, &[(0.01 * nf, 0.3 + inner), (0.02 * nf, 0.2 + outer)]);
+        assert_eq!(readout(&b, "a"), format!("{:.9} {fb:.9} Hz 300.000000000", length * 1e3));
+        assert_eq!(readout(&b, "b"), format!("{:.9} Hz", air.c / (4.0 * (0.2 + outer))));
+        // a loss and a leak on the chamber's line only; the mouth joined across the array
+        let labels: Vec<&str> = b.network.elements.iter().filter_map(|e| e.label()).collect();
+        assert!(labels.contains(&"a loss, Qp 100") && labels.contains(&"leakage, Ql 7"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l.starts_with("b loss")), "{labels:?}");
+        let mouth = b.network.elements.iter().find_map(|e| match e {
+            ElementSpec::Radiator { name, area, count, .. } if name == "mouth" => Some((*area, *count)),
+            _ => None,
+        });
+        assert_eq!(mouth, Some((0.02 * nf, 1)));
+    }
+}
+
+#[test]
+fn a_line_from_a_node_takes_a_loss_only_when_tuned() {
+    let d = &builtin_drivers()[0];
+    let losses = |body: &str| -> Vec<String> {
+        let src = file(&format!("node n\nbranch b from cavity to n resistance 1\n{body}"));
+        let b = build(&src, &Values::new(), d, &volts(1), &Losses::default()).unwrap();
+        b.network.elements.iter().filter_map(|e| e.label()).filter(|l| l.contains("Q")).map(str::to_owned).collect()
+    };
+    assert!(losses("line l = n -> duct(10 cm2, 1 m) -> open \"m\"").is_empty());
+    assert_eq!(losses("line l = n -> duct(10 cm2, 1 m) -> open \"m\"\n  tuned l.quarter_wave"), ["l loss, Qp 100"]);
+    let src = file("node n\nline l = n -> duct(10 cm2, 1 m) -> closed\nreadout \"f\" = \"{l.tuning}\"");
+    assert!(errors(&src).iter().any(|(at, m)| at == "l" && m.contains("no tuning unless given one")));
+}
+
+#[test]
+fn par_segments_scale_with_the_array() {
+    let src = file(
+        "node n\npar p from cavity to n area_from 10 cm2 area_to 20 cm2 length 30 cm\n\
+         line w = n -> par(20 cm2, 40 cm2, 50 cm) -> duct(40 cm2, 10 cm, label=\"neck\") -> open \"mouth\"",
+    );
+    let b = build(&src, &Values::new(), &builtin_drivers()[0], &volts(2), &Losses::NONE).unwrap();
+    let pars: Vec<(f64, f64, f64)> = b
+        .network
+        .elements
+        .iter()
+        .filter_map(|e| match e {
+            ElementSpec::Par { area_a, area_b, length, .. } => Some((*area_a, *area_b, *length)),
+            _ => None,
+        })
+        .collect();
+    let close =
+        |a: (f64, f64, f64), b: (f64, f64, f64)| (a.0 - b.0).abs() + (a.1 - b.1).abs() + (a.2 - b.2).abs() < 1e-12;
+    assert!(close(pars[0], (0.002, 0.004, 0.3)) && close(pars[1], (0.004, 0.008, 0.5)), "{pars:?}");
+    assert!(b.network.elements.iter().any(|e| e.label() == Some("neck")));
+}
+
+#[test]
+fn a_channel_follows_its_centre_line() {
+    let src = file(
+        "line l = cavity -> channel([(50 mm, 400 mm), (50 mm, 50 mm), (300 mm, 50 mm)], heights=[100 mm, 100 mm])\n  \
+         -> open \"m\"\n\
+         readout \"l\" = \"{l.length}\"",
+    );
+    let b = build(&src, &Values::new(), &builtin_drivers()[0], &volts(1), &Losses::NONE).unwrap();
+    assert_eq!(readout(&b, "l"), "600 mm");
+    let port = b.section.shapes.iter().find(|s| s.kind == ShapeKind::Port).expect("the channel");
+    let want = [[0.0, 0.4], [0.1, 0.4], [0.1, 0.1], [0.3, 0.1], [0.3, 0.0], [0.0, 0.0]];
+    assert_eq!(port.points.len(), want.len(), "{:?}", port.points);
+    for (p, w) in port.points.iter().zip(want) {
+        assert!((p[0] - w[0]).abs() < 1e-12 && (p[1] - w[1]).abs() < 1e-12, "{:?}", port.points);
+    }
+}
+
+#[test]
+fn mirrored_parts_draw_and_count() {
+    let src = "enclosure m \"M\"\nextrude 400 mm\npanels 12 mm\nview \"Top\" plan\n\
+               let half = rect((10 mm, 0), (300 mm, 500 mm))\n\
+               let c = (100 mm, 200 mm)\n\
+               driver w front open rear back at [c, mirror(c)] along [(0, 1), mirror((0, 1))] normal [(1, 0), mirror((1, 0))]\n\
+               chamber back = [half, mirror(half)]\n\
+               readout \"r\" = \"{back.volume}, {mirror(c).x}, {mirror((1, 0)).x}, {translate(c, (1 mm, 0)).x}, {-5 deg:+.1 deg}\"\n";
+    let b = build(src, &Values::new(), &builtin_drivers()[0], &volts(1), &Losses::NONE).unwrap();
+    let d = &builtin_drivers()[0];
+    let volume = 2.0 * 0.29 * 0.5 * 0.4 - 2.0 * d.displacement * 1e-3;
+    assert_eq!(readout(&b, "r"), format!("{:.0} L, -100 mm, -1, 101 mm, -5.0°", volume * 1e3));
+    assert_eq!(b.section.shapes.iter().filter(|s| s.kind == ShapeKind::Rear).count(), 2);
+    assert_eq!(b.section.mounts.len(), 2);
+    assert_eq!(b.section.mounts[1].normal, [-1.0, 0.0]);
+    assert!(b.section.plan && b.section.thickness == 0.012);
+    assert!(b.network.elements.iter().any(|e| matches!(e, ElementSpec::Driver { count: 2, .. })));
+}
+
+#[test]
+fn slots_join_their_units_and_face_out() {
+    let src = "enclosure s \"S\"\nextrude 1 m\n\
+               driver w front open rear c at (0, 0) normal (1, 0)\n\
+               chamber c = rect((0, 0), (500 mm, 500 mm))\n\
+               vent v from c = slot([rect((0, 0), (100 mm, 50 mm)), rect((400 mm, 0), (500 mm, 50 mm))], per=250 mm, out=(0, -1))\n\
+               readout \"v\" = \"{v.count} × {v.area_one}, {v.length}\"\n";
+    let b = build(src, &Values::new(), &builtin_drivers()[0], &volts(2), &Losses::NONE).unwrap();
+    // two ducts of four 250 mm units each, joined with the other cabinet's: 2 openings of 8 units
+    assert_eq!(readout(&b, "v"), "8 × 250 cm², 50 mm");
+    let r = b.network.elements.iter().find_map(|e| match e {
+        ElementSpec::Radiator { name, area, count, .. } if name == "v" => Some((*area, *count)),
+        _ => None,
+    });
+    let r = r.unwrap();
+    assert!((r.0 - 16.0 * 0.025).abs() < 1e-12 && r.1 == 2, "{r:?}");
+    // without a box, a vent needs its direction
+    let src = src.replace(", out=(0, -1)", "");
+    assert!(errors(&src).iter().any(|(_, m)| m.contains("needs the direction its mouth faces")));
+}
+
+#[test]
+fn new_errors_are_located() {
+    let cases: [(&str, &str, &str); 5] = [
+        ("line l = cavity -> open \"m\"", "open", "A line needs segments"),
+        ("line l = cavity -> duct(1 cm2, 1 m) -> 3", "3", "A line ends at"),
+        ("node n\nvent v from n = slot(rect((0, 0), (d + 18 mm, 10 mm)))", "v", "give the volume it tunes"),
+        ("panels 12 mm", "panels 12 mm", "The box gives the panel thickness already"),
+        ("line l = cavity -> 5 -> open \"m\"", "5", "come from duct(…), par(…) or channel(…)"),
+    ];
+    for (body, at, msg) in cases {
+        let src = file(body);
+        let errs = errors(&src);
+        assert!(errs.iter().any(|(s, m)| s == at && m.contains(msg)), "{body}\n{errs:?}");
+    }
+}
+
+#[test]
+fn parts_link_declarations_to_what_they_draw() {
+    let a = analyze(VENTED);
+    let names: Vec<&str> = a.parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["woofer", "cavity", "port"]);
+    let cavity = &VENTED[a.parts[1].span.start..a.parts[1].span.end];
+    assert!(cavity.starts_with("chamber cavity =") && cavity.ends_with("(port_l - t)"), "{cavity}");
+
+    let b = build(VENTED, &Values::new(), &builtin_drivers()[0], &volts(1), &Losses::default()).unwrap();
+    let of = |part: &str| -> Vec<ShapeKind> {
+        b.section.shapes.iter().filter(|s| s.part.as_deref() == Some(part)).map(|s| s.kind).collect()
+    };
+    assert_eq!(of("cavity"), [ShapeKind::Rear]);
+    assert_eq!(of("port"), [ShapeKind::Port]);
+    assert_eq!(of("woofer"), [ShapeKind::Basket, ShapeKind::Magnet, ShapeKind::Cone]);
+    // the box's panels are no part
+    assert!(b.section.shapes.iter().all(|s| s.part.is_some() != (s.kind == ShapeKind::Panel)));
+    assert_eq!(b.section.mounts[0].part.as_deref(), Some("woofer"));
+}
+
+/// Returns `src` without its `|`, and where the `|` was.
+fn cursor(src: &str) -> (String, usize) {
+    let at = src.find('|').expect("a | marks the cursor");
+    (src.replacen('|', "", 1), at)
+}
+
+fn labels(src: &str) -> Vec<String> {
+    let (src, at) = cursor(src);
+    let c = assist::complete(&src, at, &Values::new(), &builtin_drivers()[0]);
+    let mut items = c.items;
+    items.sort_by_key(|i| -i.boost);
+    items.into_iter().map(|i| i.label).collect()
+}
+
+fn hover_at(src: &str) -> assist::Hover {
+    let (src, at) = cursor(src);
+    assist::hover(&src, at, &Values::new(), &builtin_drivers()[0]).expect("something to show")
+}
+
+#[test]
+fn every_name_has_docs() {
+    assert_eq!(assist::undocumented(), Vec::<String>::new());
+}
+
+#[test]
+fn documented_arguments_are_the_ones_taken() {
+    for f in docs::FUNCTIONS.iter().filter(|f| !f.variadic) {
+        let call = if f.args[0].name == "rect" { "rect((0, 0), (1 m, 1 m)), zz=1" } else { "zz=1" };
+        let a = analyze(&file(&format!("let x = {}({call})", f.name)));
+        let msg = a.diagnostics.iter().map(|d| d.message.as_str()).find(|m| m.contains("has no argument")).unwrap();
+        let taken = msg.split("it takes ").nth(1).unwrap();
+        let documented: Vec<&str> = f.args.iter().map(|a| a.name).collect();
+        assert_eq!(taken, documented.join(", "), "{}", f.name);
+    }
+}
+
+#[test]
+fn completions_fit_where_the_cursor_is() {
+    let src = |body: &str| file(body);
+    assert!(labels("cha|").contains(&"chamber".to_owned()));
+    let fields = labels(&src("let v = cavity.|"));
+    assert_eq!(fields, ["volume", "shape", "area"]);
+    assert!(labels(&src("let s = driver.|")).contains(&"cutout".to_owned()));
+    assert_eq!(labels(&src("let l = 75 |"))[0], "mm");
+    assert_eq!(labels(&src("vent port from |"))[0], "cavity");
+    let args = labels(&src("vent port from cavity = slot(rect((0, 0), (d, 50 mm)), |"));
+    assert_eq!(&args[..3], ["rect=", "per=", "out="]);
+    let clauses = labels(&src("chamber more = rect((0, 0), (1 m, 1 m))\n  |"));
+    assert_eq!(&clauses[..3], ["volume", "label", "fill"]);
+    assert_eq!(labels(&src("handle h at (d, 0) moves |"))[0], "d");
+    // nothing in comments and strings
+    assert!(labels(&src("# a note |")).is_empty());
+    assert!(labels(&src("readout \"Depth |\" = \"\"")).is_empty());
+    // but inside a string's {…}
+    assert!(labels(&src("readout \"Box\" = \"{cavity.|}\"")).contains(&"volume".to_owned()));
+}
+
+#[test]
+fn completions_show_values() {
+    let (src, at) = cursor(&file("let v = cavity.|"));
+    let c = assist::complete(&src, at, &values(&[("d", 0.5)]), &builtin_drivers()[0]);
+    let volume = c.items.iter().find(|i| i.label == "volume").unwrap();
+    assert!(volume.detail.ends_with(" L"), "{}", volume.detail);
+    assert_eq!(c.from, at);
+}
+
+#[test]
+fn signatures_follow_the_arguments() {
+    let sig = |s: &str| {
+        let (src, at) = cursor(&file(s));
+        assist::signature(&src, at)
+    };
+    let s = sig("vent port from cavity = slot(rect((0, 0), (d, 50 mm)), |)").unwrap();
+    assert_eq!((s.name.as_str(), s.active), ("slot", Some(1)));
+    assert_eq!(s.args, ["rect", "per=…", "out=…"]);
+    let s = sig("vent port from cavity = round(rect((0, 0), (d, 50 mm)), out=(1, 0), count=|)").unwrap();
+    assert_eq!((s.args[1].as_str(), s.active), ("count=…", Some(1)));
+    assert_eq!(sig("let m = max(1 mm, 2 mm, |)").unwrap().active, Some(2));
+    let s = sig("## Twice.\nfn twice(x) = 2 * x\nlet y = twice(|)").unwrap();
+    assert_eq!((s.args, s.doc.as_str()), (vec!["x".to_owned()], "Twice."));
+    assert!(sig("let y = (1 mm, |)").is_none());
+    assert!(sig("let y = rect((0, 0), (1 m, 1 m))|").is_none());
+}
+
+#[test]
+fn hover_shows_docs_and_values() {
+    let h = hover_at(&file("let r = re|ct((0, 0), (d, 1 m))"));
+    assert_eq!(h.title, "rect(a, b)");
+    let h = hover_at(&file("let v = cav|ity.volume"));
+    assert_eq!(h.title, "chamber cavity = rect((0, 0), (d, 600 mm))");
+    assert!(h.value.unwrap().starts_with("volume "));
+    let h = hover_at(&file("let v = cavity.vol|ume"));
+    assert_eq!(h.title, "cavity.volume");
+    assert!(h.value.unwrap().ends_with(" L"));
+    assert_eq!(hover_at(&file("let v = 75 m|m")).title, "mm");
+    assert_eq!(hover_at(&file("let v = |d")).value.as_deref(), Some("400 mm"));
+    assert!(hover_at("cham|ber c = rect((0, 0), (1 m, 1 m))").title.starts_with("chamber NAME"));
+    assert!(hover_at(&file("vent p from cavity = slot(rect((0, 0), (d, 50 mm))) tu|ned 30 Hz")).doc.contains("losses"));
+    assert!(hover_at(&file("readout \"V\" = \"{cav|ity.volume}\"")).title.starts_with("chamber cavity"));
+    assert_eq!(hover_at(&file("let s = driver.s|d")).doc, "Cone area.");
+    assert_eq!(hover_at(&file("let v = 50 |%")).doc, "Percent: 50 % is 0.5.");
+    let src = file("let b = segment((0, 0), (d, 0))\nlet p = b.a|t(50 %)");
+    assert_eq!(hover_at(&src).title, "b.at");
+    assert!(hover_at(&TEMPLATES[0].1.replacen("  at baffle", "  |at baffle", 1)).title.starts_with("at POINT"));
 }

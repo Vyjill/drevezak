@@ -164,21 +164,25 @@ pub fn default_unit(dim: Dim) -> Option<&'static Unit> {
     find(name)
 }
 
-/// How an interpolated value is shown: `{x:.2 Hz}` sets both, `{x}` neither.
+/// How an interpolated value is shown: `{x:+.2 Hz}` sets all three, `{x}` none.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Format {
+    /// Show the sign of positive values too: `+5.0°`.
+    pub sign: bool,
     pub precision: Option<usize>,
     pub unit: Option<&'static Unit>,
 }
 
 /// Formats `value` of dimension `dim` as `format` asks: in its unit, or the dimension's
 /// default unit. Litres take one decimal below 10 L, as in v1. A plain number shows as an
-/// integer when it is one. Errors if the unit does not fit the dimension.
+/// integer when it is one. If `format.sign`, positive values show their `+`. Errors if the
+/// unit does not fit the dimension.
 pub fn format(value: f64, dim: Dim, format: Format) -> Result<String, String> {
+    let number = |v: f64, p: usize| if format.sign { format!("{v:+.p$}") } else { format!("{v:.p$}") };
     let unit = format.unit.or_else(|| default_unit(dim));
     let Some(u) = unit else {
         let p = format.precision.unwrap_or(if (value - value.round()).abs() < 1e-9 { 0 } else { 2 });
-        return Ok(format!("{value:.p$}"));
+        return Ok(number(value, p));
     };
     if dim.unify(u.dim).is_none() {
         return Err(format!("cannot show {} in {}", dim.name(), u.symbol));
@@ -186,5 +190,5 @@ pub fn format(value: f64, dim: Dim, format: Format) -> Result<String, String> {
     let v = value / u.factor;
     let p = format.precision.unwrap_or(if u.name == "L" && v.abs() < 10.0 { 1 } else { u.decimals });
     let space = if u.symbol == "°" { "" } else { " " };
-    Ok(format!("{v:.p$}{space}{}", u.symbol))
+    Ok(format!("{}{space}{}", number(v, p), u.symbol))
 }

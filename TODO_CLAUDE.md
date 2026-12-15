@@ -10,10 +10,11 @@
 | 2 | Full-screen charts with zoom and pan | Done 2026-12-14 | — |
 | 3 | Paraflex enclosures (no Y matrix needed) | Split-path type done 2026-12-14; other layouts open | — |
 | 4 | Enclosure language: design doc | Done 2026-12-14 | 3: the language must express it |
-| 5 | Enclosure language: interpreter, built-in types ported | First slice done 2026-12-14 (simple boxes); port open | 4 |
-| 6 | Enclosure editor in the app | Done 2026-12-14 for the slice; completion, hover, source map open | 5; 1 (lazy loading) |
+| 5 | Enclosure language: interpreter, built-in types ported | Done 2026-12-15: all ten types ported and checked; the app still runs the Rust types | 4 |
+| 6 | Enclosure editor in the app | Done 2026-12-15: completions, parameter hints, hover docs, linked views | 5; 1 (lazy loading) |
+| 7 | Stacks: arrays, DSP, sound field, ground, rooms | Weeks, in six phases | 5 (radiator positions in user types) |
 
-Items 1 and 2 are independent quick wins. Items 3–6 change the architecture: the enclosure types stop being Rust code.
+Items 1 and 2 are independent quick wins. Items 3–6 change the architecture: the enclosure types stop being Rust code. Item 7 adds a second kind of document, the stack, built from cabinet projects.
 
 ---
 
@@ -117,7 +118,7 @@ Second-hand facts: they come from search-engine summaries. diyaudio blocks autom
 - **Checked:** a PH1 network built from today's `Duct`, `Driver` and `Radiator` elements solves over 10 Hz–1 kHz, every value finite, exact half-wave frequencies included. The dimensions were invented, and nothing was compared with Hornresp yet.
 
 A Y or N-port element would only matter for other cases. Keep it out until one comes up:
-- mutual radiation between nearby mouths (stacked cabinets, two mouths on one cabinet);
+- mutual radiation between nearby mouths (stacked cabinets, two mouths on one cabinet): item 7 brings it in;
 - an element measured or computed by FEM.
 
 ### Status (2026-12-14)
@@ -194,7 +195,7 @@ This is the first request in `TODO.md`. **Written 2026-12-14, as a proposal: see
 
 ### Step 5: interpreter and built-in types
 
-**Status (2026-12-14):** `crates/drevezak-lang` runs a first slice: parameters, units, geometry, chambers, ducts, vents, drivers, read-outs, warnings, handles, presets, three templates. Not ported yet: the built-in types (they need `line`, `par`, `channel`). What is in and how it differs from the design: `docs/enclosure-language.md`, "The first slice".
+**Status (2026-12-15):** `crates/drevezak-lang` describes every built-in type (`enclosures/*.dvz`); `parity.rs` checks each against its Rust type (charts, read-outs, warnings, handles, section, drags). The editor offers them as "Built-in: …" templates. The app still runs the Rust types. What is in and how it differs from the design: `docs/enclosure-language.md`, "What is implemented".
 
 1. A new crate (`drevezak-lang`, MIT-0), pure Rust. It emits what the `Enclosure` trait emits today, so the bindings and the frontend change little:
    - WASM `evaluate` takes the source instead of a type name;
@@ -234,9 +235,119 @@ This is the first request in `TODO.md`. **Written 2026-12-14, as a proposal: see
 
 ---
 
+## 7. Stacks: arrays, DSP, sound field, ground, rooms
+
+**Goal:** place several cabinets, of one design or of several, and simulate them together. Added to `TODO.md` on 2026-12-14.
+- A canvas: cabinets snap against each other; spacers set exact gaps.
+- Open field: the lobes at each frequency, and the coupling between cabinets.
+- A DSP chain per cabinet or group: LR high- and low-pass, bells, with the phase they add. Use case: aligning kick bins with subs.
+- A top view of the SPL field at one frequency, with a frequency slider.
+- A mic you move in 2D or 3D, with the SPL at that point.
+- Ground types (reflections), then rooms.
+- No FEM unless nothing else works.
+
+### Today
+
+- One design at a time. The drive's cabinet count packs N identical cabinets into one network: radiator counts × N, and `joined` mouths (full-width slots) merge into one opening N times larger. That is the only coupling modelled.
+- Radiators have no position. `charts.rs`: "Outlets add as if they were at the same point". The port and cone of one vented box are summed with no path difference.
+- Every radiator is a flanged piston in half-space, and SPL is at 1 m in half-space. That half-space is the ground: the cabinet sits on rigid ground.
+- The solver already returns each radiator's complex volume velocity U(f), phase included: the field needs nothing more from the network.
+- The WASM runs on the main thread, ~1 ms per solve.
+
+### The model, without FEM
+
+- **Sources:** each radiator is a monopole at its position. p(r) = Σ jωρ·Uᵢ·e^(−jkrᵢ) / (4π·rᵢ). Superposition gives the lobes, comb filtering, and cardioid and end-fire arrays.
+- **Large mouths:** a 0.6 m slot at 450 Hz is 0.8 λ wide. Split it into several monopoles along its length; one point source misses its directivity.
+- **Ground:** an image source mirrored under the ground, times a reflection coefficient R. Rigid ground: R = 1, and a source on the ground gives today's half-space SPL exactly.
+- **Real grounds:** ground impedance from flow resistivity (Delany–Bazley 1970, or Miki 1990). Grass is soft; asphalt is close to rigid.
+  - A plane-wave R(θ) is simple. At grazing incidence it needs the spherical-wave correction (Weyl–van der Pol). Grazing is the usual case: sources on the ground, a mic far off at ear height.
+  - At sub frequencies most grounds are nearly rigid. Expect visible differences only at long range.
+- **Rooms:** image sources of several planes; a shoebox room is six of them.
+  - Method: image sources (Allen & Berkley 1979), with absorption per wall.
+  - Pitfall: a lightly damped room needs many image orders at low frequencies. A modal sum is the shoebox alternative there.
+  - Non-rectangular rooms need visibility checks on each image, or BEM. Out of scope at first.
+- **Where it breaks:** cabinet bodies neither scatter nor shadow. That is fine for subs (cabinet ≪ λ). For a kick bin at 150–450 Hz (cabinet ~ λ/2), the rear of a cardioid array and the off-axis lobes are approximate. If that ever matters: BEM offline as a reference (Bempp-cl, MIT; Python/OpenCL, so not in the app).
+
+### Coupling: the hard part
+
+- **Decoupled superposition:** solve each design alone, then add up the fields.
+  - Exact while the radiation load does not change the source strength. True for direct radiators: the cone's mass and suspension dominate.
+  - False for horns and large mouths, whose loading depends on their neighbours. Stacked horns act as one larger mouth: that is why the cabinet count joins mouths today.
+  - Pitfall: for the X1, MTB, RLH and paraflex, decoupled superposition of N cabinets will disagree with today's cabinet-count result.
+- **Coupled:** one radiation N-port, pᵢ = Σⱼ Zᵢⱼ·Uⱼ. Zᵢⱼ comes from the same Green's function as the field, images included. This is the N-port element that item 3 left out until needed.
+- **Cost:** one MNA of 8 cabinets is 8 × the unknowns. LU scales as N³, so about 0.5 s from today's 1 ms. Too slow to follow sliders live.
+  - Instead, reduce each distinct design to its radiator ports once per frequency (Norton: short-circuit flows plus a port admittance matrix, from the LU that exists). Then solve only the coupling: a matrix the size of the total radiator count (~16).
+  - Identical cabinets share the reduction.
+- **Pitfall: the ground counted twice.** Today's self-impedance is half-space. With ground images, the self term must become the free-space one, and the image supplies the rest. A source on the ground must still give today's result.
+- **Pitfall: touching mouths.** The monopole mutual impedance is weakest exactly where it matters most: adjacent mouths. Split them into sub-pistons. With that, `joined` is no longer needed in a stack.
+
+### DSP
+
+- **Live:** the system is linear. Solve once per channel at 1 V, with only that channel driven; the other cabinets stay in the field as loads. Any DSP change is then one complex multiplication per frequency: no re-solve, so the DSP sliders stay live. In the coupled model, the channels are extra right-hand sides of the same LU.
+- **Blocks:** gain, polarity, delay e^(−jωτ), Linkwitz–Riley high- and low-pass (LR2, LR4, LR8), Butterworth, peaking bell, shelves.
+- **Analog prototypes** (s-domain), from the RBJ "Audio EQ Cookbook". At sub frequencies, the difference from a real 48 kHz DSP (bilinear-transform warping) is negligible.
+- **Channels:** a group of cabinets on one amp channel. Give each channel its own impedance chart: the amp's load.
+- **Limits:** EQ boost eats excursion and thermal headroom. The max-SPL curve at the mic is the minimum over the cabinets, each at its own DSP gain.
+
+### Views
+
+- **Canvas:** cabinet positions and facings: forward, backward (cardioid), rotated. Faces snap together; spacers are editable gaps.
+- **Map:** SPL on a horizontal plane at one height, with a frequency slider.
+  - Cost estimate (not measured): 200×200 points × 32 sources × 2 (images) ≈ 2.6 M terms, around 0.1 s in WASM. Use a coarser grid while dragging. Distances do not depend on frequency, so they can be cached.
+  - Single-frequency maps are noisy: offer a band average (1/3 octave, summing |p|²).
+- **Mic:** drag it on the map; its height is a field. Show SPL, phase and group delay at that point. Allow several mics, and snapshot overlays as today.
+- **Worker:** move the WASM to a Web Worker. Maps and rooms will not stay at 1 ms.
+- **Ideas:**
+  - polar plot at a given distance;
+  - directivity versus frequency (angle × frequency colour map), the usual view for sub arrays;
+  - impulse and step response at the mic (IFFT), to judge alignment;
+  - an "align" button: the delay that maximises the sum at the mic over the crossover band;
+  - a solid-angle setting for the single-cabinet view, like Hornresp's Ang (4π, 2π, π, π/2): a cheap stand-in for walls.
+
+### Contract changes
+
+- **Radiator positions:** each radiator gets a position and a facing on its cabinet, and each cabinet its outer box, for the canvas. `Build` carries them.
+  - In the language, `radiator` and `open` get a position, or derive it from the geometry: a mouth is a face of a shape.
+- **A new document, the stack:**
+  - the cabinets: references to cabinet projects, or embedded copies;
+  - their placements;
+  - the channels and their DSP;
+  - the ground, the room and the mics;
+  - one frequency grid shared by all.
+- **New core modules:** `field` (sources, images, Green's function) and `dsp` (filter responses). The frontend still computes nothing acoustic.
+
+### Steps
+
+1. Radiator positions in `Build`, built-in types first. Then a single cabinet with its outlets at their real positions (port and cone interfere). Small, and useful on its own.
+2. The stack document, the canvas, free field plus rigid ground, decoupled superposition; the map and the mic.
+3. DSP per channel.
+4. The coupled radiation N-port, through port reduction. Needed before horn stacks can be trusted. The cabinet count then becomes a special case of a stack.
+5. Impedance grounds.
+6. Rooms: shoebox image sources; a modal sum at low frequencies if needed.
+
+### Validation
+
+- A source on rigid ground, mic on axis: today's chart, exactly.
+- Two coincident sources: +6 dB.
+- λ/4 spacing with a λ/4 delay: a cardioid.
+- LR4 high-pass plus low-pass at one point: flat magnitude (an all-pass).
+- Packed identical horns, coupled versus today's cabinet count: close, but not equal (N touching mouths versus one joined opening). Explain the gap before trusting either.
+- Rooms: against pyroomacoustics (MIT; Python, image sources for shoebox rooms), in `tests/` like the prototypes.
+- Arrays: against a free closed-source tool such as AFMG's EASE Focus. I know of no open-source array simulator coupled to a box model; worth a search before building.
+
+### Decisions for you
+
+1. Canvas plane: front view (stacking up and sideways), top view (ground layouts, cardioid rows), or both? Cardioid and end-fire arrays need depth and facing.
+2. DSP per cabinet or per channel (a group of cabinets)? Per channel matches real rigs; a channel of one cabinet covers the other case.
+3. After coupling works: keep the cabinet count in the single-cabinet view, or replace it with stacks?
+4. Which rooms: halls, tents, a half-open stage with a back wall? A shoebox plus "a few infinite walls" covers most cases without visibility checks.
+
+---
+
 ## Questions for you
 
 1. Item 1: installers only, or also a hosted web version?
 2. Item 2: the zoom resets when a chart opens (my default). Keep it per chart instead?
 3. Item 3: is there a Hornresp file or a set of measurements for one paraflex (the C-2D?) to validate against? Which of PH1 to PH4 do you want?
 4. Item 5: keep the Rust enclosure types after the port, or delete them?
+5. Item 7: the four decisions at the end of its section (canvas plane, DSP granularity, cabinet count, room kinds).

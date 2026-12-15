@@ -9,7 +9,7 @@ use drevezak_cabinets::{INNER_END, OUTER_END, sealed_resonance, vent_length};
 use crate::Span;
 use crate::eval::{Args, Eval, R};
 use crate::units::Dim;
-use crate::value::{Geom, P, Value};
+use crate::value::{Geom, P, Seg, Segs, Value, VentShape};
 
 impl Args {
     /// Returns argument `i`, or the one named `name`.
@@ -202,17 +202,120 @@ pub fn call(ev: &Eval, f: &str, a: Args) -> R<Value> {
         "area" | "length" => {
             a.only(ev, f, &["shape"])?;
             let (v, s) = a.need(ev, f, 0, "shape")?;
-            field(ev, v, f, s)
+            let g = ev.shape(v, s)?;
+            field(ev, &Value::Shape(g), f, s)
+        }
+        "mirror" => {
+            a.only(ev, f, &["value", "x", "y"])?;
+            let (v, _) = a.need(ev, f, 0, "value")?;
+            let axis = match (a.get(usize::MAX, "x"), a.get(usize::MAX, "y")) {
+                (Some(_), Some((_, s))) => return ev.fail(s, "`mirror` takes `x=` or `y=`, not both"),
+                (None, Some(_)) => (1, a.of(ev, f, usize::MAX, "y", Dim::LENGTH)?),
+                (Some(_), None) => (0, a.of(ev, f, usize::MAX, "x", Dim::LENGTH)?),
+                (None, None) => (0, 0.0),
+            };
+            mirror(ev, v, axis, a.span)
+        }
+        "translate" => {
+            a.only(ev, f, &["value", "by"])?;
+            let (v, _) = a.need(ev, f, 0, "value")?;
+            let (by, bs) = a.need(ev, f, 1, "by")?;
+            let by = ev.point(by, bs)?;
+            translate(ev, v, by, a.span)
+        }
+        "duct" | "par" => {
+            let names: &[&str] =
+                if f == "duct" { &["area", "length", "label"] } else { &["from", "to", "length", "label"] };
+            a.only(ev, f, names)?;
+            let n = names.len() - 1;
+            let areas = if f == "duct" {
+                let s = a.of(ev, f, 0, "area", Dim::AREA)?;
+                [s, s]
+            } else {
+                [a.of(ev, f, 0, "from", Dim::AREA)?, a.of(ev, f, 1, "to", Dim::AREA)?]
+            };
+            let length = a.of(ev, f, n - 1, "length", Dim::LENGTH)?;
+            let label = match a.get(n, "label") {
+                Some((v, s)) => Some(label(ev, v, s)?),
+                None => None,
+            };
+            let seg = Seg { areas, length, par: f == "par", label };
+            Ok(Value::Segs(Rc::new(Segs { segs: vec![seg], outlines: Vec::new() })))
+        }
+        "channel" => {
+            a.only(ev, f, &["points", "heights", "labels"])?;
+            let (v, s) = a.need(ev, f, 0, "points")?;
+            let Value::List(items) = v else {
+                return ev
+                    .fail(s, format!("`channel` takes a list of points along its centre line, not {}", v.type_name()));
+            };
+            let pts: Vec<P> = items.iter().map(|p| ev.point(p, s)).collect::<R<_>>()?;
+            if pts.len() < 2 {
+                return ev.fail(s, "`channel` needs at least two points");
+            }
+            let legs = pts.len() - 1;
+            let (hv, hs) = a.need(ev, f, 1, "heights")?;
+            let heights: Vec<f64> = match hv {
+                Value::List(h) => h
+                    .iter()
+                    .map(|x| {
+                        let (v, d) = ev.num(x, hs)?;
+                        ev.expect_dim(d, Dim::LENGTH, hs, "A height").map(|()| v)
+                    })
+                    .collect::<R<_>>()?,
+                other => {
+                    return ev
+                        .fail(hs, format!("`heights` is a list of lengths, one per leg, not {}", other.type_name()));
+                }
+            };
+            if heights.len() != legs {
+                return ev.fail(hs, format!("`heights` needs one height per leg: {legs}, not {}", heights.len()));
+            }
+            let labels: Vec<Option<String>> = match a.get(2, "labels") {
+                None => vec![None; legs],
+                Some((Value::List(l), ls)) if l.len() == legs => {
+                    l.iter().map(|x| label(ev, x, ls).map(Some)).collect::<R<_>>()?
+                }
+                Some((_, ls)) => return ev.fail(ls, format!("`labels` needs one string per leg: {legs}")),
+            };
+            let z = ev.extrusion(a.span)?;
+            let segs = (0..legs)
+                .map(|k| Seg {
+                    areas: [heights[k] * z; 2],
+                    length: (pts[k + 1][0] - pts[k][0]).hypot(pts[k + 1][1] - pts[k][1]),
+                    par: false,
+                    label: labels[k].clone(),
+                })
+                .collect();
+            let outline = channel_outline(&pts, &heights).ok_or_else(|| ev.report(s, "The channel has no length"))?;
+            Ok(Value::Segs(Rc::new(Segs { segs, outlines: vec![Geom::Poly(outline)] })))
         }
         "slot" | "round" => {
-            let names: &[&str] = if f == "slot" { &["rect"] } else { &["rect", "count"] };
+            let names: &[&str] = if f == "slot" { &["rect", "per", "out"] } else { &["rect", "count", "out"] };
             a.only(ev, f, names)?;
             let (v, s) = a.need(ev, f, 0, "rect")?;
             let g = ev.shape(v, s)?;
-            let Geom::Rect(r) = *g else {
-                return ev.fail(s, format!("`{f}` takes a rectangle: the duct, through its panel"));
-            };
-            let round = if f == "round" {
+            let rects: Vec<[f64; 4]> = g
+                .parts()
+                .into_iter()
+                .map(|p| match p {
+                    Geom::Rect(r) => Ok(*r),
+                    _ => ev.fail(s, format!("`{f}` takes a rectangle per duct, through its panel")),
+                })
+                .collect::<R<_>>()?;
+            let size = |r: &[f64; 4]| [r[2] - r[0], r[3] - r[1]];
+            if rects.iter().any(|r| size(r).iter().zip(size(&rects[0])).any(|(a, b)| (a - b).abs() > 1e-9)) {
+                return ev.fail(s, format!("The ducts of one `{f}` must be the same size"));
+            }
+            let mut out = VentShape { rects, round: None, per: None, out: None };
+            if let Some((v, s)) = a.get(2, "out") {
+                let d = ev.direction(v, s)?;
+                if d[0].abs() > 1e-9 && d[1].abs() > 1e-9 {
+                    return ev.fail(s, "`out` runs along x or y, e.g. (0, -1)");
+                }
+                out.out = Some([d[0].round(), d[1].round()]);
+            }
+            if f == "round" {
                 let n = match a.get(1, "count") {
                     Some((v, s)) => ev.int(v, s)?,
                     None => 1,
@@ -220,11 +323,15 @@ pub fn call(ev: &Eval, f: &str, a: Args) -> R<Value> {
                 if n < 1 {
                     return ev.fail(a.span, "A vent needs at least one tube");
                 }
-                Some(n as u32)
-            } else {
-                None
-            };
-            Ok(shape(Geom::Vent { rect: r, round }))
+                out.round = Some(n as u32);
+            } else if a.get(1, "per").is_some() {
+                let w = a.of(ev, f, 1, "per", Dim::LENGTH)?;
+                if w <= 0.0 {
+                    return ev.fail(a.span, "`per` must be positive");
+                }
+                out.per = Some(w);
+            }
+            Ok(shape(Geom::Vent(out)))
         }
         "helmholtz" => {
             a.only(ev, f, &["volume", "area", "length"])?;
@@ -273,6 +380,111 @@ fn shape(g: Geom) -> Value {
     Value::Shape(Rc::new(g))
 }
 
+/// Returns `v` shown as text: a label.
+fn label(ev: &Eval, v: &Value, span: Span) -> R<String> {
+    ev.show(v, crate::units::Format::default(), span)
+}
+
+/// Returns `v` mirrored about the line `axis.0` = `axis.1` (0: x, 1: y): points and shapes
+/// about that line, vectors (directions) by flipping that component, lists item by item.
+fn mirror(ev: &Eval, v: &Value, axis: (usize, f64), span: Span) -> R<Value> {
+    let (k, c) = axis;
+    let point = |p: P| {
+        let mut q = p;
+        q[k] = 2.0 * c - p[k];
+        q
+    };
+    match v {
+        Value::Vec2(p, d) if d.concrete() == Dim::NONE && !d.is_any() => {
+            let mut q = *p;
+            q[k] = -p[k];
+            Ok(Value::Vec2(q, *d))
+        }
+        Value::Vec2(p, d) => Ok(Value::Vec2(point(*p), *d)),
+        Value::Shape(g) => Ok(shape(map_geom(g, &point, &|d: P| {
+            let mut q = d;
+            q[k] = -d[k];
+            q
+        }))),
+        Value::List(items) => {
+            Ok(Value::List(Rc::new(items.iter().map(|x| mirror(ev, x, axis, span)).collect::<R<_>>()?)))
+        }
+        other => ev.fail(span, format!("Cannot mirror {}", other.type_name())),
+    }
+}
+
+/// Returns `v`, points or shapes, moved by vector `by`.
+fn translate(ev: &Eval, v: &Value, by: P, span: Span) -> R<Value> {
+    let point = |p: P| [p[0] + by[0], p[1] + by[1]];
+    match v {
+        Value::Vec2(p, d) if d.unify(Dim::LENGTH).is_some() => Ok(Value::Vec2(point(*p), *d)),
+        Value::Shape(g) => Ok(shape(map_geom(g, &point, &|d| d))),
+        Value::List(items) => {
+            Ok(Value::List(Rc::new(items.iter().map(|x| translate(ev, x, by, span)).collect::<R<_>>()?)))
+        }
+        other => ev.fail(span, format!("Cannot move {}", other.type_name())),
+    }
+}
+
+/// Returns `g` with `point` applied to its points and `dir` to its directions.
+fn map_geom(g: &Geom, point: &dyn Fn(P) -> P, dir: &dyn Fn(P) -> P) -> Geom {
+    let rect = |r: &[f64; 4]| {
+        let (a, b) = (point([r[0], r[1]]), point([r[2], r[3]]));
+        [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]
+    };
+    match g {
+        Geom::Rect(r) => Geom::Rect(rect(r)),
+        Geom::Poly(p) => Geom::Poly(p.iter().map(|&q| point(q)).collect()),
+        Geom::Path(p) => Geom::Path(p.iter().map(|&q| point(q)).collect()),
+        Geom::Segment(a, b) => Geom::Segment(point(*a), point(*b)),
+        Geom::Multi(parts) => Geom::Multi(parts.iter().map(|x| map_geom(x, point, dir)).collect()),
+        Geom::Vent(v) => {
+            Geom::Vent(VentShape { rects: v.rects.iter().map(rect).collect(), out: v.out.map(dir), ..v.clone() })
+        }
+    }
+}
+
+/// Returns the outline of a channel along centre line `pts` with leg heights `heights`: the
+/// centre line offset by ± height / 2 on each leg, mitred at the corners. A leg of no length
+/// runs the way of its neighbour. None if the whole line has no length.
+fn channel_outline(pts: &[P], heights: &[f64]) -> Option<Vec<P>> {
+    let raw: Vec<Option<P>> = pts
+        .windows(2)
+        .map(|w| {
+            let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+            let l = dx.hypot(dy);
+            (l > 0.0).then(|| [dx / l, dy / l])
+        })
+        .collect();
+    let dirs: Vec<P> = (0..raw.len())
+        .map(|k| raw[k].or_else(|| raw[..k].iter().rev().chain(&raw[k + 1..]).find_map(|d| *d)))
+        .collect::<Option<_>>()?;
+    let side = |s: f64| {
+        let off = |k: usize, p: P| [p[0] - s * dirs[k][1] * heights[k] / 2.0, p[1] + s * dirs[k][0] * heights[k] / 2.0];
+        let mut out = vec![off(0, pts[0])];
+        for i in 1..dirs.len() {
+            let (a, b) = (off(i - 1, pts[i]), off(i, pts[i]));
+            let (d1, d2) = (dirs[i - 1], dirs[i]);
+            let cross = d1[0] * d2[1] - d1[1] * d2[0];
+            if cross.abs() < 1e-12 {
+                out.push(a);
+                out.push(b);
+            } else {
+                let t = ((b[0] - a[0]) * d2[1] - (b[1] - a[1]) * d2[0]) / cross;
+                out.push([a[0] + t * d1[0], a[1] + t * d1[1]]);
+            }
+        }
+        out.push(off(dirs.len() - 1, pts[pts.len() - 1]));
+        out
+    };
+    // from the start of the right-hand side (looking down the line), round the far end and back
+    let (left, right) = (side(1.0), side(-1.0));
+    let mut outline = vec![right[0]];
+    outline.extend(left);
+    outline.extend(right.into_iter().skip(1).rev());
+    Some(outline)
+}
+
 /// Calls method `m` of `v`: `segment.at(fraction)`, `path.at(fraction)`.
 pub fn method(ev: &Eval, v: &Value, m: &str, a: Args, span: Span) -> R<Value> {
     let Value::Shape(g) = v else { return ev.fail(span, format!("{} has no method `{m}`", v.type_name())) };
@@ -318,8 +530,9 @@ pub fn field(ev: &Eval, v: &Value, name: &str, span: Span) -> R<Value> {
         },
         Value::Shape(g) => shape_field(g, name).ok_or_else(|| {
             let fields = match **g {
-                Geom::Rect(_) | Geom::Vent { .. } => "area, points, x0, y0, x1, y1, width, height, centre",
+                Geom::Rect(_) | Geom::Vent(_) => "area, points, x0, y0, x1, y1, width, height, centre",
                 Geom::Poly(_) => "area, points",
+                Geom::Multi(_) => "area, length, points",
                 Geom::Path(_) => "length, points, start, end, at()",
                 Geom::Segment(..) => "length, points, start, end, dir, normal, at()",
             };
@@ -333,20 +546,28 @@ fn shape_field(g: &Geom, name: &str) -> Option<Value> {
     let len = |x: f64| Value::Num(x, Dim::LENGTH);
     let pt = |p: P| Value::Vec2(p, Dim::LENGTH);
     let pts = g.points();
+    let rect = match g {
+        Geom::Rect(r) => Some(*r),
+        Geom::Vent(v) => Some(v.rects[0]),
+        _ => None,
+    };
     match (g, name) {
         (_, "area") => g.area().map(|a| Value::Num(a, Dim::AREA)),
         (_, "length") => g.length().map(len),
         (_, "points") => Some(Value::List(Rc::new(pts.into_iter().map(pt).collect()))),
-        (Geom::Rect(r) | Geom::Vent { rect: r, .. }, _) => match name {
-            "x0" => Some(len(r[0])),
-            "y0" => Some(len(r[1])),
-            "x1" => Some(len(r[2])),
-            "y1" => Some(len(r[3])),
-            "width" => Some(len(r[2] - r[0])),
-            "height" => Some(len(r[3] - r[1])),
-            "centre" => Some(pt([(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0])),
-            _ => None,
-        },
+        (Geom::Rect(_) | Geom::Vent(_), _) => {
+            let r = rect?;
+            match name {
+                "x0" => Some(len(r[0])),
+                "y0" => Some(len(r[1])),
+                "x1" => Some(len(r[2])),
+                "y1" => Some(len(r[3])),
+                "width" => Some(len(r[2] - r[0])),
+                "height" => Some(len(r[3] - r[1])),
+                "centre" => Some(pt([(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0])),
+                _ => None,
+            }
+        }
         (Geom::Path(_) | Geom::Segment(..), "start") => Some(pt(pts[0])),
         (Geom::Path(_) | Geom::Segment(..), "end") => Some(pt(pts[pts.len() - 1])),
         (Geom::Segment(a, b), "dir" | "normal") => {

@@ -4,10 +4,24 @@
   // branching left and its rear side right; series elements (ducts, Par segments, losses,
   // passive radiators) run along the wires, shunt elements (chambers, leaks, radiators) hang
   // below their node. Every v1 network is a tree from the driver; an element closing a loop
-  // is listed under the drawing instead.
+  // is listed under the drawing instead. Elements of part `highlight` are drawn in the accent
+  // colour and the others dimmed; hovering an element reports its part to `onhover`, a click
+  // to `onpick`.
+  import type { Snippet } from "svelte";
+
   import type { Element, NetworkSpec } from "../lib/solver";
 
-  let { network }: { network: NetworkSpec } = $props();
+  let {
+    network,
+    highlight = null,
+    onhover,
+    onpick,
+  }: {
+    network: NetworkSpec;
+    highlight?: string | null;
+    onhover?: (part: string | null) => void;
+    onpick?: (part: string) => void;
+  } = $props();
 
   const COL = 150;
   const ROW = 118;
@@ -135,9 +149,24 @@
   const label = (e: Element) => e.label ?? e.type;
 </script>
 
-{#snippet symbol(e: Element, x: number, y: number, vertical: boolean)}
-  <g class="el" transform="translate({x},{y}) rotate({vertical ? 90 : 0})">
+<!-- One element: hovering it reports its part, a click picks it. -->
+{#snippet element(e: Element, body: Snippet)}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <g
+    class="el"
+    class:lit={highlight !== null && e.part === highlight}
+    class:linked={e.part !== undefined && onpick !== undefined}
+    onpointerenter={() => onhover?.(e.part ?? null)}
+    onpointerleave={() => onhover?.(null)}
+    onclick={() => e.part && onpick?.(e.part)}
+  >
     <title>{label(e)}: {describe(e)}</title>
+    {@render body()}
+  </g>
+{/snippet}
+
+{#snippet symbol(e: Element, x: number, y: number, vertical: boolean)}
+  <g transform="translate({x},{y}) rotate({vertical ? 90 : 0})">
     {#if e.type === "duct"}
       <rect x="-26" y="-7" width="52" height="14" class="tube" />
     {:else if e.type === "par"}
@@ -155,8 +184,7 @@
 {/snippet}
 
 {#snippet shunt(e: Element, x: number, y: number)}
-  <g class="el">
-    <title>{label(e)}: {describe(e)}</title>
+  {#snippet body()}
     <line x1={x} y1={y + 8} x2={x} y2={y + 16} class="wire" />
     {#if e.type === "chamber"}
       <rect x={x - 22} y={y + 16} width="44" height="28" rx="3" class="box" />
@@ -174,7 +202,8 @@
       <text x={x} y={y + 71} class="name">{label(e)}</text>
       <text x={x} y={y + 84} class="val">{value(e)}</text>
     {/if}
-  </g>
+  {/snippet}
+  {@render element(e, body)}
 {/snippet}
 
 {#snippet tree(n: TNode, side: -1 | 1)}
@@ -184,9 +213,12 @@
     {@const cx = nodeX(c.node, side)}
     {@const cy = nodeY(c.node)}
     <path d="M {x} {y} H {x + side * 22} V {cy} H {cx}" class="wire" fill="none" />
-    {@render symbol(c.el, (x + cx) / 2, cy, false)}
-    <text x={(x + cx) / 2} y={cy - 26} class="name">{label(c.el)}</text>
-    <text x={(x + cx) / 2} y={cy - 13} class="val">{value(c.el)}</text>
+    {#snippet body()}
+      {@render symbol(c.el, (x + cx) / 2, cy, false)}
+      <text x={(x + cx) / 2} y={cy - 26} class="name">{label(c.el)}</text>
+      <text x={(x + cx) / 2} y={cy - 13} class="val">{value(c.el)}</text>
+    {/snippet}
+    {@render element(c.el, body)}
     {@render tree(c.node, side)}
   {/each}
   {#each n.shunts as e, i (e)}
@@ -202,6 +234,7 @@
   {#if layout}
     <div class="scroll">
     <svg
+      class:lighting={highlight !== null}
       viewBox={view.join(" ")}
       preserveAspectRatio="xMidYMid meet"
       style:min-width="{view[2] * MIN_SCALE}px"
@@ -212,14 +245,14 @@
       {@render tree(layout.front, -1)}
       {@render tree(layout.rear, 1)}
       <path d="M {-0.65 * COL} 0 H -26 M 26 0 H {0.65 * COL}" class="wire" />
-      <g class="el">
-        <title>{label(layout.driver)}: {describe(layout.driver)}</title>
+      {#snippet driverBody()}
         <rect x="-26" y="-20" width="52" height="40" rx="4" class="driver" />
         <path d="M -8 -14 L 8 -6 L 8 6 L -8 14 Z" class="ink" fill="none" />
         <text x="0" y="-28" class="name strong">{label(layout.driver)}</text>
         <text x={-32} y="-6" class="side end">front</text>
         <text x={32} y="-6" class="side start">rear</text>
-      </g>
+      {/snippet}
+      {@render element(layout.driver, driverBody)}
     </svg>
     </div>
     {#if layout.loops.length}
@@ -250,6 +283,11 @@
   .side { fill: var(--ink-2); font-size: 10px; }
   .end { text-anchor: end; }
   .start { text-anchor: start; }
-  .el { cursor: help; }
+  .el { cursor: help; transition: opacity 0.12s; }
+  .el.linked { cursor: pointer; }
+  .lighting .el:not(.lit) { opacity: 0.35; }
+  .lit .tube, .lit .box, .lit .driver { stroke: var(--accent); stroke-width: 2.5; }
+  .lit .ink { stroke: var(--accent); }
+  .lit text { fill: var(--accent); font-weight: 600; }
   p { margin: 4px 0 0; font-size: 12px; }
 </style>

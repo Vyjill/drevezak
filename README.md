@@ -10,7 +10,7 @@ A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyo
 | WASM bindings, for the GUI | `crates/drevezak-wasm` | Done. ~1 ms per full solve at 500 frequencies. |
 | Python bindings, for scripting and tests | `crates/drevezak-py`, package `drevezak` | Done. |
 | Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, folded rear-loaded horn, split-path paraflex, X1, mirrored double X1, MTB, F1. The custom types match the prototypes; the horn and the paraflex have none. |
-| Enclosure language | `crates/drevezak-lang` | First slice: simple boxes (sealed, vented, slot) written in the app's editor. Design and status: [docs/enclosure-language.md](docs/enclosure-language.md). |
+| Enclosure language | `crates/drevezak-lang` | Every built-in type is written in it (`enclosures/*.dvz`) and checked against its Rust type; the app still runs the Rust types. Write your own in the app's editor. Design and status: [docs/enclosure-language.md](docs/enclosure-language.md). |
 | App | `app/` (Svelte + Vite), `app/src-tauri` (Tauri v2) | v1 built. Plan and decisions: [docs/gui-v1.md](docs/gui-v1.md). |
 | Prototypes | `prototypes/` (numpy, PySide6) | Numerical reference: `tests/` checks the solver against them. |
 
@@ -40,9 +40,10 @@ npm run tauri build            # installers, into app/src-tauri/target/release/b
 In the app:
 - Pick an enclosure type and a preset in the toolbar, and a driver on the left.
 - Shape the cabinet with the sliders, typed values or the red handles on the section. Read-outs, warnings, acoustic diagram, 3D view and charts follow live.
+- Hover a part of the section to light up the elements that simulate it in the acoustic diagram, and the part in 3D; hover a diagram element for the reverse.
 - Any chart opens full screen (its corner button, or a double-click) and stays live: drag a box to zoom, wheel to zoom the frequency (Shift: the level), right-drag to pan, double-click to fit, Esc to close.
 - Snapshots keep a design's curves on the charts while you change it. Help (toolbar) covers the rest.
-- New enclosure… (toolbar) opens the enclosure editor: write a cabinet in the description language, starting from a template, with the section, 3D view and acoustic diagram updating as you type. Save adds it to the Enclosure menu, under "Yours"; Edit enclosure… reopens it. Built-in types cannot be edited yet.
+- New enclosure… (toolbar) opens the enclosure editor: write a cabinet in the description language, starting from a template or from a built-in type ("Built-in: …"), with the section, 3D view and acoustic diagram updating as you type. The declaration under the cursor lights up in every view; hovering the preview marks a part's declaration, and a click jumps to it. The editor completes names, fields, units and arguments (Ctrl+Space), shows a function's arguments on `(` (Ctrl+Shift+Space to reopen), and shows docs and current values on hover. Save adds it to the Enclosure menu, under "Yours"; Edit enclosure… reopens it. A copy of a built-in type needs its own id before it can be saved.
 
 The browser version keeps user drivers and enclosures in local storage; the desktop app keeps them in `drivers.json` and `enclosures.json` in its data folder. Both import the prototypes' `drivers.json`. A project file carries the sources of the enclosures it uses, so it opens anywhere.
 
@@ -60,7 +61,7 @@ For project files built from plans you may not publish. They stay out of the rep
 ```
 crates/drevezak-core/   solver: elements, driver, network (MNA), charts; pure Rust
 crates/drevezak-cabinets/ enclosure types: parameters in, network, section, read-outs out
-crates/drevezak-lang/   the enclosure description language: parser, evaluator, templates
+crates/drevezak-lang/   the enclosure description language: parser, evaluator, templates, built-in types
 crates/drevezak-wasm/   wasm-bindgen bindings: stateless, NetworkSpec in, Float64Arrays out
 crates/drevezak-py/     PyO3 bindings, built by maturin as drevezak._solver
 python/drevezak/        the Python package (scripting, notebooks, tests)
@@ -181,12 +182,13 @@ An enclosure written in the description language goes in the project's `source`;
 import { analyze, enclosureTemplates, evaluate } from "drevezak-wasm";
 
 const source = enclosureTemplates()[0].source;
-const { diagnostics, schema } = analyze(source);   // located errors (UTF-16 offsets), schema or null
+const { diagnostics, schema, parts } = analyze(source);   // located errors (UTF-16 offsets), schema or null, part declarations
 const ev = evaluate({ ...project, enclosure: schema.id, source, values: schema.presets[0].values });
 ```
 
 - A source with errors gives an empty build, null `charts`, and its first error in `error`.
 - `drag` works the same with a `source`.
+- Network elements, section shapes and mounts carry a `part`: the declaration that made them (`rear_chamber`, `port`, `woofer`), named the same in the built-in Rust types. `parts` gives each declaration's span, so an editor can link the text to the views.
 
 ## From Python (scripting, tests)
 

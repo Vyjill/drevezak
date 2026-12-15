@@ -1,18 +1,32 @@
 <script lang="ts">
   // The cabinet section, true to scale (panels are drawn at their real thickness), with drag
   // handles unless `interactive` is false. A drag calls the enclosure type's `drag`, then the
-  // app re-evaluates; a whole drag is one undo step.
+  // app re-evaluates; a whole drag is one undo step. Shapes of part `highlight` are outlined
+  // and the others dimmed; hovering a shape reports its part to `onhover`, a click to `onpick`.
   import { solverInput } from "../lib/project";
   import { drag, type Evaluation, type Handle, type Point } from "../lib/solver";
   import { app } from "../lib/state.svelte";
 
-  let { ev, interactive = true }: { ev: Evaluation; interactive?: boolean } = $props();
+  let {
+    ev,
+    interactive = true,
+    highlight = null,
+    onhover,
+    onpick,
+  }: {
+    ev: Evaluation;
+    interactive?: boolean;
+    highlight?: string | null;
+    onhover?: (part: string | null) => void;
+    onpick?: (part: string) => void;
+  } = $props();
 
   const s = $derived(ev.section);
   const b = $derived(s.bounds);
   const span = $derived(Math.max(b[2] - b[0], b[3] - b[1]));
   const pts = (p: Point[]) => p.map(([x, y]) => `${x},${y}`).join(" ");
   const ANCHOR_X = ["start", "middle", "end"];
+  const shown = (part: string) => part.replaceAll("_", " ");
 
   let group: SVGGElement;
   let active = $state<Handle | null>(null);
@@ -49,15 +63,32 @@
 
 <figure class="panel">
   <figcaption>{s.view}</figcaption>
-  <svg viewBox="{b[0]} {-b[3]} {b[2] - b[0]} {b[3] - b[1]}" preserveAspectRatio="xMidYMid meet" role="img" aria-label={s.view}>
+  <svg
+    viewBox="{b[0]} {-b[3]} {b[2] - b[0]} {b[3] - b[1]}"
+    preserveAspectRatio="xMidYMid meet"
+    role="img"
+    aria-label={s.view}
+    class:lighting={highlight !== null}
+    onpointerleave={() => onhover?.(null)}
+  >
     <g bind:this={group} transform="scale(1,-1)">
       {#each s.shapes as sh, i (i)}
         {#if !sh.behind}
-          {#if sh.kind === "panel" || sh.kind === "wall"}
-            <polyline class={sh.kind} class:warn={sh.warn} points={pts(sh.points)} stroke-width={s.thickness} />
-          {:else}
-            <polygon class={sh.kind} points={pts(sh.points)} />
-          {/if}
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <g
+            class="part"
+            class:lit={highlight !== null && sh.part === highlight}
+            class:linked={sh.part !== undefined && onpick !== undefined}
+            onpointerenter={() => onhover?.(sh.part ?? null)}
+            onclick={() => sh.part && onpick?.(sh.part)}
+          >
+            {#if sh.part}<title>{shown(sh.part)}</title>{/if}
+            {#if sh.kind === "panel" || sh.kind === "wall"}
+              <polyline class={sh.kind} class:warn={sh.warn} points={pts(sh.points)} stroke-width={s.thickness} />
+            {:else}
+              <polygon class={sh.kind} points={pts(sh.points)} />
+            {/if}
+          </g>
         {/if}
       {/each}
       {#each interactive ? ev.handles : [] as h (h.id)}
@@ -69,6 +100,7 @@
           tabindex="-1"
           aria-label={h.help}
           aria-valuenow={h.at[0]}
+          onpointerenter={() => onhover?.(null)}
           onpointerdown={(e) => down(e, h)}
           onpointermove={move}
           onpointerup={up}
@@ -106,6 +138,11 @@
   polyline.panel { stroke: var(--panel); }
   polyline.wall { stroke: var(--wall); }
   polyline.warn { stroke: var(--critical); }
+  .part { transition: opacity 0.12s; }
+  .lighting .part:not(.lit) { opacity: 0.35; }
+  .lit polygon { stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  .lit polyline:not(.warn) { stroke: var(--accent); }
+  .linked { cursor: pointer; }
   .handle { cursor: move; }
   .handle.horizontal { cursor: ew-resize; }
   .hit { fill: transparent; }

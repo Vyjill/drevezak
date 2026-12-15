@@ -175,10 +175,13 @@ fn panel_with_port(x: f64, y0: f64, y1: f64, port: Option<(Port, f64)>, depth: f
     vec![shape(kind, vec![[x, y0], [x, port_y]]), shape(kind, vec![[x, port_y + p.d], [x, y1]]), between]
 }
 
-/// Names of the chambers and ports of a layout, for labels and read-outs.
+/// Names of the chambers and ports of a layout, for labels and read-outs, and the parts they
+/// are (see [`crate::ElementSpec::part`]).
 struct Names {
     chambers: [&'static str; 2],
     ports: [&'static str; 2],
+    parts: [&'static str; 2],
+    port_parts: [&'static str; 2],
 }
 
 fn build_layout(l: &Layout, names: &Names, driver: &DriverSpec, drive: &Drive, losses: &Losses) -> Build {
@@ -195,6 +198,7 @@ fn build_layout(l: &Layout, names: &Names, driver: &DriverSpec, drive: &Drive, l
 
     // network: cones radiate outside (one chamber) or into the front chamber (bandpass)
     let front_node = if single { "outside" } else { names.chambers[1] };
+    net.part("woofer");
     net.driver(front_node, names.chambers[0], driver, total);
     if single {
         net.radiator("outside", driver.sd * 1e-4 * f64::from(total), total, "cone");
@@ -203,9 +207,11 @@ fn build_layout(l: &Layout, names: &Names, driver: &DriverSpec, drive: &Drive, l
         let volume = c.volume * f64::from(n);
         let label =
             if c.port.is_none() { format!("{} (sealed)", names.chambers[i]) } else { names.chambers[i].to_owned() };
+        net.part(names.parts[i]);
         net.chamber(names.chambers[i], volume, &label);
         if let (Some(port), Some(fb)) = (c.port, tunings[i]) {
             net.leak(names.chambers[i], volume, fb);
+            net.part(names.port_parts[i]);
             net.vent(names.chambers[i], &port.vent(&air, c.volume, l.t, n), fb, names.ports[i]);
         }
     }
@@ -255,7 +261,7 @@ fn build_layout(l: &Layout, names: &Names, driver: &DriverSpec, drive: &Drive, l
     Build {
         network: net.finish(),
         voltage,
-        section: section(l, &d, &p, &m, !warnings.is_empty(), &air),
+        section: section(l, names, &d, &p, &m, !warnings.is_empty(), &air),
         handles: handles(l, &d, &p, &air),
         readouts: readouts(l, names, &d, driver, &tunings, &air, voltage),
         warnings,
@@ -287,18 +293,19 @@ fn port_ends(l: &Layout, p: &Places, i: usize, air: &Air) -> Option<(Port, f64, 
     })
 }
 
-fn section(l: &Layout, d: &Dims, p: &Places, m: &Mounting, warn: bool, air: &Air) -> Section {
+fn section(l: &Layout, names: &Names, d: &Dims, p: &Places, m: &Mounting, warn: bool, air: &Air) -> Section {
     let (t, h) = (l.t, d.h);
     let single = l.chambers.len() == 1;
-    let mut shapes = vec![shape(ShapeKind::Rear, rect(p.spans[0].0, 0.0, p.spans[0].1, h))];
+    let mut shapes = vec![shape(ShapeKind::Rear, rect(p.spans[0].0, 0.0, p.spans[0].1, h)).of(names.parts[0])];
     if !single {
-        shapes.push(shape(ShapeKind::Front, rect(p.spans[1].0, 0.0, p.spans[1].1, h)));
+        shapes.push(shape(ShapeKind::Front, rect(p.spans[1].0, 0.0, p.spans[1].1, h)).of(names.parts[1]));
     }
     let mut rear_port = None;
     let mut front_port = None;
-    for i in 0..l.chambers.len() {
+    for (i, part) in names.port_parts.iter().enumerate().take(l.chambers.len()) {
         if let Some((port, inner, outer)) = port_ends(l, p, i, air) {
-            let mut s = shape(ShapeKind::Port, rect(inner.min(outer), p.port_y, inner.max(outer), p.port_y + port.d));
+            let mut s =
+                shape(ShapeKind::Port, rect(inner.min(outer), p.port_y, inner.max(outer), p.port_y + port.d)).of(part);
             s.z = spread(port.count, port.d, d.w);
             shapes.push(s);
             if outer < 0.0 {
@@ -313,7 +320,8 @@ fn section(l: &Layout, d: &Dims, p: &Places, m: &Mounting, warn: bool, air: &Air
     shapes.extend(panel_with_port(-t / 2.0, -t, h + t, rear_port, d.w, ShapeKind::Panel));
     shapes.extend(panel_with_port(p.front + t / 2.0, -t, h + t, front_port, d.w, ShapeKind::Panel));
     if !single {
-        let mut wall = shape(ShapeKind::Wall, vec![[p.spans[0].1 + t / 2.0, 0.0], [p.spans[0].1 + t / 2.0, h]]);
+        let mut wall =
+            shape(ShapeKind::Wall, vec![[p.spans[0].1 + t / 2.0, 0.0], [p.spans[0].1 + t / 2.0, h]]).of("partition");
         wall.warn = warn;
         shapes.push(wall);
     }
@@ -323,8 +331,10 @@ fn section(l: &Layout, d: &Dims, p: &Places, m: &Mounting, warn: bool, air: &Air
         .collect();
     let mut mounts = Vec::new();
     for &y in &ys {
-        shapes.extend(driver_shapes([mount_x, y], [0.0, 1.0], [-1.0, 0.0], m, true));
+        shapes
+            .extend(driver_shapes([mount_x, y], [0.0, 1.0], [-1.0, 0.0], m, true).into_iter().map(|s| s.of("woofer")));
         mounts.push(Mount {
+            part: Some("woofer".into()),
             centre: [mount_x, y],
             normal: [-1.0, 0.0],
             cutout: m.cutout,
@@ -579,7 +589,7 @@ impl Classic for Sealed {
     const NAME: &'static str = "Sealed";
     const DESCRIPTION: &'static str =
         "A closed box: the air inside stiffens the drivers' suspension. Only the cones radiate.";
-    const NAMES: Names = Names { chambers: ["box", ""], ports: ["", ""] };
+    const NAMES: Names = Names { chambers: ["box", ""], ports: ["", ""], parts: ["cavity", ""], port_parts: ["", ""] };
 
     fn params() -> Vec<crate::Param> {
         SealedParams::schema()
@@ -614,7 +624,8 @@ impl Classic for Vented {
     const NAME: &'static str = "Vented (bass reflex)";
     const DESCRIPTION: &'static str = "A box with round ports: the air in the ports resonates with the box at the \
                                        tuning fB, extending the bass. Cones and ports both radiate.";
-    const NAMES: Names = Names { chambers: ["box", ""], ports: ["port", ""] };
+    const NAMES: Names =
+        Names { chambers: ["box", ""], ports: ["port", ""], parts: ["cavity", ""], port_parts: ["port", ""] };
 
     fn params() -> Vec<crate::Param> {
         VentedParams::schema()
@@ -650,7 +661,12 @@ impl Classic for Bandpass4 {
     const NAME: &'static str = "4th-order bandpass";
     const DESCRIPTION: &'static str = "Drivers on a partition between a sealed rear chamber and a vented front \
                                        chamber. Only the ports radiate: a band-pass response.";
-    const NAMES: Names = Names { chambers: ["rear chamber", "front chamber"], ports: ["", "port"] };
+    const NAMES: Names = Names {
+        chambers: ["rear chamber", "front chamber"],
+        ports: ["", "port"],
+        parts: ["rear_chamber", "front_chamber"],
+        port_parts: ["", "port"],
+    };
 
     fn params() -> Vec<crate::Param> {
         Bandpass4Params::schema()
@@ -689,7 +705,12 @@ impl Classic for Bandpass6 {
     const NAME: &'static str = "6th-order bandpass";
     const DESCRIPTION: &'static str = "Drivers on a partition between two vented chambers: the rear one vents \
                                        through the back panel, the front one through the front panel.";
-    const NAMES: Names = Names { chambers: ["rear chamber", "front chamber"], ports: ["rear port", "front port"] };
+    const NAMES: Names = Names {
+        chambers: ["rear chamber", "front chamber"],
+        ports: ["rear port", "front port"],
+        parts: ["rear_chamber", "front_chamber"],
+        port_parts: ["rear_port", "front_port"],
+    };
 
     fn params() -> Vec<crate::Param> {
         Bandpass6Params::schema()

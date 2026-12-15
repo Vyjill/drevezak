@@ -57,6 +57,9 @@ pub struct Eval<'p> {
     values: &'p Values,
     pub driver: &'p DriverSpec,
     pub air: Air,
+    /// Cabinets packed together: tunings are those of the whole array, as in v1, since
+    /// joined openings tune lower as they grow. Volumes and areas stay per cabinet.
+    pub cabinets: u32,
     driver_record: Value,
     cache: RefCell<HashMap<Key, Option<R<Value>>>>,
     calls: RefCell<Vec<usize>>,
@@ -65,8 +68,13 @@ pub struct Eval<'p> {
 
 impl<'p> Eval<'p> {
     /// Prepares to evaluate `prog` with parameter values `values` (SI; a missing one takes its
-    /// default) and driver `driver`.
+    /// default) and driver `driver`, for one cabinet: see [`Eval::with_cabinets`].
     pub fn new(prog: &'p Program, values: &'p Values, driver: &'p DriverSpec) -> Self {
+        Self::with_cabinets(prog, values, driver, 1)
+    }
+
+    /// Like [`Eval::new`], for an array of `cabinets` cabinets.
+    pub fn with_cabinets(prog: &'p Program, values: &'p Values, driver: &'p DriverSpec, cabinets: u32) -> Self {
         let m = driver.mounting();
         let n = |v: f64| Value::Num(v, Dim::NONE);
         let driver_record = Value::record(vec![
@@ -90,6 +98,7 @@ impl<'p> Eval<'p> {
             values,
             driver,
             air: Air::default(),
+            cabinets: cabinets.max(1),
             driver_record,
             cache: RefCell::default(),
             calls: RefCell::default(),
@@ -232,8 +241,7 @@ impl<'p> Eval<'p> {
                 let DeclKind::Wall { shape, .. } = &self.prog.decls[i].kind else { unreachable!() };
                 self.memo(Key::Global(n.into()), span, &what, || {
                     let v = self.expr(shape, None)?;
-                    self.shape(&v, shape.span)?;
-                    Ok(v)
+                    Ok(Value::Shape(self.shape(&v, shape.span)?))
                 })
             }
             Global::Fn(_) => self.fail(span, format!("`{n}` is a function: call it, {n}(…)")),
@@ -621,10 +629,15 @@ impl<'p> Eval<'p> {
         }
     }
 
+    /// Returns `v` as a shape: a shape, or a list of shapes, which makes a group.
     pub fn shape(&self, v: &Value, span: Span) -> R<Rc<Geom>> {
         match v {
             Value::Shape(g) => Ok(g.clone()),
-            other => self.fail(span, format!("Expected a shape, found {}", other.type_name())),
+            Value::List(items) if !items.is_empty() => {
+                let parts = items.iter().map(|x| self.shape(x, span).map(|g| (*g).clone())).collect::<R<Vec<_>>>()?;
+                Ok(Rc::new(Geom::Multi(parts)))
+            }
+            other => self.fail(span, format!("Expected a shape, or a list of shapes, found {}", other.type_name())),
         }
     }
 }

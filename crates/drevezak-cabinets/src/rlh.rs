@@ -147,16 +147,17 @@ fn section(g: &Geometry, m: &Mounting, warn: bool) -> Section {
     let (d, h, t) = (g.depth, g.height, g.t);
     let x_wall = l.wall[0] + t / 2.0;
     let mut wall =
-        shape(ShapeKind::Wall, vec![[d, g.mouth_h + t / 2.0], [x_wall, g.mouth_h + t / 2.0], [x_wall, g.wall_top]]);
+        shape(ShapeKind::Wall, vec![[d, g.mouth_h + t / 2.0], [x_wall, g.mouth_h + t / 2.0], [x_wall, g.wall_top]])
+            .of("inner");
     wall.warn = warn;
     let mut shapes = vec![
-        shape(ShapeKind::Rear, chamber_outline(g, &l)),
-        shape(ShapeKind::Port, line_outline(g, &l)),
+        shape(ShapeKind::Rear, chamber_outline(g, &l)).of("cavity"),
+        shape(ShapeKind::Port, line_outline(g, &l)).of("horn"),
         shape(ShapeKind::Panel, vec![[d, h + t / 2.0], [-t / 2.0, h + t / 2.0], [-t / 2.0, -t / 2.0], [d, -t / 2.0]]),
         shape(ShapeKind::Panel, vec![[l.baffle + t / 2.0, l.shelf_top], [l.baffle + t / 2.0, h]]),
         wall,
     ];
-    shapes.extend(driver_shapes(l.centre, [0.0, 1.0], [-1.0, 0.0], m, true));
+    shapes.extend(driver_shapes(l.centre, [0.0, 1.0], [-1.0, 0.0], m, true).into_iter().map(|s| s.of("woofer")));
     Section {
         view: "Side section: back on the left, front on the right".into(),
         shapes,
@@ -166,6 +167,7 @@ fn section(g: &Geometry, m: &Mounting, warn: bool) -> Section {
             Text { text: "mouth".into(), at: [d - 0.02, g.mouth_h / 2.0], anchor: [1.0, 0.5] },
         ],
         mounts: vec![Mount {
+            part: Some("woofer".into()),
             centre: l.centre,
             normal: [-1.0, 0.0],
             cutout: m.cutout,
@@ -211,10 +213,13 @@ impl Enclosure for Rlh {
         let mut net = Net::new(losses);
         let fb = line_tuning(&net.air, volume * n_f, &acoustic);
         let mass = net.air.rho * acoustic.iter().map(|(s, l)| l / s).sum::<f64>();
+        net.part("woofer");
         net.driver("outside", "chamber", driver, n);
         net.radiator("outside", driver.sd * 1e-4 * n_f, n, "cone");
+        net.part("cavity");
         net.chamber("chamber", volume * n_f, "rear chamber");
         net.leak("chamber", volume * n_f, fb);
+        net.part("horn");
         let inlet = net.vent_loss("chamber", mass, fb, "line");
         net.duct(&inlet, "bend", ducts[0].0, ducts[0].1, "line, down the back");
         net.duct("bend", "mouth", ducts[1].0, ducts[1].1, "line, along the floor");

@@ -2,7 +2,8 @@
 //! error drops that declaration only, with a diagnostic, and the others still evaluate.
 
 use crate::ast::{
-    Arg, Axis, BinOp, CmpOp, Decl, DeclKind, ElemKind, Element, Expr, ExprKind, Name, StrPart, WarnBranch,
+    Arg, Axis, BinOp, CmpOp, Decl, DeclKind, ElemKind, Element, End, Expr, ExprKind, LinePath, Name, StrPart,
+    WarnBranch,
 };
 use crate::lexer::{self, RawDecl, Tok, Token};
 use crate::units::{self, Format};
@@ -12,7 +13,7 @@ use crate::{Diagnostic, Span};
 const RESERVED: [&str; 9] = ["if", "else", "for", "in", "and", "or", "not", "true", "false"];
 
 /// The declaration keywords, for messages.
-pub const KEYWORDS: [&str; 24] = [
+pub const KEYWORDS: [&str; 27] = [
     "drevezak",
     "enclosure",
     "view",
@@ -23,16 +24,19 @@ pub const KEYWORDS: [&str; 24] = [
     "extrude",
     "box",
     "panel",
+    "panels",
     "wall",
     "text",
     "bounds",
     "node",
     "chamber",
     "duct",
+    "par",
     "branch",
     "radiator",
     "driver",
     "vent",
+    "line",
     "handle",
     "readout",
     "warn",
@@ -40,8 +44,8 @@ pub const KEYWORDS: [&str; 24] = [
 ];
 
 /// Keywords whose second word names what they declare.
-const NAMING: [&str; 11] =
-    ["param", "let", "fn", "wall", "node", "chamber", "duct", "branch", "radiator", "driver", "vent"];
+const NAMING: [&str; 13] =
+    ["param", "let", "fn", "wall", "node", "chamber", "duct", "par", "branch", "radiator", "driver", "vent", "line"];
 
 /// Parses `src` into declarations; problems go to `diags`. Also returns the names of the
 /// declarations that did not parse, so their uses are not reported as unknown.
@@ -63,6 +67,15 @@ pub fn parse(src: &str, diags: &mut Vec<Diagnostic>) -> (Vec<Decl>, Vec<String>)
         }
     }
     (decls, broken)
+}
+
+/// Parses `tokens` as one expression: the editor's view of what precedes a `.`. None if they
+/// are not exactly one expression.
+pub fn parse_expr(tokens: &[Token]) -> Option<Expr> {
+    let mut diags = Vec::new();
+    let mut p = Parser { toks: tokens, pos: 0, diags: &mut diags };
+    let e = p.expr().ok()?;
+    p.at_end().then_some(e)
 }
 
 /// An error, already reported.
@@ -214,7 +227,7 @@ impl Parser<'_> {
                 _ => return self.unexpected("the language version, 1"),
             },
             "enclosure" => DeclKind::Enclosure { id: self.name()?, name: self.string()? },
-            "view" => DeclKind::View(self.string()?),
+            "view" => DeclKind::View(self.string()?, self.eat_word("plan")),
             "group" => DeclKind::Group(self.string()?),
             "param" => {
                 let name = self.name()?;
@@ -254,6 +267,7 @@ impl Parser<'_> {
                 DeclKind::Box { shape, panels: self.expr()? }
             }
             "panel" => DeclKind::Panel(self.expr()?),
+            "panels" => DeclKind::Panels(self.expr()?),
             "wall" => {
                 let named =
                     matches!(self.peek(), Some(Tok::Ident(_))) && matches!(self.peek_at(1), Some(Tok::Sym("=")));
@@ -277,6 +291,8 @@ impl Parser<'_> {
             "node" => DeclKind::Element(self.element(ElemKind::Node)?),
             "chamber" => DeclKind::Element(self.element(ElemKind::Chamber)?),
             "duct" => DeclKind::Element(self.element(ElemKind::Duct)?),
+            "par" => DeclKind::Element(self.element(ElemKind::Par)?),
+            "line" => DeclKind::Element(self.element(ElemKind::Line)?),
             "branch" => DeclKind::Element(self.element(ElemKind::Branch)?),
             "radiator" => DeclKind::Element(self.element(ElemKind::Radiator)?),
             "driver" => DeclKind::Element(self.element(ElemKind::Driver)?),
@@ -336,7 +352,6 @@ impl Parser<'_> {
                 }
                 DeclKind::Preset { name, values }
             }
-            "par" | "line" => return self.err(kw_span, format!("`{kw}` is planned but not implemented yet")),
             _ => {
                 return self
                     .err(kw_span, format!("Unknown declaration `{kw}`: expected one of {}", KEYWORDS.join(", ")));
@@ -356,18 +371,26 @@ impl Parser<'_> {
     fn element(&mut self, kind: ElemKind) -> PR<Element> {
         let name = self.name()?;
         let words: &[&str] = match kind {
-            ElemKind::Duct | ElemKind::Branch => &["from", "to"],
+            ElemKind::Duct | ElemKind::Par | ElemKind::Branch => &["from", "to"],
             ElemKind::Vent => &["from"],
             ElemKind::Radiator => &["at"],
             ElemKind::Driver => &["front", "rear"],
-            ElemKind::Node | ElemKind::Chamber => &[],
+            ElemKind::Node | ElemKind::Chamber | ElemKind::Line => &[],
         };
         let mut nodes = Vec::new();
         for w in words {
             self.expect_word(w)?;
             nodes.push(self.name()?);
         }
-        let shape = if self.is_sym("=") {
+        let path = if kind == ElemKind::Line {
+            self.expect_sym("=")?;
+            let p = self.line_path()?;
+            nodes.extend([&p.start, &p.end].into_iter().filter_map(End::node).cloned());
+            Some(p)
+        } else {
+            None
+        };
+        let shape = if kind != ElemKind::Line && self.is_sym("=") {
             if !matches!(kind, ElemKind::Chamber | ElemKind::Duct | ElemKind::Vent) {
                 let s = self.span();
                 return self.err(s, format!("A {} has no shape: remove `= …`", kind.keyword()));
@@ -403,7 +426,57 @@ impl Parser<'_> {
             let value = self.expr()?;
             clauses.push((word, value));
         }
-        Ok(Element { kind, name, nodes, shape, clauses })
+        Ok(Element { kind, name, nodes, shape, path, clauses })
+    }
+
+    /// Parses a line's path after `=`: `START -> SEGMENTS -> … -> END`, each end `closed`,
+    /// `open "name"` or a node.
+    fn line_path(&mut self) -> PR<LinePath> {
+        let start = self.line_end()?;
+        let mut segs = Vec::new();
+        loop {
+            if !self.eat_sym("->") {
+                return self.unexpected("`->` and the line's next segment, or its end");
+            }
+            if self.is_word("closed") || self.is_word("open") {
+                let at = self.span();
+                let end = self.line_end()?;
+                if segs.is_empty() {
+                    return self.err(
+                        at,
+                        "A line needs segments between its ends, e.g. cavity -> duct(S, L) -> open \"mouth\"",
+                    );
+                }
+                return Ok(LinePath { start, segs, end });
+            }
+            let e = self.expr()?;
+            if self.is_sym("->") {
+                segs.push(e);
+                continue;
+            }
+            // the last item is the end: a node name
+            let end = match e.kind {
+                ExprKind::Name(text) => End::Node(Name { text, span: e.span }),
+                _ => return self.err(e.span, "A line ends at `closed`, `open \"name\"` or a node"),
+            };
+            if segs.is_empty() {
+                return self.err(
+                    e.span,
+                    "A line needs segments between its ends, e.g. cavity -> duct(S, L) -> open \"mouth\"",
+                );
+            }
+            return Ok(LinePath { start, segs, end });
+        }
+    }
+
+    fn line_end(&mut self) -> PR<End> {
+        if self.eat_word("closed") {
+            return Ok(End::Closed);
+        }
+        if self.eat_word("open") {
+            return Ok(End::Open(self.string()?));
+        }
+        Ok(End::Node(self.name()?))
     }
 
     // Expressions, loosest first.
@@ -707,7 +780,11 @@ impl Parser<'_> {
         sub.done()?;
         let mut format = Format::default();
         if let Some((spec, spec_at)) = spec {
-            let s = spec.trim();
+            let mut s = spec.trim();
+            if let Some(unsigned) = s.strip_prefix('+') {
+                format.sign = true;
+                s = unsigned;
+            }
             let mut rest = s;
             if let Some(p) = s.strip_prefix('.') {
                 let digits = p.chars().take_while(char::is_ascii_digit).count();

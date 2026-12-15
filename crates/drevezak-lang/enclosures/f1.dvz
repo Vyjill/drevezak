@@ -1,0 +1,120 @@
+drevezak 1
+
+## Two drivers on baffles running from the back panel to a pair of lip walls, firing into a
+## tapered cone chamber whose only opening is the front slot. The magnet chambers are sealed.
+enclosure f1 "F1 (4th-order bandpass, front slot)"
+
+view "Plan section: back panel at the top, front slot at the bottom"
+
+group "Box (internal)"
+## Internal width.
+param width "Width" = 1290 mm in 700..2000
+## Internal size from the front panel to the back panel.
+param length "Depth, front to back" = 687 mm in 400..1200
+## Internal height, into the page.
+param height "Height" = 460 mm in 300..1000
+
+group "Driver baffles"
+## Where each baffle meets the back panel, from the centre line.
+param back_x "Foot on the back panel, from centre" = 432 mm in 30..900
+## Driver centre along the baffle: 0 % at the lip, 100 % at the back panel.
+param driver_pos "Driver along baffle" = 47 % in 20..80
+
+group "Front slot"
+## Gap between the lip walls: the only opening.
+param slot_w "Slot width" = 233 mm in 30..500
+## Length of the lip walls behind the front panel. The baffles land on their inner ends.
+param lip "Lip walls inside the box" = 58 mm in 0..500
+
+group "Construction"
+## Thickness of every panel; it takes volume from the chambers.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "F1 InfraBass plan (1326 × 723 × 496 outside)"
+
+## Symmetric about x = 0: the right half is described, the left one mirrored. y runs from
+## the front panel's inner face (0) to the back panel.
+extrude height
+panels t
+bounds rect((-width / 2 - 50 mm, -100 mm), (width / 2 + 50 mm, length + 80 mm))
+
+text "back" at (0, length + 30 mm) anchor (0.5, 1)
+text "front (slot)" at (0, -30 mm) anchor (0.5, 0)
+
+## The right baffle's centre line, from the lip wall's inner end to the back panel, and its
+## thickness across the cabinet.
+let w2 = width / 2
+let xf = slot_w / 2 + t / 2
+let across = t / cos(atan2(abs(back_x - xf), length - lip))
+fn baffle_at(y) = xf + (back_x - xf) * (y - lip) / (length - lip)
+## The free width of the cone chamber at `y`, between the baffles' inner faces.
+fn free(y) = 2 * (baffle_at(y) - across / 2)
+
+panel path((-(w2 + t / 2), -t), (-(w2 + t / 2), length + t / 2), (w2 + t / 2, length + t / 2), (w2 + t / 2, -t))
+let front_panel = segment((slot_w / 2, -t / 2), (w2, -t / 2))
+panel [front_panel, mirror(front_panel)]
+let lip_wall = segment((slot_w / 2 + t / 2, -t), (slot_w / 2 + t / 2, lip))
+wall [lip_wall, mirror(lip_wall)]
+let baffle = segment((xf, lip), (back_x, length))
+wall baffles = [baffle, mirror(baffle)]
+
+## The right driver, magnet outwards.
+let baffle_len = hypot(length - lip, back_x - xf)
+let up = (back_x - xf, length - lip) / baffle_len
+let out = (up.y, -up.x)
+let centre = (xf, lip) + up * driver_pos * baffle_len
+node throat
+driver woofers front throat rear magnet_chambers
+  at [centre, mirror(centre)] along [up, mirror(up)] normal [out, mirror(out)]
+
+## The cone chamber, a 2D wedge: area linear along y, closed at the back.
+## Drawn in two: the stub above the drivers' centres, the taper below.
+let yd = centre.y
+let cone_volume = 0.5 * (free(lip) + free(length)) * (length - lip) * height
+node slot_inlet
+line stub = throat -> par(free(yd) * height, free(length) * height, length - yd, label="closed stub") -> closed
+  shape poly((-back_x, length), (back_x, length), centre, mirror(centre))
+  fill "front"
+line taper = throat -> par(free(yd) * height, free(lip) * height, yd - lip, label="taper") -> slot_inlet
+  shape poly(mirror(centre), centre, (xf, lip), (-xf, lip))
+  fill "front"
+vent front_slot from slot_inlet = slot(rect((-slot_w / 2, -t), (slot_w / 2, lip)), out=(0, -1))
+  volume cone_volume
+
+## Each magnet chamber: half the box, less the cone chamber, a baffle, half the lip and the
+## driver. Drawn as the whole box, under the cone chamber.
+let half_cone = (0.5 * (baffle_at(lip) + baffle_at(length)) + across / 2) * (length - lip)
+let magnet_each = (w2 * length - half_cone - (slot_w / 2 + t) * lip) * height - driver.displacement
+chamber magnet_chambers = rect((-w2, 0), (w2, length))
+  volume 2 * max(magnet_each, 0.1 L)
+  label "magnet chambers (sealed)"
+
+let sealed = sealed_resonance(max(magnet_each, 0.1 L))
+readout "Cabinet (inside)" = "{width / 1 mm:.0} × {length / 1 mm:.0} × {height / 1 mm:.0} mm"
+readout "Baffles" = "{baffle_len / 1 cm:.1} cm, {atan2(back_x - xf, length - lip):+.1 deg} (+ = widening to the back)"
+readout "Cone chamber" = "{cone_volume}, tuned {front_slot.tuning}: back {free(length) * height} → drivers {free(yd) * height} → lip {free(lip) * height}"
+readout "Magnet chambers (sealed)" = "2 × {max(magnet_each, 0.1 L)}, fc {sealed.fc}, Qtc {sealed.qtc:.2}"
+
+## The first point of the driver's body that hits something, and what: 1 the walls, 2 the
+## lip walls.
+fn hit(p) = 1 if p.x > w2 - t / 2 or p.y > length - t / 2 or p.y < t / 2
+  else 2 if p.x < slot_w / 2 + 1.5 * t and p.y < lip + t else 0
+let hits = [hit(p + out * t / 2) for p in woofers.body if hit(p + out * t / 2) > 0]
+
+let along = driver_pos * baffle_len
+warn along < driver.cutout / 2 + 20 mm or baffle_len - along < driver.cutout / 2 + 20 mm on baffles:
+  "The {driver.cutout} cutout runs off the baffle"
+warn height < driver.cutout + 2 * t on baffles:
+  "Height ({height}) too small for the {driver.cutout} cutout: needs ≥ {driver.cutout + 2 * t}"
+warn len(hits) > 0 and hits[0] == 1 on baffles: "Driver body hits a side wall, the back or the front panel"
+  else len(hits) > 0 on baffles: "Driver body hits the lip walls"
+warn free(length) < 30 mm on baffles: "Cone chamber closes up at the back"
+warn lip > length - 150 mm on baffles: "Lip walls too long for the cabinet"
+warn back_x > w2 - 50 mm on baffles: "Baffle reaches the side wall"
+warn magnet_each <= 0 on baffles: "Negative magnet-chamber volume"
+
+## Where the baffles meet the back panel.
+handle baffle_back at (back_x, length) along x moves back_x
+
+## Inner end of the right lip wall: slot width and lip length.
+handle lip_corner at (slot_w / 2 + t, lip) moves slot_w, lip

@@ -5,7 +5,7 @@ For whoever implements the enclosure language, or writes an enclosure in it. It 
 - how it is evaluated;
 - how the app and the bindings use it.
 
-**Status:** a first slice is implemented (2026-12-14) in `crates/drevezak-lang`, with the app's enclosure editor: see [The first slice](#the-first-slice) for what works and where it differs from this design. The rest is still a proposal. The open decisions are listed at the end.
+**Status:** implemented in `crates/drevezak-lang` (2026-12-15), with the app's enclosure editor; every built-in type is written in the language and checked against its Rust implementation. See [What is implemented](#what-is-implemented) for what works and where it differs from this design; the rest is still a proposal. The open decisions are listed at the end.
 
 ## Why
 
@@ -173,12 +173,14 @@ The syntax is Python-like:
   - `rect(p0, p1)`, `poly(p, …)` (closed), `path(p, …)` (open);
   - `segment(a, b)`, with `.length`, `.dir`, `.normal` and `.at(fraction)`;
   - `channel(points, heights=[…])`: a folded duct along a centre line (see Lines below);
-  - `area(shape)`, `length(path)`, `mirror(shape, x=c)`, `translate(shape, v)`, `spread(n, width)` (z ranges).
+  - a list of shapes is one shape (two mirrored halves): its area is the sum, each part is drawn;
+  - `area(shape)`, `length(path)`, `mirror(value, x=c)` or `mirror(value, y=c)` (points and shapes about the line, directions flipped, lists item by item), `translate(value, v)`.
 - **Construction:**
   - `box SHAPE panels T`: the outer panels around the inside;
+  - `panels T`, without a box: the thickness panels and walls are drawn with;
   - `panel PATH` and `wall [NAME =] PATH`: polylines of the panel thickness;
   - `text "…" at P [anchor …]`;
-  - `view "…"`.
+  - `view "…" [plan]`: `plan` for a top view, whose 3D view stands the extrusion up.
 - **Air is drawn from the network.** Chambers and ducts draw their own shapes; their colour comes from the network:
   - on the cone side of the drivers: front air;
   - on the magnet side: rear air;
@@ -210,39 +212,45 @@ A name used as a node but never declared is an error. This guards against typos:
 - **Explicit values win over derived ones.** That is how the X1 example below reproduces the prototype's volume formula, with walls counted at half their thickness.
 - **Modelling stays explicit.** Geometry alone cannot say whether a region is a lumped chamber, a duct or a Par segment, so the file says it.
 
-### Composites (the prelude)
+### Vents and lines
 
-The prelude is written in the language itself. Hover and go-to-definition show its source, so nothing is hidden.
+Built into the interpreter. The design wrote them in the language, as a prelude; that is not done yet.
 
-**`vent NAME from CHAMBER = slot(RECT[, per=W])` or `round(d=, count=, length=, z=)`**
-- Adds the duct, the radiator, the vent loss in series, and the leakage on CHAMBER.
-- Both losses are defined at the Helmholtz tuning, by Small's definitions, as in v1.
-- End corrections follow v1: the inner end (0.614·a) on the duct; the outer end is the radiator. The tuning counts both.
-- `per=W`: the slot is made of units of width W (v1's "width per driver"). The inner end correction uses one unit's area, as in v1.
-- Fields: `.tuning`, `.area`, `.length`, `.mass`, `.mouth`.
-- Option `tuned F` defines the losses at another frequency.
+**`vent NAME from NODE = slot(RECT[, per=W][, out=DIR])` or `round(RECT, count=N[, out=DIR])`**
+- RECT is the whole duct, panel included; a list of rectangles makes several ducts of one size.
+- The mouth faces `out=` if given, else the box face the rectangle reaches; the duct runs that way.
+- `per=W`: the slot is made of units of width W (v1's "width per driver"), joined across drivers and cabinets.
+- From a chamber: adds the duct, the radiator, the vent loss in series and the chamber's leakage, both at the tuning (Small's definitions, as in v1). From a bare node: no leakage, and a `volume V` clause gives the volume it tunes.
+- End corrections as in v1: the inner end (0.614·a) on the duct; the outer end is the radiator. The tuning counts both.
+- Clauses: `tuned F` (the losses at another frequency), `length L`, `volume V`, `label`.
+- Fields: `.tuning`, `.area`, `.area_one`, `.count`, `.length`, `.mass`, `.volume`.
 
-**`line NAME = START -> SEGMENT -> … -> END`**
-- Segments in series: `duct(S, L)`, `par(S1, S2, L)`, or a `channel(…)`, which expands to one segment per leg.
-- Stations are nodes: `NAME[0]` … `NAME.end`.
-- START and END are each `closed`, an existing node, or `open "name"` (a radiating mouth).
-- Starting from a chamber adds the inner end correction at the throat. It also adds the leakage and the line loss, at the chamber's resonance with the line (`.tuning`, from the `line_tuning` built-in, as the v1 folded horn does).
+**`line NAME = START -> SEGMENTS -> … -> END`**
+- Segments in series: `duct(S, L)`, `par(S1, S2, L)`, or `channel(…)`, one segment per leg. Each takes `label=`.
+- START and END are each `closed`, a chamber or node, or `open "name"` (a radiating mouth, joined across the array unless `joined false`).
+- From a chamber: the inner end correction at the throat (`inner_end false` turns it off), and the leakage and line loss at the chamber's resonance with the line (`line_tuning`, as the v1 folded horn does).
+- From a node: no loss, unless `tuned F` gives the frequency to define it at.
+- A line that ends at a node where exactly one other line starts runs on through it: a shared mouth counts in both paths' lengths, masses and tunings.
+- Draws its channels' outlines, or `shape` (a shape or a list of them); `fill "front" | "rear" | "port"` sets the colour.
+- Fields: `.tuning`, `.quarter_wave`, `.length` (its own segments), `.acoustic_length` (through what it runs on into, end corrections included).
 - A vent is the lumped case of a line. The two stay distinct on purpose: their tunings differ by about 1 %, and v1's vent losses are defined at the Helmholtz tuning.
 
-**`channel(points, heights=[…])`**
+**`channel(points, heights=[…], labels=[…])`**
 - A duct folded along a centre line.
 - Each leg is a segment: its length is the leg's centre-line length, its area its height × `extrusion`.
 - Its outline is the centre line offset by ± height / 2, with mitred corners. This gives exactly the v1 folded horn's outline.
 
-**Losses:** Ql and Qp come from the project. When the project turns a loss off, the composites leave it out.
+**`par NAME from A to B area_from S1 area_to S2 length L`:** one Par segment, as an element.
+
+**Losses:** Ql and Qp come from the project. When the project turns a loss off, vents and lines leave it out.
 
 ### Drivers
 
 - **One driver model per project,** as in v1. `driver` is its datasheet in SI: `.sd`, `.fs`, `.re`, `.cutout`, `.depth`, `.displacement`, …
-- **A `driver NAME …` declaration places `count` of them.** It exposes:
-  - `.displacement` (× count);
-  - `.body`: the four points v1's fit checks use;
-  - `.centre`.
+- **A `driver NAME …` declaration places `count` of them** at each point of `at`, a point or a list of points; `along` and `normal` give one direction for all, or one per point. It exposes:
+  - `.count` and `.displacement`, over every place;
+  - `.body`: the four points v1's fit checks use, at the first place;
+  - `.centre`, `.along`, `.normal`, at the first place.
 - **It draws itself** (basket, magnet, cone) and adds the 3D mounts.
 
 ### Arrays of cabinets
@@ -254,12 +262,11 @@ The prelude is written in the language itself. Hover and go-to-definition show i
 - driver counts × N;
 - radiators: count × N. `joined` radiators (full-width slots, mouths) are the exception: they become one opening of N times the area, because packed cabinets merge them. A slot spanning the whole extrusion is `joined` by default.
 
-**Everything the file computes is per cabinet:** volumes, tunings, read-outs, warnings. The section shows one cabinet. The app adds the drive read-out.
+**Volumes, areas, read-outs and warnings are per cabinet;** the section shows one cabinet. The app adds the drive read-out.
 
-**Change from v1, for joined openings only.**
-- What changes: v1 defines the loss resistances, and shows the tunings, for the whole array. Here they are for one cabinet.
-- Why they differ: the joined mouth's outer end correction grows with N.
-- Effect on the tests: none on prototype parity, which runs without losses. The v1 vented-box loss test uses round ports, which are not joined, so it is unaffected.
+**Tunings are the array's, as in v1.** A joined opening tunes lower as the array grows, since its outer end correction grows with N. So `.tuning`, `.quarter_wave` and `.acoustic_length`, and the losses defined at them, are computed for the whole array (decided 2026-12-15: the ported types then match v1 exactly).
+
+**Floors:** areas and lengths are floored per cabinet (0.1 cm², 0.1 mm), volumes at 0.1 L. Some v1 types floor the array's values instead; the two differ only for geometry that has already closed up.
 
 ## Read-outs and warnings
 
@@ -336,6 +343,15 @@ The first preset is the defaults. A preset lists only the values that differ fro
 - clicking a part in the section or the diagram jumps to its line;
 - hovering a line highlights its part.
 
+Implemented (2026-12-15) through names rather than spans: elements, shapes and mounts carry a `part`, the name of the element or named wall that made them, and `analyze` returns each part's declaration span. The cursor's declaration lights up in the preview; hovering the preview marks a declaration, a click jumps to it. A vent's or line's leakage belongs to its chamber.
+
+Implemented (2026-12-15) as three calls rather than one `analyze(source, cursor)`, each reading the source afresh:
+- `complete(project, pos)`: the contexts above, plus a call's named arguments after `(` or `,`, the clauses that continue a declaration, and names. Each item carries its kind, a detail (the current value, a signature) and its docs.
+- `signatureHelp(source, pos)`: the call around the cursor, its arguments and the active one. The editor shows it when `(` or `,` is typed, as VS Code does.
+- `hover(project, pos)`: a declaration's first line, its `##` doc and value; a built-in's signature and doc; a keyword's, clause's, field's or unit's doc.
+
+The docs of the built-ins, keywords, clauses, fields and units are in `docs.rs`; a test fails when a name has none, or when a function's documented arguments differ from the ones it takes.
+
 The editor itself is CodeMirror 6, loaded on demand (see `TODO_CLAUDE.md`, item 6). The language logic stays in Rust; the frontend only renders.
 
 ## Integration
@@ -356,7 +372,7 @@ The editor itself is CodeMirror 6, loaded on demand (see `TODO_CLAUDE.md`, item 
 
 ## Testing
 
-- **Every v1 type is ported.** `tests.rs` and `fixture.json` run against the ported files, at the same tolerances.
+- **Every v1 type is ported** (`enclosures/*.dvz`). `parity.rs` checks each against its Rust type: schema and presets; for every preset, built-in driver, 1 to 3 cabinets, with and without losses: charts (rtol 1e-9), read-outs, warnings, handles, section; drags for small moves; and every parameter at both ends of its range.
 - **Language tests:** parser recovery, dimension errors, cycles, caps, Newton drags against v1's hand-written ones.
 - **Fuzzing the parser and the checker** (`cargo-fuzz`): they run on every keystroke, on any input.
 
@@ -364,120 +380,62 @@ The editor itself is CodeMirror 6, loaded on demand (see `TODO_CLAUDE.md`, item 
 
 ## Examples
 
-### X1 (excerpt)
-
-The parts that test the design: the derived and explicit volumes, the slots made of driver-width units, the warnings and the handles. Some parameters and four of the eight warnings are left out.
-
-```
-drevezak 1
-
-## Rog Mogale's X1 layout: a sloped dividing wall splits the box into a cone chamber
-## and a magnet chamber, each vented by a full-width slot on the front.
-enclosure x1 "X1 (parallel 6th-order bandpass, slot vents)"
-
-view "Side section: back on the left, front on the right"
-
-group "Box (internal)"
-## Internal depth from the back wall to the front face.
-param length "Depth, back to front" = 764 mm in 400..1200
-## Internal width for each driver. Drivers side by side widen the box by this much each.
-param width "Width per driver" = 570 mm in 480..800
-## Drivers per cabinet, side by side on the slope, wired in parallel. 2 is the double X1.
-param drivers "Drivers side by side" = 2 in 1..2
-# … height, shelf_y, shelf_x, driver_pos, top_h, top_l, bot_h, bot_l, t
-
-extrude width * drivers
-box rect((0, 0), (length, height)) panels t
-
-let shelf = (shelf_x, shelf_y)
-let slope_end = (length - bot_l, bot_h + t / 2)        # on the bottom duct's top panel
-let slope = segment(shelf, slope_end)
-let duct_top = bot_h + t
-
-## The dividing wall: the shelf, then the slope.
-wall divider = path((0, shelf_y), shelf, slope_end)
-wall path((length - top_l, height - top_h - t / 2), (length, height - top_h - t / 2))
-wall path((slope_end.x, bot_h + t / 2), (length, bot_h + t / 2))
-panel path((length + t / 2, bot_h), (length + t / 2, height - top_h))
-
-driver woofer front cone rear magnet count drivers
-  at slope.at(driver_pos) along slope.dir normal slope.normal
-
-chamber cone = poly((0, 0), (slope_end.x, 0), slope_end, shelf, (0, shelf_y))
-  label "cone chamber"
-  volume (area(cone.shape) - t * divider.length / 2) * extrusion
-chamber magnet = poly((0, height), (length, height), (length, duct_top), (slope_end.x, duct_top),
-                      slope_end, shelf, (0, shelf_y))
-  label "magnet chamber"
-  volume (area(magnet.shape) - t * divider.length / 2 - (top_h + t) * top_l) * extrusion
-         - woofer.displacement
-
-vent top_slot from magnet = slot(rect((length - top_l, height - top_h), (length, height)), per=width)
-vent bottom_slot from cone = slot(rect((slope_end.x, 0), (length, bot_h)), per=width)
-
-readout "Cabinet (inside)" = "{length:mm} × {height:mm} × {extrusion:mm}"
-readout "Slope" = "{atan2(-slope.dir.y, slope.dir.x):.1 deg} below horizontal, {slope.length:.1 cm}"
-readout "Cone chamber" = "{cone.volume:L}, tuned {bottom_slot.tuning:Hz}"
-readout "Magnet chamber" = "{magnet.volume:L}, tuned {top_slot.tuning:Hz}"
-
-let along = driver_pos * slope.length
-let margin = woofer.cutout / 2 + 20 mm
-warn slope.length < woofer.cutout + 40 mm: "Slope too short for the {woofer.cutout:mm} cutout"
-  else not (margin <= along <= slope.length - margin): "Driver cutout runs off the slope"
-warn not all(t / 2 <= p.x <= length - t / 2 and p.y <= height - t / 2
-             and not (p.x > length - top_l - t and p.y > height - top_h - 1.5 * t)
-             for p in woofer.body) on divider:
-  "Driver body hits the top panel, the front wall or the top slot duct"
-warn cone.volume <= 0 or magnet.volume <= 0: "Negative volume"
-
-## Where the shelf turns into the slope: shelf length and height.
-handle shelf at shelf moves shelf_x, shelf_y
-## Inner top corner of the bottom slot duct: duct length and slot height.
-handle slope_end at slope_end moves bot_l, bot_h
-
-preset "Rog Mogale's drawing"
-preset "Rog's box size: most output"
-  shelf_y = 313 mm, shelf_x = 10 mm, top_h = 93 mm, top_l = 499 mm, bot_h = 75 mm, bot_l = 120 mm
-```
-
-Compared with `x1.rs` (327 lines), the file holds the same model at about a third of the length. It has no `values()` / `from_values()` plumbing, no hand-written drag inverse, and no repeated group names.
+The ten built-in types are written in the language, in `crates/drevezak-lang/enclosures/`: `sealed`, `vented`, `bandpass4`, `bandpass6`, `rlh`, `paraflex`, `x1`, `mirrored`, `mtb`, `f1`. They are also the editor's "Built-in: …" templates. Compared with `x1.rs` (327 lines), `x1.dvz` holds the same model in about 140 lines, without the `values()` / `from_values()` plumbing or a hand-written drag inverse.
 
 ### Folded rear-loaded horn (network part)
 
-The line is a `channel` along the centre line: down the back, then forward along the floor. It reproduces v1's segment lengths and outline, and its tuning.
+The line is a `channel` along the centre line: down the back, then forward along the floor. It reproduces v1's segment lengths, outline and tuning.
 
 ```
-chamber cavity = poly((baffle, height), (0, height), (0, wall_top), (wall_front, wall_top),
-                    (wall_front, shelf_top), (baffle, shelf_top))
-  label "rear chamber"
-  volume area(cavity.shape) * extrusion - woofer.displacement
-
-## Down the back, then forward along the floor to the mouth under the baffle.
-line horn = cavity -> channel([(back / 2, wall_top), (back / 2, mouth_h / 2), (depth, mouth_h / 2)],
-                            heights=[back, mouth_h]) -> open "mouth"
-
 driver woofer front open rear cavity
   at (depth - recess, shelf_top + driver_pos * (height - shelf_top)) along (0, 1) normal (-1, 0)
+  label "cone"
 
-readout "Rear chamber" = "{cavity.volume:L}, tuned {horn.tuning:Hz} with the line"
+chamber cavity = poly((baffle, height), (0, height), (0, wall_top), (wall_front, wall_top),
+    (wall_front, shelf_top), (baffle, shelf_top))
+  label "rear chamber"
+
+## Down the back, then along the floor to the mouth, along the channel's centre line.
+line horn = cavity
+  -> channel([(wall_back / 2, wall_top), (wall_back / 2, mouth_h / 2), (depth, mouth_h / 2)],
+      heights=[wall_back, mouth_h], labels=["line, down the back", "line, along the floor"])
+  -> open "mouth"
+  label "line"
 ```
 
-### Paraflex, PH1-like layout (network only)
+### Split-path paraflex (network part)
 
-Two quarter-wave paths, one on each face of the cone, joining before one shared mouth. Every junction is a plain node: no new solver element is needed (checked on 2026-12-14, see `TODO_CLAUDE.md`, item 3).
+Two quarter-wave paths, one on each face of the cone, meet at a node and share one mouth. Both run on through the mouth line, so its length and end correction count in both tunings.
 
 ```
-## Main path: closed at its start, radiating at the mouth.
-line main = closed -> duct(s1, l1) -> duct(s2, l2) -> duct(s3, l3) -> duct(s4, l4) -> open "mouth"
-## Auxiliary path: closed at its start, rejoining the main path.
-line aux = closed -> duct(s5, l5) -> duct(s6, l6) -> duct(s7, l7) -> main[3]
+node bay
+node mouth_zone
+driver woofer front cone_chamber rear bay
+  at (width / 2, partition) along (1, 0) normal (0, -1)
 
-driver woofer front main[1] rear aux[2]
+line long_path = cone_chamber
+  -> duct(2 * opening * height, t + back_h / 2, label="openings")
+  -> …
+  -> mouth_zone
+  inner_end false
+line short_path = bay
+  -> duct(bay_w * height - woofer.displacement / max(bay_l, 0.1 mm), bay_l, label="bay")
+  -> mouth_zone
+  tuned short_path.quarter_wave
+line mouth = mouth_zone -> duct(bay_w * height, front_gap + t) -> open "mouth"
 ```
 
-The station indices are illustrative. Match them against Hornresp's PH1 to PH4 when porting. With a folded section, each `duct(…)` becomes a `channel(…)` and the section draws itself.
+### Mirrored halves
 
----
+The wedge types describe the right half and mirror it. The halves merge in the network: one driver element at two places, one chamber of two parts.
+
+```
+driver woofers front throat rear back_chambers
+  at [centre, mirror(centre)] along [up, mirror(up)] normal [out, mirror(out)]
+chamber back_chambers = [back, mirror(back)]
+  volume 2 * max(back_each, 0.1 L)
+vent rear_ports from back_chambers = slot([port, mirror(port)], out=(0, -1))
+```
 
 ## Grammar (sketch)
 
@@ -538,51 +496,58 @@ The acoustic built-ins are thin wrappers over the existing Rust (`build.rs`, `rl
 - **OpenSCAD** is the reference for parametric geometry as code, with no acoustics.
 - **Hornresp's input records** are parameters only, over fixed topologies.
 
-## The first slice
+## What is implemented
 
-What `crates/drevezak-lang` implements (2026-12-14): enough to write simple enclosures (sealed, vented, slot box) end to end, in the app's editor.
+`crates/drevezak-lang` (2026-12-15): every built-in type, written in the language and checked against its Rust implementation.
 
 **In:**
 - Lexer and parser with recovery per declaration; located diagnostics with suggestions ("did you mean `slot_h`?").
-- Parameters, units, `let`, `fn`, expressions, comprehensions, strings with `{expr:format}`.
-- `box`, `panel`, `wall`, `text`, `view`, `bounds`, `extrude`.
-- Elements: `node`, `chamber`, `duct`, `branch`, `radiator`, `driver`, `vent`.
+- Parameters, units, `let`, `fn`, expressions, comprehensions, strings with `{expr:format}` (a `+` shows the sign: `{a:+.1 deg}`).
+- `box`, `panels`, `panel`, `wall`, `text`, `view` (with `plan`), `bounds`, `extrude`; lists of shapes; `mirror`, `translate`.
+- Elements: `node`, `chamber`, `duct`, `par`, `branch`, `radiator`, `driver` (several places), `vent`, `line`.
+- Segments: `duct(…)`, `par(…)`, `channel(…)`.
 - Read-outs, warnings with `else` and `on`, handles (Newton), presets.
 - Built-ins: the math, list and shape functions, plus `slot`, `round`, `helmholtz`, `vent_length`, `sealed_resonance`, `inner_end`, `outer_end`.
-- Three templates: sealed box, vented box with round ports, slot-vented box.
-- WASM: `analyze(source)`, `enclosureTemplates()`, and `evaluate` / `drag` on a project with a `source`.
+- Three templates (sealed box, vented box with round ports, slot-vented box) and the ten built-in types (`ENCLOSURES`).
+- Editor services (`assist`, docs in `docs.rs`): completions, parameter hints, and hover docs with current values.
+- WASM: `analyze(source)`, `enclosureTemplates()` (templates and built-in types), `evaluate` / `drag` on a project with a `source`, and `complete`, `signatureHelp`, `hover` for the editor.
 
 **Not yet:**
-- `par`, `line`, `channel`, `mirror`, `translate`, `spread`, `solve`, lambdas, `line_tuning`.
-- The prelude: `vent` is built into the interpreter, not written in the language.
-- Completions, hover, inlay values, outline, source map: `analyze` takes no cursor.
-- The port of the built-in types (they stay Rust), the Python `from_source`, fuzzing.
+- Line stations (`NAME[k]`), `spread`, `solve`, lambdas, a `line_tuning` built-in (lines compute their tuning themselves).
+- The prelude: `vent` and `line` are built into the interpreter, not written in the language.
+- Inlay values, outline, semantic tokens. The source map is by part (see Editor support), not for every item.
+- The app still runs the Rust types; the Python `from_source`; fuzzing.
 
-**Where the slice differs from the design above:**
+**Where the implementation differs from the design above:**
 
-| Topic | In the slice |
+| Topic | As implemented |
 |---|---|
 | Dimension checks | At evaluation, not statically. Still located on the operator, and every declaration is evaluated by `analyze`, so every error shows. A literal `0` fits any dimension. |
-| Vents | `slot(RECT)` or `round(RECT, count=N)`. The rectangle is the whole duct, panel included; the side lying on the box's outer face is the mouth, so the duct runs across that face. A round tube's diameter is the rectangle's size along the face. No `per=` yet. |
+| Vents | The rectangle is the whole duct, panel included. Without `out=`, the side lying on the box's outer face is the mouth. A round tube's diameter is the rectangle's size across the duct. |
 | Box panels | Drawn around the box rectangle, opened where a vent passes. Round tubes leave the panel between them, drawn behind in 3D. |
 | Default chamber volume | Shape area × `extrusion`, minus the displacement of the drivers whose rear is that chamber. |
-| Drivers | `count` drivers spread along z in 3D, drawn once in the section. `along` defaults to the normal turned a quarter turn. |
-| `open` | Also allowed at a duct's end: the duct radiates there. |
+| Drivers | `count` drivers spread along z in 3D at each place, drawn once per place. `along` defaults to the normal turned a quarter turn. |
+| `open` | Also allowed at a duct's or a `par`'s end: it radiates there. |
 | Branches | Resistance, mass and compliance accept plain SI numbers as well as values with their acoustic dimension. |
 | Shown units | A value shows in its dimension's default unit (mm, L, cm², Hz). Angles are plain numbers: write `{a:deg}`. |
+| Angles | Kept in radians. The Rust types keep degrees: a project saved with a Rust type stores `baffle_angle` in degrees, so switching it to the language file needs a conversion. |
+| Handle ids | Names, so `baffle_top` where the Rust type says "baffle top". |
+| Drags | Clamped to the parameter bounds; the Rust types clamp by hand, sometimes tighter. |
+| Automatic warnings | A volume or duct length below the solver's floor warns only when none of the file's own warnings fired. |
 | Drive read-out | Added by the interpreter, as the Rust types do. |
 | Sliders | Their range is the bounds at the defaults. Drags and the out-of-range warning use the bounds at the current values. |
 | Names | `round` is both the math function and the vent shape, told apart by the argument. A declaration that fails to parse still declares its name, so its uses are not reported again. |
 | Highlighting | A small tokenizer in the frontend, not tokens from Rust. It only colours, and the parser stays the reference; its keyword lists must follow the parser's. |
+| Editor services | Three calls (`complete`, `signatureHelp`, `hover`), not a cursor argument to `analyze`. Completions after `(` or `,` come with Ctrl+Space or a typed letter; the parameter hints open by themselves. |
 
 ## Open questions
 
 1. **Names:** the language's name and the file extension (`.dvz` above is a placeholder).
-2. **Arrays:** accept per-cabinet losses and tunings for joined openings (above), or reproduce v1's array values?
-3. **Rust types:** delete them after the port, or keep them as a reference for a while?
+2. ~~**Arrays:** per-cabinet or v1's array tunings?~~ v1's, decided 2026-12-15 (see Arrays of cabinets).
+3. **Rust types:** all are ported and checked (2026-12-15). Switch the app to the files, then delete the Rust types, or keep them as a reference for a while?
 4. **Sliders and dynamic bounds:** should a slider's range move when the parameters in its bounds change? (Proposed: yes.)
 5. **Several driver models in one enclosure** (a 2-way, a coupled-cavity with two sizes)? v1 has one per project; the language could take named driver slots later.
-6. **Symmetry:** the wedge family merges mirrored halves by hand (volumes × 2). Proposed: keep it explicit, with `mirror` only drawing. Revisit if many types need it.
+6. ~~**Symmetry:**~~ `mirror` is a geometry function (points, directions, shapes); the files merge the halves explicitly, with lists of places and shapes (2026-12-15).
 
 ## Implementation plan
 
@@ -590,9 +555,9 @@ What `crates/drevezak-lang` implements (2026-12-14): enough to write simple encl
 |---|---|---|
 | 1 | Lexer, parser with recovery, dimension checker, `analyze` (diagnostics, hover) | Fuzzed; errors located on every malformed sample |
 | 2 | Evaluator, prelude, built-ins; the slot box above | It builds, solves and draws in tests |
-| 3 | Port of X1 and the folded horn, then the classic types, then the wedge family | `fixture.json` and `tests.rs` pass against the files |
+| 3 | Port of X1 and the folded horn, then the classic types, then the wedge family | Done 2026-12-15: `parity.rs` passes against the Rust types |
 | 4 | WASM and app: evaluate from source, project format, Newton drags | The app runs on the ported files with no visible change |
 | 5 | Editor (CodeMirror 6), live preview, source map | A new enclosure can be written in the app |
 | 6 | Paraflex types in the language | Checked against Hornresp for one design |
 
-Steps 1, 2, 4 and 5 are done in part (2026-12-14): see [The first slice](#the-first-slice).
+Steps 1, 2, 4 and 5 are done in part: see [What is implemented](#what-is-implemented).

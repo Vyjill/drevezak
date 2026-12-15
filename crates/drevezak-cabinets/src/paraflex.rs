@@ -147,18 +147,19 @@ fn section(g: &Geometry, l: &Layout, m: &Mounting, warn: bool) -> Section {
     ];
     for wall in &mut walls {
         wall.warn = warn;
+        wall.part = Some("inner_walls".into());
     }
     let mut shapes = vec![
-        shape(ShapeKind::Port, rect(0.0, f1, w, d)),
-        shape(ShapeKind::Port, rect(l.flange_end, f0, w / 2.0 - t / 2.0, f1)),
-        shape(ShapeKind::Port, rect(w / 2.0 + t / 2.0, f0, w - l.flange_end, f1)),
-        shape(ShapeKind::Port, rect(0.0, 0.0, s, f1)),
-        shape(ShapeKind::Port, rect(w - s, 0.0, w, f1)),
-        shape(ShapeKind::Port, rect(s, 0.0, b0, gap)),
-        shape(ShapeKind::Port, rect(b1, 0.0, w - s, gap)),
-        shape(ShapeKind::Port, rect(b0, -t, b1, gap)),
-        shape(ShapeKind::Front, rect(b0, p, b1, f0)),
-        shape(ShapeKind::Rear, rect(b0, gap, b1, p - t)),
+        shape(ShapeKind::Port, rect(0.0, f1, w, d)).of("long_path"),
+        shape(ShapeKind::Port, rect(l.flange_end, f0, w / 2.0 - t / 2.0, f1)).of("long_path"),
+        shape(ShapeKind::Port, rect(w / 2.0 + t / 2.0, f0, w - l.flange_end, f1)).of("long_path"),
+        shape(ShapeKind::Port, rect(0.0, 0.0, s, f1)).of("long_path"),
+        shape(ShapeKind::Port, rect(w - s, 0.0, w, f1)).of("long_path"),
+        shape(ShapeKind::Port, rect(s, 0.0, b0, gap)).of("long_path"),
+        shape(ShapeKind::Port, rect(b1, 0.0, w - s, gap)).of("long_path"),
+        shape(ShapeKind::Port, rect(b0, -t, b1, gap)).of("mouth"),
+        shape(ShapeKind::Front, rect(b0, p, b1, f0)).of("cone_chamber"),
+        shape(ShapeKind::Rear, rect(b0, gap, b1, p - t)).of("short_path"),
         shape(
             ShapeKind::Panel,
             vec![
@@ -170,11 +171,11 @@ fn section(g: &Geometry, l: &Layout, m: &Mounting, warn: bool) -> Section {
                 [b1, -t / 2.0],
             ],
         ),
-        shape(ShapeKind::Wall, vec![[b0, p - t / 2.0], [b1, p - t / 2.0]]),
-        shape(ShapeKind::Wall, vec![[w / 2.0, d], [w / 2.0, f1]]),
+        shape(ShapeKind::Wall, vec![[b0, p - t / 2.0], [b1, p - t / 2.0]]).of("partition_wall"),
+        shape(ShapeKind::Wall, vec![[w / 2.0, d], [w / 2.0, f1]]).of("stub"),
     ];
     shapes.extend(walls);
-    shapes.extend(driver_shapes(l.centre, ALONG, TO_MAGNET, m, true));
+    shapes.extend(driver_shapes(l.centre, ALONG, TO_MAGNET, m, true).into_iter().map(|s| s.of("woofer")));
     Section {
         view: "Top view: back at the top, mouth at the bottom".into(),
         shapes,
@@ -183,6 +184,7 @@ fn section(g: &Geometry, l: &Layout, m: &Mounting, warn: bool) -> Section {
             Text { text: "mouth".into(), at: [w / 2.0, -t - 0.01], anchor: [0.5, 0.0] },
         ],
         mounts: vec![Mount {
+            part: Some("woofer".into()),
             centre: l.centre,
             normal: TO_MAGNET,
             cutout: m.cutout,
@@ -235,16 +237,21 @@ impl Enclosure for Paraflex {
         let f_long = line_tuning(&air, volume, &long_line);
         let f_short = air.c / (4.0 * (bay.1 + mouth_end.1));
 
+        net.part("woofer");
         net.driver("cone chamber", "bay", driver, n);
+        net.part("cone_chamber");
         net.chamber("cone chamber", volume, "cone chamber");
         net.leak("cone chamber", volume, f_long);
+        net.part("long_path");
         let inlet = net.vent_loss("cone chamber", mass(&long_line), f_long, "long path");
         net.duct(&inlet, "back channel", long[0].0, long[0].1, "openings");
         net.duct("back channel", "side channels", long[1].0, long[1].1, "along the back");
         net.duct("side channels", "return", long[2].0, long[2].1, "down the sides");
         net.duct("return", "mouth zone", long[3].0, long[3].1, "return");
+        net.part("short_path");
         let bay_inlet = net.vent_loss("bay", mass(&short_line), f_short, "short path");
         net.duct(&bay_inlet, "mouth zone", bay.0, bay.1, "bay");
+        net.part("mouth");
         net.duct("mouth zone", "mouth", mouth.0, mouth.1, "mouth");
         net.radiator("mouth", mouth.0, 1, "mouth");
 

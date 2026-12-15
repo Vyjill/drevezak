@@ -1,11 +1,21 @@
-// The enclosure language through the WASM build: templates, analyze, and evaluate and drag
-// from a source. Run after make wasm:
+// The enclosure language through the WASM build: templates, analyze, evaluate and drag from
+// a source, and the editor services. Run after make wasm:
 //     node --test crates/drevezak-wasm/tests/*.test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { analyze, builtinDrivers, drag, enclosureTemplates, evaluate, initSync } from "../pkg/drevezak_wasm.js";
+import {
+  analyze,
+  builtinDrivers,
+  complete,
+  drag,
+  enclosureTemplates,
+  evaluate,
+  hover,
+  initSync,
+  signatureHelp,
+} from "../pkg/drevezak_wasm.js";
 
 initSync({ module: readFileSync(new URL("../pkg/drevezak_wasm_bg.wasm", import.meta.url)) });
 const templates = enclosureTemplates();
@@ -56,4 +66,33 @@ test("drag moves a source's parameters", () => {
   const slot = templates.find((t) => t.name.startsWith("Slot"));
   const v = drag(project(slot.source), "slot_corner", 0.4, 0.1);
   assert.ok(Math.abs(v.slot_l - 0.218) < 1e-9 && Math.abs(v.slot_h - 0.091) < 1e-9, JSON.stringify(v));
+});
+
+test("editor services take and give UTF-16 offsets", () => {
+  const head = 'enclosure x "Ø × Ω"\nparam d "D" = 400 mm in 100..900\nextrude 500 mm\nchamber c = rect((0, 0), (d, d))\n';
+  const src = `${head}let v = c.vo`;
+  const c = complete(project(src), src.length);
+  assert.equal(c.from, src.length - 2);
+  const volume = c.items.find((i) => i.label === "volume");
+  assert.equal(volume.kind, "field");
+  assert.match(volume.detail, / L$/);
+  const at = src.indexOf("rect") + 1;
+  const h = hover(project(src), at);
+  assert.deepEqual([h.from, h.to, h.title], [at - 1, at + 3, "rect(a, b)"]);
+  const sig = signatureHelp(src, src.indexOf("(d, d)"));
+  assert.deepEqual([sig.name, sig.active], ["rect", 1]);
+  assert.equal(signatureHelp(src, src.length), null);
+});
+
+test("editor services stay fast on the largest built-in type", () => {
+  const t = templates.reduce((a, b) => (b.source.length > a.source.length ? b : a));
+  const values = analyze(t.source).schema.presets[0].values;
+  const pos = t.source.lastIndexOf("\n", t.source.length - 2);
+  const start = performance.now();
+  for (let i = 0; i < 20; i++) {
+    complete(project(t.source, values), pos);
+    hover(project(t.source, values), pos - 3);
+  }
+  const ms = (performance.now() - start) / 20;
+  assert.ok(ms < 20, `${t.name}: ${ms.toFixed(2)} ms per completion and hover`);
 });

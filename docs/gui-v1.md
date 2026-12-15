@@ -18,11 +18,12 @@ In v1:
 | Charts | Every prototype curve: SPL, power, phase, group delay, impedance, excursion, air velocity, max SPL. Any chart opens full screen with zoom and pan (added after v1, 2026-12-14) |
 | Comparison | Named snapshots overlaid on the charts; 1 / 2 / 4 / 8-cabinet overlay |
 | Read-outs and warnings | Net volumes, tunings, "driver does not fit", "volume ≤ 0" |
-| Drive settings | Voltage or power, cabinet count, frequency range |
+| Drive settings | Voltage or power, cabinet count, frequency range (typed, or a two-thumb log slider; 1 Hz to 20 kHz, at least an octave, 72 points per octave; slider added 2026-12-15) |
 | Save/load, undo | Project files; undo and redo |
 | Losses | Box leakage (Ql) and vent loss (Qp) |
 | Help | A description for every parameter and element, shown as tooltips |
-| Enclosure editor | Added after v1, 2026-12-14: write a cabinet in the description language (`docs/enclosure-language.md`), with a live section, 3D view and diagram. First slice: simple boxes; built-in types not editable yet |
+| Linked views | Added 2026-12-15: hovering a part in the section lights up its elements in the diagram and its 3D shape, and the reverse; in the editor, the declaration under the cursor lights up in the preview, and a click in the preview jumps to a declaration. Linked by `part`, the declaration's name |
+| Enclosure editor | Added after v1, 2026-12-14: write a cabinet in the description language (`docs/enclosure-language.md`), with a live section, 3D view and diagram. Every built-in type is ported to the language (2026-12-15) and offered as a template; the app still runs the Rust types |
 | Release | Installers for Windows and Linux built in CI; third-party licence notices bundled |
 
 Deferred:
@@ -176,7 +177,7 @@ Third-party licences:
 | Horn tuning read-out solved with the line as exact ducts | The line holds about as much air as the chamber, which puts a lumped Helmholtz estimate well off. Solving X(f) = 1/(ωC) for the line's input reactance lands within 1 % of the solved impedance minimum. |
 | Notices list exactly what ships | A Vite plugin records the packages in the bundle. Svelte's runtime is included, its compiler is not, and nothing is guessed from `package.json`. |
 | Enclosure editor: a modal dialog over most of the window (2026-12-14) | The author's request. Code on the left; section, 3D and diagram stacked on the right; errors and read-outs under each side. The section is not draggable there: handles move the project's values, and the editor previews its own. |
-| CodeMirror 6, loaded on demand | Modular and MIT; only highlighting, lint, search and history are used. A separate 360 kB chunk, fetched when the editor first opens. Monaco is several MB. |
+| CodeMirror 6, loaded on demand | Modular and MIT; highlighting, lint, search, history and autocomplete (completions, parameter hints, hover docs; the knowledge comes from `drevezak-lang`'s `assist`, through WASM). A separate chunk, fetched when the editor first opens. Monaco is several MB. |
 | Preview rebuilt 150 ms after typing stops, keeping the last good one | A rebuild analyses, builds and solves the source: 1.1 ms for the slot template at 400 frequencies (Node, measured 2026-12-14; `analyze` alone 0.13 ms). While the source has errors the preview stays, faded, and the errors list under the code. |
 | Save keeps the editor open | Writing a cabinet is iterative: save, look at the charts behind, go on. Close asks before dropping unsaved text. Saving switches the project to the type, as one undo step. |
 | User types may not reuse a built-in id; saving a new type over an existing user id replaces it, with a notice | Ids key the project's values and sources. A notice is enough: the replaced source is still in any project that used it. |

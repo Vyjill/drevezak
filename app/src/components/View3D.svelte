@@ -2,15 +2,16 @@
   // Cheap 3D: the section extruded along z. Panels and walls become slabs of their real
   // thickness, vents translucent volumes, drivers a basket and a magnet; the near side panel
   // is left off so the inside shows. A top view (section.plan) is stood up: its z becomes the
-  // height, and the open side the top. Rebuilt on every change; the camera is kept unless the
-  // enclosure type changes.
+  // height, and the open side the top. Part `highlight` is drawn in the accent colour, its air
+  // as a translucent volume. Rebuilt on every change; the camera is kept unless the enclosure
+  // type changes.
   import { onMount } from "svelte";
   import * as THREE from "three";
   import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
   import type { Section, Shape } from "../lib/solver";
 
-  let { section, kind }: { section: Section; kind: string } = $props();
+  let { section, kind, highlight = null }: { section: Section; kind: string; highlight?: string | null } = $props();
 
   let host: HTMLDivElement;
   let renderer: THREE.WebGLRenderer | null = null;
@@ -34,9 +35,14 @@
     return String(probe.fillStyle).replace(/rgba\(([^)]+),\s*[\d.]+\)/, "rgb($1)");
   }
 
+  /** The materials of the current build, disposed with it. */
+  let materials: THREE.Material[] = [];
+
   function material(color: string, opacity = 1): THREE.Material {
     const c = new THREE.Color().setStyle(opaque(color));
-    return new THREE.MeshStandardMaterial({ color: c, transparent: opacity < 1, opacity, roughness: 0.8, metalness: 0.05, depthWrite: opacity === 1 });
+    const m = new THREE.MeshStandardMaterial({ color: c, transparent: opacity < 1, opacity, roughness: 0.8, metalness: 0.05, depthWrite: opacity === 1 });
+    materials.push(m);
+    return m;
   }
 
   /** Returns the z ranges of `sh`: its own, or the whole depth. */
@@ -59,11 +65,13 @@
     return mesh;
   }
 
-  function rebuild(s: Section) {
+  function rebuild(s: Section, highlight: string | null) {
     content.traverse((o) => {
       if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
     content.clear();
+    materials.forEach((m) => m.dispose());
+    materials = [];
     // a top view's y runs from the front to the back: turn it so z points up and y away
     content.rotation.x = s.plan ? -Math.PI / 2 : 0;
     const mats = {
@@ -73,16 +81,19 @@
       port: material(css("--air-port"), 0.45),
       basket: material(css("--basket"), 0.9),
       magnet: material(css("--magnet")),
+      lit: material(css("--accent")),
+      litAir: material(css("--accent"), 0.5),
     };
     const t = s.thickness;
     for (const sh of s.shapes) {
+      const lit = highlight !== null && sh.part === highlight;
       if (sh.kind === "panel" || sh.kind === "wall") {
-        const mat = sh.warn ? mats.warn : mats[sh.kind];
+        const mat = lit ? mats.lit : sh.warn ? mats.warn : mats[sh.kind];
         for (const z of ranges(sh, s.depth)) {
           for (let i = 1; i < sh.points.length; i++) content.add(slab(sh.points[i - 1], sh.points[i], t, z, mat));
         }
-      } else if (sh.kind === "port") {
-        for (const z of ranges(sh, s.depth)) content.add(prism(sh.points, z, mats.port));
+      } else if (sh.kind === "port" || (lit && (sh.kind === "front" || sh.kind === "rear"))) {
+        for (const z of ranges(sh, s.depth)) content.add(prism(sh.points, z, lit ? mats.litAir : mats.port));
       }
     }
     // the far side panel, over the outer outline
@@ -91,15 +102,16 @@
     back.position.set((x0 + x1) / 2, (y0 + y1) / 2, -t / 2);
     content.add(back);
     for (const m of s.mounts) {
+      const lit = highlight !== null && m.part === highlight;
       const n = new THREE.Vector3(m.normal[0], m.normal[1], 0).normalize();
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
       const r = m.cutout / 2;
       for (const z of m.z) {
         const base = new THREE.Vector3(m.centre[0], m.centre[1], z);
-        const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.38 * r, r, 0.6 * m.depth, 32, 1, true), mats.basket);
+        const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.38 * r, r, 0.6 * m.depth, 32, 1, true), lit ? mats.lit : mats.basket);
         basket.quaternion.copy(q);
         basket.position.copy(base.clone().addScaledVector(n, 0.3 * m.depth));
-        const magnet = new THREE.Mesh(new THREE.CylinderGeometry(0.47 * r, 0.47 * r, 0.4 * m.depth, 32), mats.magnet);
+        const magnet = new THREE.Mesh(new THREE.CylinderGeometry(0.47 * r, 0.47 * r, 0.4 * m.depth, 32), lit ? mats.lit : mats.magnet);
         magnet.quaternion.copy(q);
         magnet.position.copy(base.clone().addScaledVector(n, 0.8 * m.depth));
         content.add(basket, magnet);
@@ -144,9 +156,9 @@
   }
 
   $effect(() => {
-    const [s, k] = [section, kind];
+    const [s, k, h] = [section, kind, highlight];
     if (!renderer) return;
-    rebuild(s);
+    rebuild(s, h);
     if (framed !== k) {
       framed = k;
       frame(s);
@@ -170,7 +182,7 @@
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(2, 3, 4);
     scene.add(sun);
-    rebuild(section);
+    rebuild(section, highlight);
     resize();
     framed = kind;
     frame(section);
@@ -179,6 +191,7 @@
     return () => {
       ro.disconnect();
       controls.dispose();
+      materials.forEach((m) => m.dispose());
       renderer?.dispose();
       renderer = null;
     };

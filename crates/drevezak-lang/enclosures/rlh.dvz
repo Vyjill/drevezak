@@ -1,0 +1,97 @@
+drevezak 1
+
+## A driver fires forward from a recessed baffle. Its rear chamber opens over an inner wall
+## into a channel that runs down the back panel, then forward along the floor to a
+## full-width mouth under the baffle. Cone and mouth both radiate at the front.
+enclosure rlh "Folded rear-loaded horn"
+
+view "Side section: back on the left, front on the right"
+
+group "Box (internal)"
+## Internal depth from the back panel to the front face (the front edges of top, floor and sides).
+param depth "Depth, back to front" = 550 mm in 300..1200
+## Internal height, floor to top panel.
+param height "Height" = 750 mm in 400..1300
+## Internal width. The channel and the mouth span all of it.
+param width "Width" = 500 mm in 250..1000
+
+group "Baffle and driver"
+## How far the driver baffle sits behind the front face.
+param recess "Baffle recess" = 20 mm in 0..150
+## Driver centre on the baffle: 0 % at the shelf, 100 % at the top panel.
+param driver_pos "Driver height on baffle" = 50 % in 0..100
+
+group "Line"
+## Height of the channel along the floor, which ends in the mouth under the baffle.
+param mouth_h "Mouth height" = 200 mm in 40..500
+## Where the inner wall stands, from the front face. The shelf under the baffle runs back to it.
+param shelf_l "Shelf length" = 280 mm in 80..1000
+## Height of the inner wall's top: the throat, where the chamber opens into the channel down the back.
+param wall_top "Inner wall top" = 450 mm in 100..1200
+
+group "Construction"
+## Thickness of every panel; it takes volume from the chamber and the line.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "Default"
+
+extrude width
+panels t
+bounds rect((-50 mm, -90 mm), (depth + 80 mm, height + 40 mm))
+
+## The shelf under the baffle, the baffle's back face, and the inner wall's faces.
+let shelf_top = mouth_h + t
+let baffle = depth - recess - t
+let wall_back = depth - shelf_l - t
+let wall_front = depth - shelf_l
+
+text "back" at (0, -30 mm)
+text "front" at (depth, -30 mm) anchor (1, 0)
+text "mouth" at (depth - 20 mm, mouth_h / 2) anchor (1, 0.5)
+
+panel path((depth, height + t / 2), (-t / 2, height + t / 2), (-t / 2, -t / 2), (depth, -t / 2))
+panel segment((baffle + t / 2, shelf_top), (baffle + t / 2, height))
+wall inner = path((depth, mouth_h + t / 2), (wall_back + t / 2, mouth_h + t / 2), (wall_back + t / 2, wall_top))
+
+driver woofer front open rear cavity
+  at (depth - recess, shelf_top + driver_pos * (height - shelf_top)) along (0, 1) normal (-1, 0)
+  label "cone"
+
+chamber cavity = poly((baffle, height), (0, height), (0, wall_top), (wall_front, wall_top),
+    (wall_front, shelf_top), (baffle, shelf_top))
+  label "rear chamber"
+
+## Down the back, then along the floor to the mouth, along the channel's centre line.
+line horn = cavity
+  -> channel([(wall_back / 2, wall_top), (wall_back / 2, mouth_h / 2), (depth, mouth_h / 2)],
+      heights=[wall_back, mouth_h], labels=["line, down the back", "line, along the floor"])
+  -> open "mouth"
+  label "line"
+
+readout "Cabinet (outside)" =
+  "{(width + 2 * t) / 1 mm:.0} × {(height + 2 * t) / 1 mm:.0} × {(depth + t) / 1 mm:.0} mm (W × H × D)"
+readout "Rear chamber" = "{max(cavity.volume, 0.1 L)}, tuned {horn.tuning} with the line"
+readout "Line" =
+  "{horn.length / 1 cm:.0} cm long, throat {max(wall_back * width, 0.1 cm2)}, mouth {max(mouth_h * width, 0.1 cm2)}"
+
+let r = driver.cutout / 2
+warn height - shelf_top < driver.cutout + 20 mm on inner: "Baffle too short for the {driver.cutout} cutout"
+  else woofer.centre.y - r < shelf_top + 10 mm or woofer.centre.y + r > height - 10 mm on inner:
+  "Driver cutout runs off the baffle"
+warn width < driver.cutout + 20 mm on inner: "Width ({width}) too small for the {driver.cutout} cutout"
+warn any([p.x < 0 or p.y > height or p.y < shelf_top or (p.x < wall_front and p.y < wall_top) for p in woofer.body])
+  on inner: "Driver body hits the inner wall, the shelf or the back panel"
+warn wall_front > baffle - 30 mm on inner: "Inner wall runs into the baffle: lengthen the shelf"
+warn wall_back < 30 mm on inner: "Channel down the back too narrow: shorten the shelf"
+warn wall_top < shelf_top + 50 mm on inner: "Inner wall must rise above the shelf"
+  else height - wall_top < 0.9 * wall_back on inner: "Gap over the inner wall narrower than the channel: it throttles the line"
+warn cavity.volume <= 0 on inner: "Negative volume"
+
+## Top of the inner wall: shelf length and throat height.
+handle wall_top at (wall_back + t / 2, wall_top) moves shelf_l, wall_top
+
+## Front foot of the baffle: baffle recess and mouth height.
+handle baffle_foot at (depth - recess, shelf_top) moves recess, mouth_h
+
+## Front top corner: depth and height of the box.
+handle front_top at (depth, height) moves depth, height

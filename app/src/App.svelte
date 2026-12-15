@@ -22,6 +22,9 @@
   /** The enclosure editor: closed (undefined), on a new type (null), or on a user type. */
   let editing = $state<string | null | undefined>(undefined);
   let view = $state<"diagram" | "3d">("diagram");
+  /** The part of the cabinet under the pointer, in the section or the diagram: both show it. */
+  let hovered = $state<string | null>(null);
+  const hover = (part: string | null) => (hovered = part);
 
   const input = $derived(solverInput($state.snapshot(app.project)));
   const ev = $derived(evaluate(input));
@@ -79,7 +82,7 @@
   </aside>
   <main>
     <div class="views">
-      <div class="panel section"><Section {ev} /></div>
+      <div class="panel section"><Section {ev} highlight={hovered} onhover={hover} /></div>
       <div class="panel right">
         <div class="tabs" role="tablist">
           <button role="tab" aria-selected={view === "diagram"} class:on={view === "diagram"} onclick={() => (view = "diagram")}>Acoustic diagram</button>
@@ -87,9 +90,9 @@
         </div>
         <div class="tab">
           {#if view === "diagram"}
-            <Diagram network={ev.network} />
+            <Diagram network={ev.network} highlight={hovered} onhover={hover} />
           {:else}
-            <View3D section={ev.section} kind={app.project.enclosure} />
+            <View3D section={ev.section} kind={app.project.enclosure} highlight={hovered} />
           {/if}
         </div>
       </div>

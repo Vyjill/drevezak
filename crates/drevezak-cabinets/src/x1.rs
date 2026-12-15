@@ -166,13 +166,14 @@ fn section(g: &Geometry, m: &Mounting, drivers: u32, warn: bool) -> Section {
     let [ex, ey] = slope_end(g);
     let (th, tl, bh) = (g.top_slot_h, g.top_slot_l, g.bot_slot_h);
     let (_, d, n, c) = slope_geometry(g);
-    let mut wall = shape(ShapeKind::Wall, vec![[0.0, g.shelf_y], [g.shelf_x, g.shelf_y], [ex, ey]]);
+    let mut wall = shape(ShapeKind::Wall, vec![[0.0, g.shelf_y], [g.shelf_x, g.shelf_y], [ex, ey]]).of("divider");
     wall.warn = warn;
     let mut shapes = vec![
-        shape(ShapeKind::Rear, rect(0.0, 0.0, l, h)),
-        shape(ShapeKind::Front, vec![[0.0, 0.0], [ex, 0.0], [ex, ey], [g.shelf_x, g.shelf_y], [0.0, g.shelf_y]]),
-        shape(ShapeKind::Port, rect(l - tl, h - th, l, h)),
-        shape(ShapeKind::Port, rect(ex, 0.0, l, bh)),
+        shape(ShapeKind::Rear, rect(0.0, 0.0, l, h)).of("magnet"),
+        shape(ShapeKind::Front, vec![[0.0, 0.0], [ex, 0.0], [ex, ey], [g.shelf_x, g.shelf_y], [0.0, g.shelf_y]])
+            .of("cone"),
+        shape(ShapeKind::Port, rect(l - tl, h - th, l, h)).of("top_slot"),
+        shape(ShapeKind::Port, rect(ex, 0.0, l, bh)).of("bottom_slot"),
         shape(ShapeKind::Wall, vec![[l - tl, h - th - t / 2.0], [l, h - th - t / 2.0]]),
         shape(ShapeKind::Wall, vec![[ex, bh + t / 2.0], [l, bh + t / 2.0]]),
         shape(
@@ -182,7 +183,7 @@ fn section(g: &Geometry, m: &Mounting, drivers: u32, warn: bool) -> Section {
         shape(ShapeKind::Panel, vec![[l + t / 2.0, bh], [l + t / 2.0, h - th]]),
         wall,
     ];
-    shapes.extend(driver_shapes(c, d, n, m, true));
+    shapes.extend(driver_shapes(c, d, n, m, true).into_iter().map(|s| s.of("woofer")));
     Section {
         view: "Side section: back on the left, front on the right".into(),
         shapes,
@@ -191,6 +192,7 @@ fn section(g: &Geometry, m: &Mounting, drivers: u32, warn: bool) -> Section {
             Text { text: "front".into(), at: [l, -0.03], anchor: [1.0, 0.0] },
         ],
         mounts: vec![Mount {
+            part: Some("woofer".into()),
             centre: c,
             normal: n,
             cutout: m.cutout,
@@ -261,12 +263,17 @@ impl Enclosure for X1 {
         let mut net = Net::new(losses);
         let (top, bottom) = vents(&g, n);
         let (f_top, f_bottom) = (top.tuning(&net.air, all.upper), bottom.tuning(&net.air, all.lower));
+        net.part("woofer");
         net.driver("cone chamber", "magnet chamber", driver, n);
+        net.part("cone");
         net.chamber("cone chamber", all.lower, "cone chamber");
         net.leak("cone chamber", all.lower, f_bottom);
+        net.part("bottom_slot");
         net.vent("cone chamber", &bottom, f_bottom, "bottom slot");
+        net.part("magnet");
         net.chamber("magnet chamber", all.upper, "magnet chamber");
         net.leak("magnet chamber", all.upper, f_top);
+        net.part("top_slot");
         net.vent("magnet chamber", &top, f_top, "top slot");
 
         let one = volumes(&g, per_cabinet, &m);

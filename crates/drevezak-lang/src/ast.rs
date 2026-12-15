@@ -94,23 +94,66 @@ pub struct Decl {
 #[derive(Clone, Debug)]
 pub enum DeclKind {
     Version(f64),
-    Enclosure { id: Name, name: String },
-    View(String),
+    Enclosure {
+        id: Name,
+        name: String,
+    },
+    /// The view's caption, and whether it looks from above (`plan`): the 3D view then stands
+    /// the extrusion up.
+    View(String, bool),
     Group(String),
-    Param { name: Name, label: String, default: Expr, lo: Expr, hi: Expr, step: Option<Expr> },
-    Let { name: Name, value: Expr },
-    Fn { name: Name, params: Vec<String>, body: Expr },
+    Param {
+        name: Name,
+        label: String,
+        default: Expr,
+        lo: Expr,
+        hi: Expr,
+        step: Option<Expr>,
+    },
+    Let {
+        name: Name,
+        value: Expr,
+    },
+    Fn {
+        name: Name,
+        params: Vec<String>,
+        body: Expr,
+    },
     Extrude(Expr),
-    Box { shape: Expr, panels: Expr },
+    Box {
+        shape: Expr,
+        panels: Expr,
+    },
+    /// `panels T`: the thickness panels and walls are drawn with, when there is no box.
+    Panels(Expr),
     Panel(Expr),
-    Wall { name: Option<Name>, shape: Expr },
-    Text { text: Expr, at: Expr, anchor: Option<Expr> },
+    Wall {
+        name: Option<Name>,
+        shape: Expr,
+    },
+    Text {
+        text: Expr,
+        at: Expr,
+        anchor: Option<Expr>,
+    },
     Bounds(Expr),
     Element(Element),
-    Handle { name: Name, at: Expr, axis: Option<Axis>, moves: Vec<Name>, keeping: Vec<Expr> },
-    Readout { label: Expr, value: Expr },
+    Handle {
+        name: Name,
+        at: Expr,
+        axis: Option<Axis>,
+        moves: Vec<Name>,
+        keeping: Vec<Expr>,
+    },
+    Readout {
+        label: Expr,
+        value: Expr,
+    },
     Warn(Vec<WarnBranch>),
-    Preset { name: String, values: Vec<(Name, Expr)> },
+    Preset {
+        name: String,
+        values: Vec<(Name, Expr)>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,10 +174,12 @@ pub enum ElemKind {
     Node,
     Chamber,
     Duct,
+    Par,
     Branch,
     Radiator,
     Driver,
     Vent,
+    Line,
 }
 
 impl ElemKind {
@@ -143,10 +188,12 @@ impl ElemKind {
             Self::Node => "node",
             Self::Chamber => "chamber",
             Self::Duct => "duct",
+            Self::Par => "par",
             Self::Branch => "branch",
             Self::Radiator => "radiator",
             Self::Driver => "driver",
             Self::Vent => "vent",
+            Self::Line => "line",
         }
     }
 
@@ -154,12 +201,14 @@ impl ElemKind {
     pub fn clauses(self) -> &'static [&'static str] {
         match self {
             Self::Node => &["label"],
-            Self::Chamber => &["volume", "label"],
-            Self::Duct => &["area", "length", "label"],
+            Self::Chamber => &["volume", "label", "fill"],
+            Self::Duct => &["area", "length", "label", "fill"],
+            Self::Par => &["area_from", "area_to", "length", "label"],
             Self::Branch => &["resistance", "mass", "compliance", "label"],
             Self::Radiator => &["area", "count", "joined", "label"],
             Self::Driver => &["at", "normal", "along", "count", "label"],
-            Self::Vent => &["tuned", "label"],
+            Self::Vent => &["tuned", "length", "volume", "label"],
+            Self::Line => &["tuned", "inner_end", "joined", "shape", "fill", "label"],
         }
     }
 
@@ -169,10 +218,12 @@ impl ElemKind {
             Self::Node => &[],
             Self::Chamber => &["volume", "shape", "area"],
             Self::Duct => &["area", "length", "shape"],
+            Self::Par => &["area_from", "area_to", "length"],
             Self::Branch => &["resistance", "mass", "compliance"],
             Self::Radiator => &["area", "count"],
             Self::Driver => &["count", "centre", "normal", "along", "displacement", "cutout", "depth", "body"],
-            Self::Vent => &["tuning", "area", "area_one", "count", "length", "mass", "shape"],
+            Self::Vent => &["tuning", "area", "area_one", "count", "length", "mass", "volume", "shape"],
+            Self::Line => &["tuning", "quarter_wave", "length", "acoustic_length"],
         }
     }
 }
@@ -182,10 +233,41 @@ impl ElemKind {
 pub struct Element {
     pub kind: ElemKind,
     pub name: Name,
-    /// Node names, in the order the connection gives them: from/to, at, front/rear.
+    /// Node names, in the order the connection gives them: from/to, at, front/rear; a
+    /// line's node ends.
     pub nodes: Vec<Name>,
     pub shape: Option<Expr>,
+    /// A line's path: `START -> SEGMENTS -> … -> END`.
+    pub path: Option<LinePath>,
     pub clauses: Vec<(Name, Expr)>,
+}
+
+/// A line's path, from its start to its end through its segments.
+#[derive(Clone, Debug)]
+pub struct LinePath {
+    pub start: End,
+    pub segs: Vec<Expr>,
+    pub end: End,
+}
+
+/// An end of a line.
+#[derive(Clone, Debug)]
+pub enum End {
+    /// `closed`: a rigid end.
+    Closed,
+    /// `open "name"`: the line radiates there, charted as `name`.
+    Open(String),
+    /// A chamber or a node.
+    Node(Name),
+}
+
+impl End {
+    pub fn node(&self) -> Option<&Name> {
+        match self {
+            Self::Node(n) => Some(n),
+            _ => None,
+        }
+    }
 }
 
 impl Element {

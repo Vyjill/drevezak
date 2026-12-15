@@ -63,6 +63,18 @@ pub struct Shape {
     /// z ranges the shape spans in 3D, e.g. one per round port. Empty: the whole depth.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub z: Vec<[f64; 2]>,
+    /// The part of the cabinet the shape draws: see [`ElementSpec::part`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+}
+
+impl Shape {
+    /// Returns the shape, drawing part `part` of the cabinet.
+    #[must_use]
+    pub fn of(mut self, part: &str) -> Self {
+        self.part = Some(part.into());
+        self
+    }
 }
 
 /// What a shape is. `Front` and `Rear` are air on the cone and the magnet side of the drivers.
@@ -97,6 +109,9 @@ pub struct Mount {
     pub cutout: f64,
     pub depth: f64,
     pub z: Vec<f64>,
+    /// The part of the cabinet the drivers are: see [`ElementSpec::part`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
 }
 
 /// A drag handle in section coordinates. `axis` restricts how it moves.
@@ -258,53 +273,69 @@ pub struct Net {
     pub air: Air,
     losses: Losses,
     elements: Vec<ElementSpec>,
+    /// The part the elements added from now on model.
+    part: Option<String>,
 }
 
 impl Net {
     pub fn new(losses: &Losses) -> Self {
-        Self { air: Air::default(), losses: *losses, elements: Vec::new() }
+        Self { air: Air::default(), losses: *losses, elements: Vec::new(), part: None }
     }
 
     pub fn finish(self) -> NetworkSpec {
         NetworkSpec { air: None, elements: self.elements }
     }
 
+    /// Makes the elements added from now on model part `part` of the cabinet (see
+    /// [`ElementSpec::part`]), until the next call.
+    pub fn part(&mut self, part: &str) {
+        self.part = Some(part.into());
+    }
+
+    fn push(&mut self, mut e: ElementSpec) {
+        e.set_part(self.part.clone());
+        self.elements.push(e);
+    }
+
     /// Adds `count` drivers `d` in parallel, cone on node `front`, magnet on node `rear`.
     pub fn driver(&mut self, front: &str, rear: &str, d: &DriverSpec, count: u32) {
-        self.elements.push(ElementSpec::Driver {
+        self.push(ElementSpec::Driver {
             front: front.into(),
             rear: rear.into(),
             driver: d.to_driver(&self.air).into(),
             count,
             label: Some(format!("{count} × {}", d.name)),
+            part: None,
         });
     }
 
     /// Adds a lumped chamber of volume `volume` on node `node`.
     pub fn chamber(&mut self, node: &str, volume: f64, label: &str) {
-        self.elements.push(ElementSpec::Chamber { node: node.into(), volume, label: Some(label.into()) });
+        self.push(ElementSpec::Chamber { node: node.into(), volume, label: Some(label.into()), part: None });
     }
 
     /// Adds a Par segment from node `a` (area `area_a`) to node `b` (area `area_b`).
     pub fn par(&mut self, a: &str, b: &str, area_a: f64, area_b: f64, length: f64, label: &str) {
-        self.elements.push(ElementSpec::Par {
+        self.push(ElementSpec::Par {
             a: a.into(),
             b: b.into(),
             area_a,
             area_b,
             length,
             label: Some(label.into()),
+            part: None,
         });
     }
 
     /// Adds `count` separate openings of total area `area` on node `node`, charted as `name`.
     pub fn radiator(&mut self, node: &str, area: f64, count: u32, name: &str) {
-        self.elements.push(ElementSpec::Radiator {
+        self.push(ElementSpec::Radiator {
             node: node.into(),
             area,
             name: name.into(),
             count,
             label: Some(name.into()),
+            part: None,
         });
     }
 
@@ -313,13 +344,14 @@ impl Net {
     pub fn leak(&mut self, node: &str, volume: f64, fb: f64) {
         if let Some(ql) = self.losses.ql {
             let compliance = volume / (self.air.rho * self.air.c * self.air.c);
-            self.elements.push(ElementSpec::Branch {
+            self.push(ElementSpec::Branch {
                 a: node.into(),
                 b: "ground".into(),
                 resistance: ql / (2.0 * PI * fb * compliance),
                 mass: 0.0,
                 compliance: None,
                 label: Some(format!("leakage, Ql {ql}")),
+                part: None,
             });
         }
     }
@@ -327,19 +359,20 @@ impl Net {
     /// Adds a branch from node `a` to node `b`: resistance, mass and, if given, compliance in
     /// series.
     pub fn branch(&mut self, a: &str, b: &str, resistance: f64, mass: f64, compliance: Option<f64>, label: &str) {
-        self.elements.push(ElementSpec::Branch {
+        self.push(ElementSpec::Branch {
             a: a.into(),
             b: b.into(),
             resistance,
             mass,
             compliance,
             label: Some(label.into()),
+            part: None,
         });
     }
 
     /// Adds a lossless duct of area `area` and length `length` from node `a` to node `b`.
     pub fn duct(&mut self, a: &str, b: &str, area: f64, length: f64, label: &str) {
-        self.elements.push(ElementSpec::Duct { a: a.into(), b: b.into(), area, length, label: Some(label.into()) });
+        self.push(ElementSpec::Duct { a: a.into(), b: b.into(), area, length, label: Some(label.into()), part: None });
     }
 
     /// Adds the loss of opening `name`, of acoustic mass `mass`, leaving node `node`:
@@ -348,13 +381,14 @@ impl Net {
     pub fn vent_loss(&mut self, node: &str, mass: f64, fb: f64, name: &str) -> String {
         let Some(qp) = self.losses.qp else { return node.to_owned() };
         let inlet = format!("{name} inlet");
-        self.elements.push(ElementSpec::Branch {
+        self.push(ElementSpec::Branch {
             a: node.into(),
             b: inlet.clone(),
             resistance: 2.0 * PI * fb * mass / qp,
             mass: 0.0,
             compliance: None,
             label: Some(format!("{name} loss, Qp {qp}")),
+            part: None,
         });
         inlet
     }

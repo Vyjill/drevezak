@@ -3,12 +3,28 @@
   // (section, 3D, acoustic diagram) built with the project's driver, drive and losses. The
   // preview keeps the last good build while the source has errors. Saving adds the type to the
   // user's library and to the project, and switches the project to it; the dialog stays open.
+  // The declaration under the cursor and the part under the pointer in the preview are linked:
+  // the part shows in every view and its declaration is marked; a click in the preview jumps
+  // to the declaration. The editor's completions, parameter hints and hover docs come from the
+  // WASM build.
   import { onMount, untrack } from "svelte";
 
-  import type { CodeEditor } from "../lib/editor";
+  import type { Assist, CodeEditor } from "../lib/editor";
   import { library } from "../lib/enclosures.svelte";
   import { solverInput } from "../lib/project";
-  import { analyze, enclosureTemplates, evaluate, isBuiltin, type Analysis, type Evaluation } from "../lib/solver";
+  import {
+    analyze,
+    complete,
+    enclosureTemplates,
+    evaluate,
+    hoverDoc,
+    isBuiltin,
+    signatureHelp,
+    type Analysis,
+    type Evaluation,
+    type Project,
+    type Values,
+  } from "../lib/solver";
   import { app } from "../lib/state.svelte";
   import { confirmDiscard } from "../lib/storage";
   import Diagram from "./Diagram.svelte";
@@ -33,6 +49,10 @@
   let stale = $state(false);
   let message = $state("");
   let editor = $state.raw<CodeEditor | null>(null);
+  /** The cursor's offset in the text. */
+  let cursor = $state(0);
+  /** The part under the pointer in the preview. */
+  let hovered = $state<string | null>(null);
   let host: HTMLDivElement;
   let dialog: HTMLDialogElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,6 +61,45 @@
   const schema = $derived(errors.length ? null : analysis.schema);
   const builtinId = $derived(schema !== null && isBuiltin(schema.id));
   const replaces = $derived(schema !== null && schema.id !== current && library.source(schema.id) !== undefined);
+
+  /** The part whose declaration spans the cursor's line. */
+  const cursorPart = $derived.by(() => {
+    const ed = editor;
+    if (!ed) return null;
+    const line = ed.lineCol(cursor)[0];
+    return analysis.parts.find((p) => ed.lineCol(p.from)[0] <= line && line <= ed.lineCol(p.to)[0])?.name ?? null;
+  });
+  const highlight = $derived(hovered ?? cursorPart);
+
+  $effect(() => {
+    const p = analysis.parts.find((x) => x.name === highlight);
+    editor?.mark(p ? { from: p.from, to: p.to } : null);
+  });
+
+  /** Puts the cursor on the declaration of part `name`. */
+  function pick(name: string) {
+    const p = analysis.parts.find((x) => x.name === name);
+    if (p) editor?.jump(p.from);
+  }
+
+  // The last parameter values and id the source evaluated with: the editor's completions and
+  // hover docs show values from them while the text has errors.
+  let values: Values = {};
+  let enclosure = "";
+
+  /** Returns the project, running source `src` with the last good values. */
+  const input = (src: string): Project => ({
+    ...solverInput($state.snapshot(app.project)),
+    enclosure,
+    source: src,
+    values,
+  });
+
+  const assist: Assist = {
+    complete: (src, pos) => complete(input(src), pos),
+    signature: signatureHelp,
+    hover: (src, pos) => hoverDoc(input(src), pos),
+  };
 
   /** Analyses `src`, shows its diagnostics, and rebuilds the preview if it has no errors. */
   function refresh(src: string) {
@@ -51,8 +110,9 @@
       stale = preview !== null;
       return;
     }
-    const values = { ...s.presets[0].values, ...app.project.params[s.id] };
-    const ev = evaluate({ ...solverInput($state.snapshot(app.project)), enclosure: s.id, source: src, values });
+    values = { ...s.presets[0].values, ...app.project.params[s.id] };
+    enclosure = s.id;
+    const ev = evaluate(input(src));
     if (ev.section.shapes.length === 0 && ev.error) {
       stale = preview !== null;
       message = ev.error;
@@ -111,7 +171,7 @@
     refresh(text);
     import("../lib/editor").then(({ createEditor }) => {
       if (!alive) return;
-      editor = createEditor(host, text, edited, save);
+      editor = createEditor(host, text, { onchange: edited, oncursor: (pos) => (cursor = pos), onsave: save, assist });
       editor.diagnose(analysis.diagnostics);
       editor.jump(0);
     });
@@ -172,9 +232,11 @@
       </div>
       <div class="right" class:stale>
         {#if preview}
-          <div class="panel"><Section ev={preview} interactive={false} /></div>
-          <div class="panel"><View3D section={preview.section} kind={schema?.id ?? current ?? ""} /></div>
-          <div class="panel"><Diagram network={preview.network} /></div>
+          <div class="panel">
+            <Section ev={preview} interactive={false} {highlight} onhover={(p) => (hovered = p)} onpick={pick} />
+          </div>
+          <div class="panel"><View3D section={preview.section} kind={schema?.id ?? current ?? ""} {highlight} /></div>
+          <div class="panel"><Diagram network={preview.network} {highlight} onhover={(p) => (hovered = p)} onpick={pick} /></div>
           <Readouts ev={preview} />
         {:else}
           <p class="muted empty">Nothing to show yet: fix the errors on the left.</p>

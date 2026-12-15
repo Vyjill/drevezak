@@ -30,7 +30,9 @@ pub struct DriverParams {
     pub p_rated: f64,
 }
 
-/// A network element. `label`, if any, names it in the acoustic diagram; the solver ignores it.
+/// A network element. `label`, if any, names it in the acoustic diagram; `part`, if any, is the
+/// part of the cabinet it models (e.g. `rear_chamber`), shared with the section's shapes and
+/// mounts that draw that part, so the app can link them. The solver ignores both.
 /// See [`core::Element`] for the physics and the direction of each element's flow.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", rename_all_fields = "camelCase", deny_unknown_fields)]
@@ -40,6 +42,8 @@ pub enum ElementSpec {
         volume: f64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<String>,
     },
     Branch {
         a: String,
@@ -52,6 +56,8 @@ pub enum ElementSpec {
         compliance: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<String>,
     },
     Duct {
         a: String,
@@ -60,6 +66,8 @@ pub enum ElementSpec {
         length: f64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<String>,
     },
     Par {
         a: String,
@@ -69,6 +77,8 @@ pub enum ElementSpec {
         length: f64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<String>,
     },
     Radiator {
         node: String,
@@ -78,6 +88,8 @@ pub enum ElementSpec {
         count: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<String>,
     },
     Driver {
         front: String,
@@ -87,6 +99,8 @@ pub enum ElementSpec {
         count: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<String>,
     },
 }
 
@@ -151,6 +165,30 @@ impl ElementSpec {
             | Self::Par { label, .. }
             | Self::Radiator { label, .. }
             | Self::Driver { label, .. } => label.as_deref(),
+        }
+    }
+
+    /// Returns the part of the cabinet the element models, if it has one.
+    pub fn part(&self) -> Option<&str> {
+        match self {
+            Self::Chamber { part, .. }
+            | Self::Branch { part, .. }
+            | Self::Duct { part, .. }
+            | Self::Par { part, .. }
+            | Self::Radiator { part, .. }
+            | Self::Driver { part, .. } => part.as_deref(),
+        }
+    }
+
+    /// Sets the part of the cabinet the element models to `part`.
+    pub fn set_part(&mut self, part: Option<String>) {
+        match self {
+            Self::Chamber { part: p, .. }
+            | Self::Branch { part: p, .. }
+            | Self::Duct { part: p, .. }
+            | Self::Par { part: p, .. }
+            | Self::Radiator { part: p, .. }
+            | Self::Driver { part: p, .. } => *p = part,
         }
     }
 }

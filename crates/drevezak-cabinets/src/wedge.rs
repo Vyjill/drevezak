@@ -47,17 +47,32 @@ fn cone_readout(label: &str, c: &Cone, closed: &str, outlet: &str, tuning: Optio
 
 /// Adds the pair of driver groups and the wedge: a closed Par stub from the drivers to the
 /// closed end, a Par taper from the drivers to node `outlet`.
+/// Leaves the part set to the taper.
 fn wedge_net(net: &mut Net, c: &Cone, driver: &DriverSpec, drivers: u32, magnet: &str, outlet: &str) {
+    net.part("woofers");
     net.driver("throat", magnet, driver, drivers);
     let s = |a: f64| a.max(MIN_AREA);
+    net.part("stub");
     net.par("throat", "closed end", s(c.s_driver), s(c.s_closed), c.l_stub.max(MIN_LENGTH), "closed stub");
+    net.part("taper");
     net.par("throat", outlet, s(c.s_driver), s(c.s_outlet), c.l_taper.max(MIN_LENGTH), "taper");
+}
+
+/// Returns the air between the baffles, from their closed ends at `closed` (right half) to the
+/// opening at `open`: the stub above the drivers' centres `c`, then the taper.
+fn wedge_air(closed: P, c: P, open: P) -> Vec<crate::build::Shape> {
+    let m = |p: P| [-p[0], p[1]];
+    vec![
+        shape(ShapeKind::Front, vec![m(closed), closed, c, m(c)]).of("stub"),
+        shape(ShapeKind::Front, vec![m(c), c, open, m(open)]).of("taper"),
+    ]
 }
 
 /// Mounts for both drivers, at the middle of the depth `depth`, mirrored about x = 0.
 fn mounts(c: P, n: P, m: &Mounting, depth: f64) -> Vec<Mount> {
     [1.0, -1.0]
         .map(|s| Mount {
+            part: Some("woofers".into()),
             centre: [s * c[0], c[1]],
             normal: [s * n[0], n[1]],
             cutout: m.cutout,
@@ -181,22 +196,24 @@ fn mirrored_section(g: &Mg, m: &Mounting, warn: bool) -> Section {
     let (u, along) = ([(top - bot) / lb, h / lb], g.driver_pos * lb);
     let n = [u[1], -u[0]];
     let c = add([bot, 0.0], mul(u, along));
-    let mut shapes = vec![shape(ShapeKind::Front, vec![[-top, h], [top, h], [bot, 0.0], [-bot, 0.0]])];
+    let mut shapes = wedge_air([top, h], c, [bot, 0.0]);
     let (port_x, wall_x) = (w2 - g.rear_port_w, w2 - g.rear_port_w - t / 2.0);
     for s in [-1.0, 1.0] {
-        shapes.push(shape(ShapeKind::Rear, vec![[s * top, h], [s * w2, h], [s * w2, 0.0], [s * bot, 0.0]]));
-        shapes.push(shape(ShapeKind::Port, rect(s * port_x, 0.0, s * w2, g.rear_port_l)));
+        shapes.push(
+            shape(ShapeKind::Rear, vec![[s * top, h], [s * w2, h], [s * w2, 0.0], [s * bot, 0.0]]).of("back_chambers"),
+        );
+        shapes.push(shape(ShapeKind::Port, rect(s * port_x, 0.0, s * w2, g.rear_port_l)).of("rear_ports"));
         shapes.push(shape(ShapeKind::Wall, vec![[s * wall_x, -t], [s * wall_x, g.rear_port_l]]));
         shapes.push(shape(ShapeKind::Panel, vec![[s * bot, -t / 2.0], [s * port_x, -t / 2.0]]));
     }
     let x = w2 + t / 2.0;
     shapes.push(shape(ShapeKind::Panel, vec![[-x, -t], [-x, h + t / 2.0], [x, h + t / 2.0], [x, -t]]));
     for s in [1.0, -1.0] {
-        let mut baffle = shape(ShapeKind::Wall, vec![[s * top, h], [s * bot, 0.0]]);
+        let mut baffle = shape(ShapeKind::Wall, vec![[s * top, h], [s * bot, 0.0]]).of("baffles");
         baffle.warn = warn;
         shapes.push(baffle);
         let f = |p: P| [s * p[0], p[1]];
-        shapes.extend(driver_shapes(f(c), f(u), f(n), m, true));
+        shapes.extend(driver_shapes(f(c), f(u), f(n), m, true).into_iter().map(|s| s.of("woofers")));
     }
     Section {
         view: "Front section: the mouth is the open bottom between the baffles".into(),
@@ -253,8 +270,10 @@ impl Enclosure for Mirrored {
         let f_rear = ports.tuning(&net.air, back);
         wedge_net(&mut net, &all.front, driver, 2 * n, "back chambers", "mouth");
         net.radiator("mouth", all.front.s_outlet.max(MIN_AREA), 1, "mouth");
+        net.part("back_chambers");
         net.chamber("back chambers", back, "back chambers");
         net.leak("back chambers", back, f_rear);
+        net.part("rear_ports");
         net.vent("back chambers", &ports, f_rear, "rear ports");
 
         let one = mirrored_volumes(&g, &m, 1);
@@ -396,22 +415,20 @@ impl Wedge {
     /// Section shapes shared by MTB and F1: air, baffles and drivers.
     fn shapes(&self, m: &Mounting, warn: bool) -> Vec<crate::build::Shape> {
         let (w2, back, xb, xf, yf) = (self.half_width, self.back, self.back_x, self.front_x(), self.land_y);
-        let mut shapes = vec![
-            shape(ShapeKind::Rear, rect(-w2, 0.0, w2, back)),
-            shape(ShapeKind::Front, vec![[-xb, back], [xb, back], [xf, yf], [-xf, yf]]),
-        ];
+        let (c, u, n, _) = self.frame();
+        let mut shapes = vec![shape(ShapeKind::Rear, rect(-w2, 0.0, w2, back)).of("magnet_chambers")];
+        shapes.extend(wedge_air([xb, back], c, [xf, yf]));
         let x = w2 + self.t / 2.0;
         shapes.push(shape(
             ShapeKind::Panel,
             vec![[-x, -self.t], [-x, back + self.t / 2.0], [x, back + self.t / 2.0], [x, -self.t]],
         ));
-        let (c, u, n, _) = self.frame();
         for s in [1.0, -1.0] {
-            let mut baffle = shape(ShapeKind::Wall, vec![[s * xf, yf], [s * xb, back]]);
+            let mut baffle = shape(ShapeKind::Wall, vec![[s * xf, yf], [s * xb, back]]).of("baffles");
             baffle.warn = warn;
             shapes.push(baffle);
             let f = |p: P| [s * p[0], p[1]];
-            shapes.extend(driver_shapes(f(c), f(u), f(n), m, true));
+            shapes.extend(driver_shapes(f(c), f(u), f(n), m, true).into_iter().map(|s| s.of("woofers")));
         }
         shapes
     }
@@ -596,9 +613,12 @@ impl Enclosure for Mtb {
         let magnet = 2.0 * all.magnet_each;
         let (f_cone, f_magnet) = (centre.tuning(&net.air, all.cone.volume), outer.tuning(&net.air, magnet));
         wedge_net(&mut net, &all.cone, driver, 2 * n, "magnet chambers", "duct inlet");
+        net.part("centre_vent");
         net.vent("duct inlet", &centre, f_cone, "centre vent");
+        net.part("magnet_chambers");
         net.chamber("magnet chambers", magnet, "magnet chambers");
         net.leak("magnet chambers", magnet, f_magnet);
+        net.part("outer_slots");
         net.vent("magnet chambers", &outer, f_magnet, "outer slots");
 
         let one = mtb_volumes(&g, &m, 1);
@@ -606,9 +626,9 @@ impl Enclosure for Mtb {
         let (w2, t, h) = (g.width / 2.0, g.t, g.height);
         let (cw, yf, ow, ol) = (g.centre_slot_w, g.centre_slot_l, g.outer_slot_w, g.outer_slot_l);
         let mut shapes = v.shapes(&m, !one.warnings.is_empty());
-        shapes.insert(2, shape(ShapeKind::Port, rect(-cw / 2.0, 0.0, cw / 2.0, yf)));
+        shapes.insert(3, shape(ShapeKind::Port, rect(-cw / 2.0, 0.0, cw / 2.0, yf)).of("centre_vent"));
         for s in [-1.0, 1.0] {
-            shapes.insert(3, shape(ShapeKind::Port, rect(s * (w2 - ow), 0.0, s * w2, ol)));
+            shapes.insert(4, shape(ShapeKind::Port, rect(s * (w2 - ow), 0.0, s * w2, ol)).of("outer_slots"));
             shapes.push(shape(ShapeKind::Wall, vec![[s * (w2 - ow - t / 2.0), -t], [s * (w2 - ow - t / 2.0), ol]]));
             shapes.push(shape(ShapeKind::Wall, vec![[s * (cw / 2.0 + t / 2.0), -t], [s * (cw / 2.0 + t / 2.0), yf]]));
             shapes.push(shape(ShapeKind::Panel, vec![[s * cw / 2.0, -t / 2.0], [s * (w2 - ow), -t / 2.0]]));
@@ -797,7 +817,9 @@ impl Enclosure for F1 {
         let slot = slots(g.slot_w, g.height, 1, n, g.lip + g.t);
         let f_slot = slot.tuning(&net.air, all.cone.volume);
         wedge_net(&mut net, &all.cone, driver, 2 * n, "magnet chambers", "slot inlet");
+        net.part("front_slot");
         net.vent("slot inlet", &slot, f_slot, "front slot");
+        net.part("magnet_chambers");
         net.chamber("magnet chambers", 2.0 * all.magnet_each, "magnet chambers (sealed)");
 
         let one = f1_volumes(&g, &m, 1);
@@ -805,7 +827,7 @@ impl Enclosure for F1 {
         let v = f1_wedge(&g);
         let (w2, t, sw, lip) = (g.width / 2.0, g.t, g.slot_w, g.lip);
         let mut shapes = v.shapes(&m, !one.warnings.is_empty());
-        shapes.insert(2, shape(ShapeKind::Port, rect(-sw / 2.0, -t, sw / 2.0, lip)));
+        shapes.insert(3, shape(ShapeKind::Port, rect(-sw / 2.0, -t, sw / 2.0, lip)).of("front_slot"));
         for s in [-1.0, 1.0] {
             shapes.push(shape(ShapeKind::Wall, vec![[s * (sw / 2.0 + t / 2.0), -t], [s * (sw / 2.0 + t / 2.0), lip]]));
             shapes.push(shape(ShapeKind::Panel, vec![[s * sw / 2.0, -t / 2.0], [s * w2, -t / 2.0]]));

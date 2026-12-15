@@ -35,6 +35,25 @@ export interface ProjectState {
 
 export const DEFAULT_LOSSES: Losses = { ql: 7, qp: 100 };
 
+/** The frequencies the range controls allow, in Hz. */
+export const FREQUENCY_LIMITS = { min: 1, max: 20000 } as const;
+
+/** Points per octave of the curves: the density the 10–500 Hz default had with 400 points. */
+const PER_OCTAVE = 72;
+
+/**
+ * Returns the frequency range from `min` to `max` Hz, within `FREQUENCY_LIMITS` and at least an
+ * octave wide, with 72 points per octave. If `min` and `max` are less than an octave apart, the
+ * end named by `moved` gives way to the other.
+ */
+export function frequencyRange(min: number, max: number, moved: "min" | "max"): FrequencyRange {
+  const { min: lo, max: hi } = FREQUENCY_LIMITS;
+  let a = Math.min(Math.max(min, lo), hi / 2);
+  let b = Math.min(Math.max(max, 2 * lo), hi);
+  if (b < 2 * a) [a, b] = moved === "min" ? [b / 2, b] : [a, 2 * a];
+  return { min: a, max: b, points: Math.round(PER_OCTAVE * Math.log2(b / a)) };
+}
+
 /** Returns a new project: the first enclosure type, its first preset, the first built-in driver. */
 export function newProject(): ProjectState {
   return {
@@ -45,7 +64,7 @@ export function newProject(): ProjectState {
     driver: structuredClone(builtinDrivers()[0]),
     drive: { mode: "volts", level: 2.83, cabinets: 1 },
     losses: { ...DEFAULT_LOSSES },
-    frequencies: { min: 10, max: 500, points: 400 },
+    frequencies: frequencyRange(10, 500, "max"),
     snapshots: [],
     overlay: false,
   };

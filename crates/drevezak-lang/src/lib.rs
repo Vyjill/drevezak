@@ -5,23 +5,30 @@
 //!
 //! - [`analyze`] checks a source as it is typed: located diagnostics, and the schema.
 //! - [`build`] builds it for a driver, a drive and losses; [`drag`] moves a handle.
-//! - [`TEMPLATES`] are the starting points the editor offers.
+//! - [`TEMPLATES`] are the starting points the editor offers; [`ENCLOSURES`] the built-in
+//!   types written in the language, checked against the Rust types in `parity.rs`.
+//! - [`assist`] gives the editor its completions, parameter hints and hover docs.
 //!
 //! Everything is stateless: each call parses the source again. `analyze` takes 0.13 ms on the
 //! slot template (WASM in Node, measured 2026-12-14).
 
+pub mod assist;
 mod ast;
 mod builtins;
+mod docs;
 mod elements;
 mod emit;
 mod eval;
 mod handles;
 mod lexer;
+mod lines;
 mod parser;
 mod program;
 mod units;
 mod value;
 
+#[cfg(test)]
+mod parity;
 #[cfg(test)]
 mod tests;
 
@@ -90,6 +97,17 @@ pub struct Analysis {
     pub diagnostics: Vec<Diagnostic>,
     /// The schema, if every parameter evaluated.
     pub schema: Option<Schema>,
+    /// The declarations that name a part of the cabinet, in source order.
+    pub parts: Vec<Part>,
+}
+
+/// A declaration naming a part of the cabinet: an element or a named wall. Its `name` is the
+/// `part` of the network elements, shapes and mounts it gives, so the app can link them to it.
+#[derive(Clone, Debug, Serialize)]
+pub struct Part {
+    pub name: String,
+    /// The whole declaration, clauses included.
+    pub span: Span,
 }
 
 /// The editor's starting points: (name, source).
@@ -97,6 +115,21 @@ pub const TEMPLATES: [(&str, &str); 3] = [
     ("Sealed box", include_str!("../templates/sealed.dvz")),
     ("Vented box, round ports", include_str!("../templates/vented.dvz")),
     ("Slot-vented box", include_str!("../templates/slot.dvz")),
+];
+
+/// The built-in enclosure types written in the language, in the app's menu order: (id of
+/// the Rust type each reproduces, source).
+pub const ENCLOSURES: [(&str, &str); 10] = [
+    ("sealed", include_str!("../enclosures/sealed.dvz")),
+    ("vented", include_str!("../enclosures/vented.dvz")),
+    ("bandpass4", include_str!("../enclosures/bandpass4.dvz")),
+    ("bandpass6", include_str!("../enclosures/bandpass6.dvz")),
+    ("rlh", include_str!("../enclosures/rlh.dvz")),
+    ("paraflex", include_str!("../enclosures/paraflex.dvz")),
+    ("x1", include_str!("../enclosures/x1.dvz")),
+    ("mirrored", include_str!("../enclosures/mirrored.dvz")),
+    ("mtb", include_str!("../enclosures/mtb.dvz")),
+    ("f1", include_str!("../enclosures/f1.dvz")),
 ];
 
 /// Returns `diags` sorted by position, without duplicates.
@@ -128,7 +161,19 @@ pub fn analyze(src: &str) -> Analysis {
         }
     }
     diags.extend(ev.diags.take());
-    Analysis { diagnostics: tidy(diags), schema }
+    let parts = prog
+        .decls
+        .iter()
+        .filter_map(|d| {
+            let name = match &d.kind {
+                ast::DeclKind::Element(el) if el.kind != ast::ElemKind::Node => &el.name,
+                ast::DeclKind::Wall { name: Some(name), .. } => name,
+                _ => return None,
+            };
+            Some(Part { name: name.text.clone(), span: d.span })
+        })
+        .collect();
+    Analysis { diagnostics: tidy(diags), schema, parts }
 }
 
 /// Returns the schema of `src`, or its errors.
@@ -152,7 +197,7 @@ pub fn build(
 ) -> Result<Build, Vec<Diagnostic>> {
     let mut diags = Vec::new();
     let prog = program(src, &mut diags);
-    let ev = Eval::new(&prog, values, driver);
+    let ev = Eval::with_cabinets(&prog, values, driver, drive.cabinets);
     let built = if diags.iter().any(Diagnostic::is_error) { None } else { emit::build(&ev, drive, losses).ok() };
     diags.extend(ev.diags.take());
     match built {

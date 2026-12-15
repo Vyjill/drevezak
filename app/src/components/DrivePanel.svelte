@@ -1,7 +1,8 @@
 <script lang="ts">
   // Drive level, cabinet count, frequency range and losses.
-  import { DEFAULT_LOSSES } from "../lib/project";
+  import { DEFAULT_LOSSES, FREQUENCY_LIMITS, frequencyRange } from "../lib/project";
   import { app } from "../lib/state.svelte";
+  import LogRange from "./LogRange.svelte";
   import ParamRow from "./ParamRow.svelte";
 
   const p = $derived(app.project);
@@ -13,6 +14,23 @@
       if (Number.isFinite(v) && v > 0) app.change(() => fn(v));
     };
   }
+
+  /** Sets the range to `min`–`max` Hz; if they are too close, the end `moved` gives way. */
+  function setRange(min: number, max: number, moved: "min" | "max") {
+    app.project.frequencies = frequencyRange(min, max, moved);
+  }
+
+  /** Sets the end `moved` of the range to the typed value, then shows what was kept. */
+  function typedRange(e: Event, moved: "min" | "max") {
+    const input = e.target as HTMLInputElement;
+    const v = Number(input.value);
+    const f = app.project.frequencies;
+    if (Number.isFinite(v) && v > 0) app.change(() => setRange(moved === "min" ? v : f.min, moved === "max" ? v : f.max, moved));
+    input.value = String(app.project.frequencies[moved]);
+  }
+
+  const RANGE_HELP =
+    "Frequency range of the charts, up to 20 kHz, at 72 points per octave. The model is meant for the bass: see Help for what it leaves out higher up.";
 </script>
 
 <section class="panel">
@@ -46,12 +64,25 @@
     >
       {#each CABINETS as n (n)}<option value={n}>{n}</option>{/each}
     </select>
-    <label for="fmin" title="Frequency range of the charts, and how many points per curve.">Range (Hz)</label>
+    <label for="fmin" title={RANGE_HELP}>Range (Hz)</label>
     <span class="inline">
-      <input id="fmin" type="number" min="1" step="1" value={p.frequencies.min} onchange={setNumber((v) => (app.project.frequencies.min = v))} aria-label="Lowest frequency" />
+      <input id="fmin" type="number" min={FREQUENCY_LIMITS.min} max={FREQUENCY_LIMITS.max / 2} step="1" value={p.frequencies.min} onchange={(e) => typedRange(e, "min")} aria-label="Lowest frequency" />
       <span class="muted">to</span>
-      <input type="number" min="2" step="10" value={p.frequencies.max} onchange={setNumber((v) => (app.project.frequencies.max = v))} aria-label="Highest frequency" />
+      <input type="number" min={2 * FREQUENCY_LIMITS.min} max={FREQUENCY_LIMITS.max} step="10" value={p.frequencies.max} onchange={(e) => typedRange(e, "max")} aria-label="Highest frequency" />
     </span>
+    <div class="wide" title={RANGE_HELP}>
+      <LogRange
+        low={p.frequencies.min}
+        high={p.frequencies.max}
+        min={5}
+        max={FREQUENCY_LIMITS.max}
+        marks={[10, 100, 1000, 10000]}
+        label="Frequency range"
+        unit="Hz"
+        oninput={(lo, hi, moved) => (app.begin(), setRange(lo, hi, moved))}
+        onend={() => app.end()}
+      />
+    </div>
   </div>
   <label class="check" title="Overlays the SPL of 1, 2, 4 and 8 cabinets, in grays, on the SPL chart.">
     <input type="checkbox" checked={p.overlay} onchange={(e) => app.change((q) => (q.overlay = (e.target as HTMLInputElement).checked))} />
@@ -81,5 +112,6 @@
   .grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin-bottom: 8px; }
   .inline { display: flex; gap: 6px; align-items: center; }
   .inline input { width: 72px; }
+  .wide { grid-column: 1 / -1; }
   .check { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
 </style>

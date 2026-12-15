@@ -1,0 +1,116 @@
+drevezak 1
+
+## Two drivers on tilted baffles fire into a shared centre chamber, closed at the top and
+## open at the bottom: a reversed (contracting) horn. Each magnet sits in a back chamber
+## vented by a slot.
+enclosure mirrored "Mirrored double X1 (reversed horn)"
+
+view "Front section: the mouth is the open bottom between the baffles"
+
+group "Outer box"
+## Internal width.
+param width "Width" = 1216 mm in 600..1600
+## Internal height, top panel to the open bottom.
+param height "Height" = 717 mm in 450..1000
+## Internal depth, into the page.
+param depth "Depth" = 480 mm in 250..800
+
+group "Driver baffles"
+## Distance from the centre line to each baffle's centre line, at mid-height.
+param baffle_x "Offset from centre" = 180 mm in 30..450
+## Baffle angle from vertical. Negative: the tops lean outwards and the centre chamber narrows
+## towards the mouth (a reversed horn).
+param baffle_angle "Angle" = -10 deg in -20..30
+## Driver centre height along the baffle, from the bottom.
+param driver_pos "Driver height" = 45 % in 20..80
+
+group "Rear ports (each side)"
+## Slot width of each rear port.
+param rear_port_w "Width" = 60 mm in 10..200
+## Duct length of each rear port.
+param rear_port_l "Length" = 250 mm in 20..700
+
+group "Construction"
+## Thickness of every panel; it takes volume from the chambers.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "Default"
+preset "Reference (1440 × 824 × 600 mm)" width = 1440 mm, height = 824 mm, depth = 600 mm, baffle_x = 154 mm,
+  baffle_angle = -8.2 deg, driver_pos = 55 %, rear_port_w = 67 mm, rear_port_l = 283 mm
+
+## Symmetric about x = 0: the right half is described, the left one mirrored.
+extrude depth
+panels t
+bounds rect((-width / 2 - 50 mm, -80 mm), (width / 2 + 50 mm, height + 50 mm))
+
+text "mouth" at (0, -30 mm) anchor (0.5, 0)
+
+## The right baffle's centre line, at the top and at the bottom, and its thickness across.
+let top = baffle_x - height / 2 * tan(baffle_angle)
+let bot = baffle_x + height / 2 * tan(baffle_angle)
+let across = t / cos(baffle_angle)
+let baffle_len = height / cos(baffle_angle)
+## The free width between the baffles at height `y`.
+fn inner(y) = 2 * (bot + (top - bot) * y / height - across / 2)
+let port_x = width / 2 - rear_port_w
+
+panel path((-(width / 2 + t / 2), -t), (-(width / 2 + t / 2), height + t / 2), (width / 2 + t / 2, height + t / 2),
+  (width / 2 + t / 2, -t))
+let foot = segment((bot, -t / 2), (port_x, -t / 2))
+panel [foot, mirror(foot)]
+let port_wall = segment((port_x - t / 2, -t), (port_x - t / 2, rear_port_l))
+wall [port_wall, mirror(port_wall)]
+let baffle = segment((top, height), (bot, 0))
+wall baffles = [baffle, mirror(baffle)]
+
+## The right driver, magnet outwards.
+let up = (top - bot, height) / baffle_len
+let out = (up.y, -up.x)
+let centre = (bot, 0) + up * driver_pos * baffle_len
+node throat
+driver woofers front throat rear back_chambers
+  at [centre, mirror(centre)] along [up, mirror(up)] normal [out, mirror(out)]
+
+## The centre chamber, a 2D wedge: area linear with height, closed at the top.
+## Drawn in two: the stub above the drivers' centres, the taper below.
+let yd = driver_pos * height
+line stub = throat -> par(inner(yd) * depth, inner(height) * depth, height - yd, label="closed stub") -> closed
+  shape poly((-top, height), (top, height), centre, mirror(centre))
+  fill "front"
+line taper = throat -> par(inner(yd) * depth, inner(0) * depth, yd, label="taper") -> open "mouth"
+  shape poly(mirror(centre), centre, (bot, 0), (-bot, 0))
+  fill "front"
+
+## Each back chamber, less its rear port and the driver.
+let back_each = (width / 2 - baffle_x - across / 2) * height * depth - (rear_port_w + t) * rear_port_l * depth
+  - driver.displacement
+let back = poly((top, height), (width / 2, height), (width / 2, 0), (bot, 0))
+chamber back_chambers = [back, mirror(back)]
+  volume 2 * max(back_each, 0.1 L)
+  label "back chambers"
+let port = rect((port_x, 0), (width / 2, rear_port_l))
+vent rear_ports from back_chambers = slot([port, mirror(port)], out=(0, -1))
+
+let front_volume = 0.5 * (inner(height) + inner(0)) * height * depth
+readout "Cabinet (inside)" = "{width / 1 mm:.0} × {height / 1 mm:.0} × {depth / 1 mm:.0} mm"
+readout "Centre chamber" = "{front_volume}: top {inner(height) * depth} → drivers {inner(yd) * depth} → mouth {inner(0) * depth}"
+readout "Back chambers" = "2 × {max(back_each, 0.1 L)}, tuned {rear_ports.tuning}"
+readout "Front quarter-wave" = "{air.c / (4 * height)}"
+readout "Baffles" = "{baffle_len / 1 cm:.1} cm, {baffle_angle:+.1 deg} from vertical"
+
+let r = driver.cutout / 2 + 20 mm
+let along = driver_pos * baffle_len
+warn min(inner(height), inner(0)) < 20 mm on baffles: "Centre chamber closes up (top or mouth < 2 cm)"
+warn along - r < 0 or along + r > baffle_len on baffles:
+  "Driver cutout runs off the baffle: move the driver or lengthen the box"
+warn (width / 2 - max(top, bot) - across / 2) * cos(baffle_angle) < driver.depth on baffles:
+  "Back chamber too narrow for the {driver.depth} driver depth"
+warn width / 2 - bot - across / 2 < rear_port_w + t on baffles: "Rear port does not fit in the back chamber"
+warn rear_port_l > 0.9 * height on baffles: "Rear port longer than the cabinet is tall"
+warn back_each <= 0 on baffles: "Negative back-chamber volume"
+
+## Top of the right baffle: moves the baffles and tilts them.
+handle baffle_top at (top, height) along x moves baffle_x, baffle_angle keeping bot
+
+## Bottom of the right baffle: moves the baffles and tilts them.
+handle baffle_bottom at (bot, 0) along x moves baffle_x, baffle_angle keeping top

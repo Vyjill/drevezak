@@ -20,7 +20,7 @@ pub enum Global {
 pub const INPUTS: [&str; 4] = ["pi", "driver", "air", "extrusion"];
 
 /// Built-in functions.
-pub const FUNCTIONS: [&str; 32] = [
+pub const FUNCTIONS: [&str; 37] = [
     "sqrt",
     "cbrt",
     "sin",
@@ -47,6 +47,11 @@ pub const FUNCTIONS: [&str; 32] = [
     "segment",
     "area",
     "length",
+    "mirror",
+    "translate",
+    "duct",
+    "par",
+    "channel",
     "slot",
     "helmholtz",
     "vent_length",
@@ -56,7 +61,7 @@ pub const FUNCTIONS: [&str; 32] = [
 ];
 
 /// Names a declaration may not take: the inputs and the connection words.
-const TAKEN: [&str; 6] = ["pi", "driver", "air", "extrusion", "open", "ground"];
+const TAKEN: [&str; 7] = ["pi", "driver", "air", "extrusion", "open", "closed", "ground"];
 
 #[derive(Debug, Default)]
 pub struct Program {
@@ -69,6 +74,7 @@ pub struct Program {
     pub enclosure: Option<usize>,
     pub extrude: Option<usize>,
     pub boxed: Option<usize>,
+    pub panels: Option<usize>,
     pub view: Option<usize>,
     pub bounds: Option<usize>,
     /// Names of declarations that failed to parse: known, so their uses are not reported
@@ -113,7 +119,11 @@ impl Program {
                     once(&mut p.boxed, i, span, "box", diags);
                     continue;
                 }
-                DeclKind::View(_) => {
+                DeclKind::Panels(_) => {
+                    once(&mut p.panels, i, span, "panels", diags);
+                    continue;
+                }
+                DeclKind::View(..) => {
                     once(&mut p.view, i, span, "view", diags);
                     continue;
                 }
@@ -143,6 +153,9 @@ impl Program {
             } else {
                 p.globals.insert(name.text.clone(), global);
             }
+        }
+        if let (Some(_), Some(i)) = (p.boxed, p.panels) {
+            diags.push(Diagnostic::error(p.decls[i].span, "The box gives the panel thickness already"));
         }
         if p.enclosure.is_none() {
             diags.push(Diagnostic::error(Span::at(0), "Missing the header: enclosure ID \"Name\""));
@@ -212,7 +225,9 @@ impl Program {
                     locals.extend(params.iter().cloned());
                     self.walk(body, &mut locals, diags);
                 }
-                DeclKind::Extrude(e) | DeclKind::Panel(e) | DeclKind::Bounds(e) => self.walk(e, &mut locals, diags),
+                DeclKind::Extrude(e) | DeclKind::Panel(e) | DeclKind::Panels(e) | DeclKind::Bounds(e) => {
+                    self.walk(e, &mut locals, diags);
+                }
                 DeclKind::Wall { shape, .. } => self.walk(shape, &mut locals, diags),
                 DeclKind::Box { shape, panels } => {
                     self.walk(shape, &mut locals, diags);
@@ -224,7 +239,8 @@ impl Program {
                     }
                 }
                 DeclKind::Element(el) => {
-                    for e in el.shape.iter().chain(el.clauses.iter().map(|(_, e)| e)) {
+                    let segs = el.path.iter().flat_map(|p| &p.segs);
+                    for e in el.shape.iter().chain(segs).chain(el.clauses.iter().map(|(_, e)| e)) {
                         self.walk(e, &mut locals, diags);
                     }
                     for n in &el.nodes {
@@ -277,7 +293,7 @@ impl Program {
                         }
                     }
                 }
-                DeclKind::Version(_) | DeclKind::Enclosure { .. } | DeclKind::View(_) | DeclKind::Group(_) => {}
+                DeclKind::Version(_) | DeclKind::Enclosure { .. } | DeclKind::View(..) | DeclKind::Group(_) => {}
             }
         }
     }
@@ -285,8 +301,8 @@ impl Program {
     /// Reports `n` if it cannot be connection `n` of element `el`.
     fn check_node(&self, el: &Element, n: &Name, diags: &mut Vec<Diagnostic>) {
         let ok = match n.text.as_str() {
-            "air" => matches!(el.kind, ElemKind::Duct | ElemKind::Branch | ElemKind::Driver),
-            "open" => matches!(el.kind, ElemKind::Driver | ElemKind::Duct),
+            "air" => matches!(el.kind, ElemKind::Duct | ElemKind::Par | ElemKind::Branch | ElemKind::Driver),
+            "open" => matches!(el.kind, ElemKind::Driver | ElemKind::Duct | ElemKind::Par),
             other => {
                 self.broken.iter().any(|b| b == other)
                     || matches!(self.element_named(other), Some((_, e)) if matches!(e.kind, ElemKind::Node | ElemKind::Chamber))
@@ -296,7 +312,10 @@ impl Program {
             return;
         }
         let msg = match n.text.as_str() {
-            "open" => format!("A {} cannot connect to `open`: only drivers and ducts radiate", el.kind.keyword()),
+            "open" if el.kind == ElemKind::Line => "A line radiates at `open \"name\"`: give the name".to_owned(),
+            "open" => {
+                format!("A {} cannot connect to `open`: only drivers, ducts and lines radiate", el.kind.keyword())
+            }
             "air" => format!("A {} cannot connect to `air`: connect it to a chamber or a node", el.kind.keyword()),
             other => match self.element_named(other) {
                 Some((_, e)) => {

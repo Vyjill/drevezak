@@ -1,0 +1,128 @@
+drevezak 1
+
+## Two quarter-wave paths meet at one mouth. The cone fires into a shallow chamber; from
+## there a long path, split in two, runs along the back and down both sides. The magnet
+## side opens onto the mouth through a short bay. Shown from above.
+enclosure paraflex "Split-path paraflex"
+
+view "Top view: back at the top, mouth at the bottom" plan
+
+group "Box (internal)"
+## Internal width, side panel to side panel.
+param width "Width" = 600 mm in 300..1200
+## Internal depth from the front panel to the back panel.
+param depth "Depth, front to back" = 560 mm in 300..1200
+## Internal height. Every channel, and the mouth, spans all of it.
+param height "Height" = 450 mm in 200..1000
+
+group "Long path (cone side)"
+## Width of the channels down both sides, between the side panels and the inner walls.
+param side_w "Side channel width" = 90 mm in 30..300
+## Depth of the channel along the back panel, between it and the flanges.
+param back_h "Back channel depth" = 100 mm in 30..300
+## Width of each of the two openings from the cone chamber into the back channel, either side of the centre stub.
+param opening "Opening width" = 100 mm in 20..400
+## Gap between the inner walls' front ends and the front panel, where the long path turns in to the mouth.
+param front_gap "Return gap" = 80 mm in 30..300
+
+group "Driver"
+## Depth of the chamber the cone fires into, between the partition and the flanges.
+param chamber_d "Cone chamber depth" = 100 mm in 30..300
+
+group "Construction"
+## Thickness of every panel.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "Default"
+
+extrude height
+panels t
+bounds rect((-50 mm, -80 mm), (width + 50 mm, depth + 80 mm))
+
+## x of the inner walls' inner faces: the bay, the partition and the mouth span between.
+let bay0 = side_w + t
+let bay1 = width - side_w - t
+let bay_w = bay1 - bay0
+## The flanges: the left one's end, their faces (cone-chamber side, back-channel side).
+let flange_end = width / 2 - t / 2 - opening
+let flange0 = depth - back_h - t
+let flange1 = depth - back_h
+## The partition's cone-side face, where the driver sits; the bay runs from there to the gap.
+let partition = flange1 - t - chamber_d
+let bay_l = partition - t - front_gap
+
+text "back" at (width / 2, depth + t + 10 mm) anchor (0.5, 1)
+text "mouth" at (width / 2, -t - 10 mm) anchor (0.5, 0)
+
+panel path((bay0, -t / 2), (-t / 2, -t / 2), (-t / 2, depth + t / 2), (width + t / 2, depth + t / 2),
+    (width + t / 2, -t / 2), (bay1, -t / 2))
+wall partition_wall = segment((bay0, partition - t / 2), (bay1, partition - t / 2))
+wall stub = segment((width / 2, depth), (width / 2, flange1))
+## The inner walls, with the flanges they turn into.
+wall inner_walls = [
+  path((side_w + t / 2, front_gap), (side_w + t / 2, flange1 - t / 2), (flange_end, flange1 - t / 2)),
+  path((width - side_w - t / 2, front_gap), (width - side_w - t / 2, flange1 - t / 2), (width - flange_end, flange1 - t / 2))]
+
+node bay
+node mouth_zone
+
+driver woofer front cone_chamber rear bay
+  at (width / 2, partition) along (1, 0) normal (0, -1)
+
+chamber cone_chamber = rect((bay0, partition), (bay1, flange0))
+  volume bay_w * chamber_d * height
+  label "cone chamber"
+
+## Both halves of the long path as one path of twice the area, along the centre lines.
+let x_open = flange_end + opening / 2
+line long_path = cone_chamber
+  -> duct(2 * opening * height, t + back_h / 2, label="openings")
+  -> duct(2 * back_h * height, x_open - side_w / 2, label="along the back")
+  -> duct(2 * side_w * height, depth - back_h / 2 - front_gap / 2, label="down the sides")
+  -> duct(2 * front_gap * height, side_w / 2 + t, label="return")
+  -> mouth_zone
+  inner_end false
+  shape [rect((0, flange1), (width, depth)),
+    rect((flange_end, flange0), (width / 2 - t / 2, flange1)), rect((width / 2 + t / 2, flange0), (width - flange_end, flange1)),
+    rect((0, 0), (side_w, flange1)), rect((width - side_w, 0), (width, flange1)),
+    rect((side_w, 0), (bay0, front_gap)), rect((bay1, 0), (width - side_w, front_gap))]
+
+## The driver's displacement narrows the bay.
+line short_path = bay
+  -> duct(bay_w * height - woofer.displacement / max(bay_l, 0.1 mm), bay_l, label="bay")
+  -> mouth_zone
+  tuned short_path.quarter_wave
+  shape rect((bay0, front_gap), (bay1, partition - t))
+  fill "rear"
+
+line mouth = mouth_zone -> duct(bay_w * height, front_gap + t) -> open "mouth"
+  shape rect((bay0, -t), (bay1, front_gap))
+
+readout "Cabinet (outside)" =
+  "{(width + 2 * t) / 1 mm:.0} × {(height + 2 * t) / 1 mm:.0} × {(depth + 2 * t) / 1 mm:.0} mm (W × H × D)"
+readout "Cone chamber" = "{cone_chamber.volume}"
+readout "Long path (cone side)" =
+  "{long_path.acoustic_length / 1 cm:.0} cm, split in two; resonates with the chamber at {long_path.tuning}"
+readout "Short path (magnet side)" =
+  "{short_path.acoustic_length / 1 cm:.0} cm; quarter wave {short_path.quarter_wave}"
+readout "Mouth" = "{bay_w * height}"
+
+warn bay_w < driver.cutout + 20 mm on inner_walls:
+  "Partition ({bay_w} between the inner walls) too narrow for the {driver.cutout} cutout"
+warn height < driver.cutout + 20 mm on inner_walls: "Height ({height}) too small for the {driver.cutout} cutout"
+warn flange_end < bay0 on inner_walls: "Openings wider than the room between the inner walls: narrow them"
+warn bay_l < 20 mm on inner_walls: "No room for the bay: the partition reaches the return gap"
+  else any([p.y < 0 or p.x < bay0 or p.x > bay1 for p in woofer.body]) on inner_walls:
+  "Driver body runs into the front panel or the inner walls"
+
+## Inside back corner: width and depth of the box.
+handle back_corner at (width, depth) moves width, depth
+
+## End of the left flange: opening width and back channel depth.
+handle flange_end at (flange_end, flange1 - t / 2) moves opening, back_h
+
+## Front end of the left inner wall: side channel width and return gap.
+handle inner_wall_end at (side_w + t / 2, front_gap) moves side_w, front_gap
+
+## The partition the driver sits on: depth of the cone chamber.
+handle partition at (bay0 + 30 mm, partition - t / 2) along y moves chamber_d

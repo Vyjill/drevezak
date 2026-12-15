@@ -45,7 +45,12 @@ export type Element = (
   | { type: "par"; a: NodeName; b: NodeName; areaA: number; areaB: number; length: number }
   | { type: "radiator"; node: NodeName; area: number; name: string; count?: number }
   | { type: "driver"; front: NodeName; rear: NodeName; driver: DriverParams; count?: number }
-) & { /** Names the element in the acoustic diagram; the solver ignores it. */ label?: string };
+) & {
+  /** Names the element in the acoustic diagram; the solver ignores it. */
+  label?: string;
+  /** The part of the cabinet it models, e.g. "rear_chamber": the shapes and mounts of that part draw it. */
+  part?: string;
+};
 
 export interface NetworkSpec { air?: Air; elements: Element[] }
 
@@ -123,10 +128,10 @@ export interface Project {
 export type Point = [number, number];
 export type ShapeKind = "front" | "rear" | "port" | "panel" | "wall" | "basket" | "magnet" | "cone";
 /** Air and driver parts are polygons; panels and walls are polylines of the section's thickness. */
-export interface Shape { kind: ShapeKind; points: Point[]; warn?: boolean; behind?: boolean; z?: Point[] }
+export interface Shape { kind: ShapeKind; points: Point[]; warn?: boolean; behind?: boolean; z?: Point[]; part?: string }
 /** anchor: the point of the text box placed at `at`, [0, 0] top left, [0.5, 1] bottom middle. */
 export interface Text { text: string; at: Point; anchor: Point }
-export interface Mount { centre: Point; normal: Point; cutout: number; depth: number; z: number[] }
+export interface Mount { centre: Point; normal: Point; cutout: number; depth: number; z: number[]; part?: string }
 /** A cabinet section, SI, y up. The 3D view extrudes it by depth along z. bounds: x0, y0, x1, y1. */
 export interface Section {
   view: string; shapes: Shape[]; texts: Text[]; mounts: Mount[];
@@ -155,9 +160,29 @@ export interface Evaluation {
 
 /** A problem in an enclosure source; from and to are UTF-16 offsets, as editors count. */
 export interface Diagnostic { from: number; to: number; severity: "error" | "warning"; message: string }
-/** What analyze finds: the diagnostics, sorted, and the schema if the parameters evaluate. */
-export interface Analysis { diagnostics: Diagnostic[]; schema: Schema | null }
+/** A declaration naming a part of the cabinet (an element, a named wall), from and to as in Diagnostic. */
+export interface PartSpan { name: string; from: number; to: number }
+/**
+ * What analyze finds: the diagnostics, sorted; the schema if the parameters evaluate; the
+ * declarations of the parts that elements, shapes and mounts name, in source order.
+ */
+export interface Analysis { diagnostics: Diagnostic[]; schema: Schema | null; parts: PartSpan[] }
 export interface Template { name: string; source: string }
+
+/** A completion. doc is the longer text, shown for the selected item; boost ranks it among equal matches. */
+export interface CompletionItem {
+  label: string;
+  kind: "keyword" | "function" | "param" | "let" | "element" | "field" | "unit" | "argument" | "constant";
+  detail: string;
+  doc: string;
+  boost: number;
+}
+/** The completions at a position; they replace the text from `from` (UTF-16) to it. */
+export interface Completions { from: number; items: CompletionItem[] }
+/** The call around a position: its arguments as shown (`per=…`), the one being typed, and docs. */
+export interface SignatureHelp { name: string; args: string[]; active: number | null; doc: string; arg_doc: string | null }
+/** The docs at a position: title is code (a signature, a declaration's first line); value the current value. */
+export interface HoverDoc { from: number; to: number; title: string; doc: string; value: string | null }
 "#;
 
 #[derive(Deserialize)]
@@ -346,8 +371,17 @@ pub fn analyze(source: &str) -> Result<JsValue, JsError> {
         set(&o, "message", d.message.as_str());
         diagnostics.push(&o);
     }
+    let parts = Array::new();
+    for p in &a.parts {
+        let o = Object::new();
+        set(&o, "name", p.name.as_str());
+        set(&o, "from", utf16(source, p.span.start) as f64);
+        set(&o, "to", utf16(source, p.span.end) as f64);
+        parts.push(&o);
+    }
     let out = Object::new();
     set(&out, "diagnostics", diagnostics);
+    set(&out, "parts", parts);
     set(
         &out,
         "schema",
@@ -359,11 +393,78 @@ pub fn analyze(source: &str) -> Result<JsValue, JsError> {
     Ok(out.into())
 }
 
-/// Returns the sources the enclosure editor offers to start from.
+/// Returns the byte offset of UTF-16 offset `pos` of `src`.
+fn byte(src: &str, pos: f64) -> usize {
+    let want = pos.max(0.0) as usize;
+    let mut units = 0;
+    for (i, c) in src.char_indices() {
+        if units >= want {
+            return i;
+        }
+        units += c.len_utf16();
+    }
+    src.len()
+}
+
+/// Reads project `p` for the editor services: it and its source.
+fn sourced(p: JsValue) -> Result<(Project, String), JsError> {
+    let (p, _) = project(p)?;
+    let src = p.source.clone().ok_or_else(|| JsError::new("the editor services need a project with a source"))?;
+    Ok((p, src))
+}
+
+/// Returns the completions at UTF-16 offset `pos` of `project`'s source, with the values the
+/// project's parameters and driver give.
+#[wasm_bindgen(unchecked_return_type = "Completions")]
+pub fn complete(
+    #[wasm_bindgen(unchecked_param_type = "Project")] project_js: JsValue,
+    pos: f64,
+) -> Result<JsValue, JsError> {
+    let (p, src) = sourced(project_js)?;
+    let c = drevezak_lang::assist::complete(&src, byte(&src, pos), &p.values, &p.driver);
+    let out: Object = to_js(&c)?.into();
+    set(&out, "from", utf16(&src, c.from) as f64);
+    Ok(out.into())
+}
+
+/// Returns the signature of the call around UTF-16 offset `pos` of `source`, or null.
+#[wasm_bindgen(js_name = signatureHelp, unchecked_return_type = "SignatureHelp | null")]
+pub fn signature_help(source: &str, pos: f64) -> Result<JsValue, JsError> {
+    match drevezak_lang::assist::signature(source, byte(source, pos)) {
+        Some(s) => to_js(&s),
+        None => Ok(JsValue::NULL),
+    }
+}
+
+/// Returns the docs of what lies at UTF-16 offset `pos` of `project`'s source, or null.
+#[wasm_bindgen(unchecked_return_type = "HoverDoc | null")]
+pub fn hover(
+    #[wasm_bindgen(unchecked_param_type = "Project")] project_js: JsValue,
+    pos: f64,
+) -> Result<JsValue, JsError> {
+    let (p, src) = sourced(project_js)?;
+    let Some(h) = drevezak_lang::assist::hover(&src, byte(&src, pos), &p.values, &p.driver) else {
+        return Ok(JsValue::NULL);
+    };
+    let out = Object::new();
+    set(&out, "from", utf16(&src, h.span.start) as f64);
+    set(&out, "to", utf16(&src, h.span.end) as f64);
+    set(&out, "title", h.title.as_str());
+    set(&out, "doc", h.doc.as_str());
+    set(&out, "value", h.value.map_or(JsValue::NULL, |v| JsValue::from(v.as_str())));
+    Ok(out.into())
+}
+
+/// Returns the sources the enclosure editor offers to start from: the templates, then the
+/// built-in types written in the language, named "Built-in: …".
 #[wasm_bindgen(js_name = enclosureTemplates, unchecked_return_type = "Template[]")]
 pub fn enclosure_templates() -> Result<JsValue, JsError> {
+    let ports = drevezak_lang::ENCLOSURES.iter().map(|(id, source)| {
+        let name = drevezak_lang::schema(source).map_or_else(|_| (*id).to_owned(), |s| s.name);
+        (format!("Built-in: {name}"), *source)
+    });
     let out = Array::new();
-    for (name, source) in drevezak_lang::TEMPLATES {
+    for (name, source) in drevezak_lang::TEMPLATES.iter().map(|(n, s)| ((*n).to_owned(), *s)).chain(ports) {
         let o = Object::new();
         set(&o, "name", name);
         set(&o, "source", source);

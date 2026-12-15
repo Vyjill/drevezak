@@ -1,6 +1,18 @@
 // The WASM solver, loaded once. Every function here is synchronous after `loadSolver()`.
 import init, * as wasm from "drevezak-wasm";
-import type { Analysis, DriverInfo, DriverSpec, Evaluation, Project, Schema, Template, Values } from "drevezak-wasm";
+import type {
+  Analysis,
+  Completions,
+  DriverInfo,
+  DriverSpec,
+  Evaluation,
+  HoverDoc,
+  Project,
+  Schema,
+  SignatureHelp,
+  Template,
+  Values,
+} from "drevezak-wasm";
 
 export type * from "drevezak-wasm";
 
@@ -57,3 +69,6 @@ export const analyze = (source: string): Analysis => wasm.analyze(source);
 export const evaluate = (p: Project): Evaluation => wasm.evaluate(p);
 export const drag = (p: Project, handle: string, x: number, y: number): Values => wasm.drag(p, handle, x, y);
 export const driverInfo = (d: DriverSpec): DriverInfo => wasm.driverInfo(d);
+export const complete = (p: Project, pos: number): Completions => wasm.complete(p, pos);
+export const signatureHelp = (source: string, pos: number): SignatureHelp | null => wasm.signatureHelp(source, pos);
+export const hoverDoc = (p: Project, pos: number): HoverDoc | null => wasm.hover(p, pos);

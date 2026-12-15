@@ -1,0 +1,115 @@
+drevezak 1
+
+## Rog Mogale's X1 layout: a sloped dividing wall splits the box into a cone chamber and a
+## magnet chamber, each vented by a full-width slot on the front.
+enclosure x1 "X1 (parallel 6th-order bandpass, slot vents)"
+
+view "Side section: back on the left, front on the right"
+
+group "Box (internal)"
+## Internal depth from the back wall to the front face.
+param length "Depth, back to front" = 764 mm in 400..1200
+## Internal height, floor to top panel.
+param height "Height" = 734 mm in 450..1100
+## Internal width for each driver. Drivers side by side widen the box by this much each.
+param width "Width per driver" = 570 mm in 480..800
+## Drivers per cabinet, side by side on the slope, wired in parallel. 2 is the double X1.
+param drivers "Drivers side by side" = 2 in 1..2
+
+group "Dividing wall and driver"
+## Height of the shelf: the horizontal start of the dividing wall, at the back.
+param shelf_y "Shelf height" = 632 mm in 150..1050
+## Where the shelf turns into the slope, from the back wall.
+param shelf_x "Shelf length" = 234 mm in 0..900
+## Driver centre along the slope: 0 % at the shelf end, 100 % at the bottom duct.
+param driver_pos "Driver along slope" = 50 % in 20..80
+
+group "Top slot (magnet chamber vent)"
+## Height of the slot under the top panel, venting the magnet chamber.
+param top_slot_h "Height" = 100 mm in 20..250
+## Length of the top slot duct, from the front face.
+param top_slot_l "Duct length" = 100 mm in 18..700
+
+group "Bottom slot (cone chamber vent)"
+## Height of the slot along the floor, venting the cone chamber.
+param bot_slot_h "Height" = 80 mm in 20..250
+## Length of the bottom slot duct, from the front face. The slope lands on its inner end.
+param bot_slot_l "Duct length" = 420 mm in 18..900
+
+group "Construction"
+## Thickness of every panel; it takes volume from the chambers.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "Rog Mogale's drawing"
+preset "Rog's box size: most output" shelf_y = 313 mm, shelf_x = 10 mm, driver_pos = 50 %,
+  top_slot_h = 93 mm, top_slot_l = 499 mm, bot_slot_h = 75 mm, bot_slot_l = 120 mm
+preset "Taller box: flatter" length = 695 mm, height = 872 mm, shelf_y = 381 mm, shelf_x = 35 mm,
+  driver_pos = 51 %, top_slot_h = 70 mm, top_slot_l = 301 mm, bot_slot_h = 94 mm, bot_slot_l = 269 mm
+
+## Drivers side by side make one box that much wider: no air crosses the planes between them.
+extrude width * drivers
+panels t
+bounds rect((-50 mm, -90 mm), (length + 80 mm, height + 40 mm))
+
+text "back" at (0, -30 mm)
+text "front" at (length, -30 mm) anchor (1, 0)
+
+## The dividing wall: the shelf from the back wall, then the slope down onto the inner end
+## of the bottom duct's top panel.
+let shelf = (shelf_x, shelf_y)
+let slope_end = (length - bot_slot_l, bot_slot_h + t / 2)
+let slope_len = hypot(slope_end.y - shelf.y, slope_end.x - shelf.x)
+let down = (slope_end - shelf) / slope_len
+let duct_top = bot_slot_h + t
+## Height of the dividing wall at `x`.
+fn y_at(x) = shelf_y if x <= shelf_x or down.x <= 0 else shelf_y + (min(x, slope_end.x) - shelf_x) * down.y / down.x
+
+panel path((length + t, height + t / 2), (-t / 2, height + t / 2), (-t / 2, -t / 2), (length + t, -t / 2))
+panel segment((length + t / 2, bot_slot_h), (length + t / 2, height - top_slot_h))
+wall segment((length - top_slot_l, height - top_slot_h - t / 2), (length, height - top_slot_h - t / 2))
+wall segment((slope_end.x, bot_slot_h + t / 2), (length, bot_slot_h + t / 2))
+wall divider = path((0, shelf_y), shelf, slope_end)
+
+driver woofer front cone rear magnet
+  count drivers
+  at shelf + down * driver_pos * slope_len along down normal (-down.y, down.x)
+
+## The panels and the dividing wall, half its thickness each side, come off the volumes.
+let wall_len = shelf_x + slope_len
+## Drawn as the whole box, under the cone chamber.
+chamber magnet = rect((0, 0), (length, height))
+  volume (area(poly((0, height), (length, height), (length, duct_top), (slope_end.x, duct_top), slope_end, shelf,
+      (0, shelf_y))) - t * wall_len / 2 - (top_slot_h + t) * top_slot_l) * extrusion - woofer.displacement
+  label "magnet chamber"
+chamber cone = poly((0, 0), (slope_end.x, 0), slope_end, shelf, (0, shelf_y))
+  volume (area(cone.shape) - t * wall_len / 2) * extrusion
+  label "cone chamber"
+
+## Full-width slots, one unit per driver: the drivers' and the cabinets' slots join.
+vent bottom_slot from cone = slot(rect((slope_end.x, 0), (length, bot_slot_h)), per=width, out=(1, 0))
+vent top_slot from magnet = slot(rect((length - top_slot_l, height - top_slot_h), (length, height)), per=width, out=(1, 0))
+
+readout "Cabinet (inside)" = "{length / 1 mm:.0} × {height / 1 mm:.0} × {extrusion / 1 mm:.0} mm"
+readout "Slope" = "{atan2(-down.y, down.x):.1 deg} below horizontal, {slope_len / 1 cm:.1} cm"
+readout "Cone chamber" = "{max(cone.volume, 0.1 L)}, tuned {bottom_slot.tuning}"
+readout "Magnet chamber" = "{max(magnet.volume, 0.1 L)}, tuned {top_slot.tuning}"
+
+let along = driver_pos * slope_len
+warn slope_len < driver.cutout + 40 mm on divider: "Slope too short for the {driver.cutout} cutout"
+  else along < driver.cutout / 2 + 20 mm or slope_len - along < driver.cutout / 2 + 20 mm on divider:
+  "Driver cutout runs off the slope"
+warn width < driver.cutout + 2 * t on divider:
+  "Width per driver ({width}) too small for the {driver.cutout} cutout: needs ≥ {driver.cutout + 2 * t}"
+warn any([p.x > length - t / 2 or p.x < t / 2 or p.y > height - t / 2
+    or (p.x > length - top_slot_l - t and p.y > height - top_slot_h - 1.5 * t) for p in woofer.body]) on divider:
+  "Driver body hits the top panel, the front wall or the top slot duct"
+warn y_at(length - top_slot_l) > height - top_slot_h - 1.5 * t on divider: "Top slot duct runs into the baffle"
+warn slope_end.y >= shelf_y - 20 mm on divider: "Slope must go down towards the bottom duct"
+warn shelf_x >= slope_end.x - 50 mm on divider: "Shelf reaches the bottom duct"
+warn magnet.volume <= 0 or cone.volume <= 0 on divider: "Negative volume"
+
+## Where the shelf turns into the slope: shelf length and height.
+handle shelf at shelf moves shelf_x, shelf_y
+
+## Inner top corner of the bottom slot duct: duct length and slot height.
+handle slope_end at slope_end moves bot_slot_l, bot_slot_h

@@ -1,0 +1,63 @@
+drevezak 1
+
+## A closed box: the air inside stiffens the drivers' suspension. Only the cones radiate.
+enclosure sealed "Sealed"
+
+view "Side section: back on the left, front on the right"
+
+group "Box"
+## Air volume inside, net of the drivers' displacement and the bracing.
+param volume "Net volume" = 100 L in 5..2000
+## Drivers per cabinet, stacked on the front baffle, wired in parallel.
+param drivers "Drivers" = 1 in 1..4
+
+group "Proportions"
+## Internal height divided by internal width. Shape only: the volume stays.
+param height_ratio "Height / width" = 1.25 in 0.3..4
+## Internal depth divided by internal width. Shape only: the volume stays.
+param depth_ratio "Depth / width" = 0.8 in 0.3..4
+
+group "Construction"
+## Thickness of every panel.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "Default"
+
+## Volume-first: the box takes the net volume plus the drivers' displacement, in the
+## proportions given.
+let gross = volume + drivers * driver.displacement
+let width = cbrt(gross / (height_ratio * depth_ratio))
+let height = height_ratio * width
+let depth = max(gross / (width * height), 1 mm)
+
+extrude width
+box rect((0, 0), (depth, height)) panels t
+bounds rect((-50 mm, -90 mm), (depth + 120 mm, height + 40 mm))
+
+text "back" at (0, -30 mm)
+text "front" at (depth, -30 mm) anchor (1, 0)
+
+driver woofer front open rear cavity
+  at [(depth + t, height * (k + 0.5) / drivers) for k in 0..drivers]
+  along (0, 1) normal (-1, 0)
+  label "cone"
+
+chamber cavity = rect((0, 0), (depth, height))
+  volume volume
+  label "box (sealed)"
+
+let sealed = sealed_resonance(volume / drivers)
+
+readout "Cabinet (inside)" = "{width / 1 mm:.0} × {height / 1 mm:.0} × {depth / 1 mm:.0} mm (W × H × D)"
+readout "Cabinet (outside)" = "{(width + 2 * t) / 1 mm:.0} × {(height + 2 * t) / 1 mm:.0} × {(depth + 2 * t) / 1 mm:.0} mm"
+readout "Box" = "{volume} net, fc {sealed.fc}, Qtc {sealed.qtc:.2}"
+
+warn height / drivers < driver.cutout + 10 mm:
+  "Baffle too short for the {driver.cutout} cutout above the ports" if drivers == 1
+  else "Baffle too short for {drivers} × {driver.cutout} cutouts above the ports"
+warn width < driver.cutout + 10 mm:
+  "Box too narrow for the {driver.cutout} cutout: needs ≥ {driver.cutout + 10 mm} inside"
+warn depth + t - driver.depth < 10 mm: "Box too shallow for the {driver.depth} driver depth"
+
+## Top front inside corner: box height and depth, width kept. Changes the volumes.
+handle corner at (depth, height) moves volume, height_ratio, depth_ratio keeping width

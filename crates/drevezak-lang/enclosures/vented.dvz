@@ -1,0 +1,87 @@
+drevezak 1
+
+## A box with round ports: the air in the ports resonates with the box at the tuning fB,
+## extending the bass. Cones and ports both radiate.
+enclosure vented "Vented (bass reflex)"
+
+view "Side section: back on the left, front on the right"
+
+group "Box"
+## Air volume inside, net of the drivers' displacement, the ports and the bracing.
+param volume "Net volume" = 150 L in 5..2000
+
+group "Ports"
+## Helmholtz tuning of the box and ports, fB. Sets the port length.
+param fb "Tuning" = 32 Hz in 10..150
+## Inner diameter of each round port.
+param port_d "Port diameter" = 120 mm in 25..300
+## Number of identical ports.
+param ports "Ports" = 2 in 1..6
+
+group "Box"
+## Drivers per cabinet, stacked on the front baffle above the ports, wired in parallel.
+param drivers "Drivers" = 1 in 1..4
+
+group "Proportions"
+## Internal height divided by internal width. Shape only: the volume stays.
+param height_ratio "Height / width" = 1.25 in 0.3..4
+## Internal depth divided by internal width. Shape only: the volume stays.
+param depth_ratio "Depth / width" = 0.8 in 0.3..4
+
+group "Construction"
+## Thickness of every panel.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "Default"
+
+## The port length that tunes the net volume to fb; the tubes are at least the panel thick.
+let port_raw = vent_length(volume, fb, pi * port_d ** 2 / 4, count=ports)
+let port_l = max(port_raw, t)
+## Volume-first: the box takes the net volume, the drivers' displacement and the tubes'
+## outer volume (5 mm walls), in the proportions given.
+let gross = volume + drivers * driver.displacement + ports * pi * (port_d + 10 mm) ** 2 / 4 * port_l
+let width = cbrt(gross / (height_ratio * depth_ratio))
+let height = height_ratio * width
+let depth = max(gross / (width * height), 1 mm)
+## The ports run along the floor; the drivers stack above them.
+let port_y = 20 mm
+let drivers_from = port_y + port_d + 20 mm
+
+extrude width
+box rect((0, 0), (depth, height)) panels t
+bounds rect((-50 mm, -90 mm), (depth + 120 mm, height + 40 mm))
+
+text "back" at (0, -30 mm)
+text "front" at (depth, -30 mm) anchor (1, 0)
+
+driver woofer front open rear cavity
+  at [(depth + t, drivers_from + (height - drivers_from) * (k + 0.5) / drivers) for k in 0..drivers]
+  along (0, 1) normal (-1, 0)
+  label "cone"
+
+chamber cavity = rect((0, 0), (depth, height))
+  volume volume
+  label "box"
+
+vent port from cavity = round(rect((depth + t - port_l, port_y), (depth + t, port_y + port_d)), count=ports)
+
+readout "Cabinet (inside)" = "{width / 1 mm:.0} × {height / 1 mm:.0} × {depth / 1 mm:.0} mm (W × H × D)"
+readout "Cabinet (outside)" = "{(width + 2 * t) / 1 mm:.0} × {(height + 2 * t) / 1 mm:.0} × {(depth + 2 * t) / 1 mm:.0} mm"
+readout "Box" = "{volume} net, tuned {port.tuning}"
+readout "Port" = "{ports} × Ø{port_d}, {port_l} long"
+
+warn (height - drivers_from) / drivers < driver.cutout + 10 mm:
+  "Baffle too short for the {driver.cutout} cutout above the ports" if drivers == 1
+  else "Baffle too short for {drivers} × {driver.cutout} cutouts above the ports"
+warn width < driver.cutout + 10 mm:
+  "Box too narrow for the {driver.cutout} cutout: needs ≥ {driver.cutout + 10 mm} inside"
+warn depth + t - driver.depth < 10 mm: "Box too shallow for the {driver.depth} driver depth"
+warn port_raw < t: "Port: too short to reach {fb} (would be {port_raw}); use smaller or fewer ports"
+  else port_raw > depth + t - port_d / 2: "Port longer than its chamber is deep: it needs a bend"
+warn ports * (port_d + 10 mm + 10 mm) > width: "Ports do not fit side by side across the width"
+
+## Top front inside corner: box height and depth, width kept. Changes the volumes.
+handle corner at (depth, height) moves volume, height_ratio, depth_ratio keeping width
+
+## Inner end of the port: its length, which sets the tuning.
+handle port at (depth + t - port_l, port_y + port_d / 2) along x moves volume, fb keeping gross

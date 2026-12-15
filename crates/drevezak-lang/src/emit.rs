@@ -9,11 +9,11 @@ use drevezak_cabinets::{
     Values, drive_readout,
 };
 
-use crate::ast::{Axis, DeclKind, ElemKind, Element};
+use crate::ast::{Axis, DeclKind, ElemKind, Element, End};
 use crate::elements::Side;
 use crate::eval::{Eval, Failed, R};
 use crate::units::{self, Dim, Format};
-use crate::value::{Geom, P, Value};
+use crate::value::{Geom, P, Value, corners};
 use crate::{Diagnostic, Span};
 
 /// Floors for the solver: 0.1 L, 0.1 cm², 0.1 mm.
@@ -118,8 +118,8 @@ fn num(v: R<Value>) -> R<f64> {
     })
 }
 
-/// Returns the nodes on the cone side of the drivers: their fronts and whatever ducts and
-/// branches join to them.
+/// Returns the nodes on the cone side of the drivers: their fronts and whatever ducts,
+/// branches and lines join to them.
 fn front_nodes(ev: &Eval) -> HashSet<String> {
     let prog = ev.prog;
     let mut seen = HashSet::new();
@@ -130,7 +130,8 @@ fn front_nodes(ev: &Eval) -> HashSet<String> {
         }
         for &i in &prog.elements {
             let e = prog.element(i);
-            if matches!(e.kind, ElemKind::Duct | ElemKind::Branch) && e.nodes.iter().any(|x| x.text == n) {
+            let joins = matches!(e.kind, ElemKind::Duct | ElemKind::Par | ElemKind::Branch | ElemKind::Line);
+            if joins && e.nodes.iter().any(|x| x.text == n) {
                 todo.extend(e.nodes.iter().map(|x| x.text.clone()));
             }
         }
@@ -183,12 +184,15 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                 return None;
             }
             let unit = ev.param_unit(*i).ok()?;
-            let show = |x: f64| units::format(x, unit.map_or(Dim::NONE, |u| u.dim), Format { unit, precision: None });
+            let show =
+                |x: f64| units::format(x, unit.map_or(Dim::NONE, |u| u.dim), Format { unit, ..Format::default() });
             let (v, lo, hi) = (show(v).ok()?, show(lo).ok()?, show(hi).ok()?);
             Some(format!("{label} ({}) is {v}, outside its range {lo} to {hi}", name.text))
         })
         .collect();
     warnings.extend(given);
+    // floors the solver applies, worth a warning when the file's own warnings say nothing
+    let declared = warnings.len();
 
     // network
     for &i in &prog.elements {
@@ -196,12 +200,13 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
         let span = el.name.span;
         let Some(name) = take(label(ev, el), &mut ok) else { continue };
         let field = |f: &str| num(ev.elem_field(i, f, span));
+        net.part(&el.name.text);
         let r = (|| -> R<()> {
             match el.kind {
                 ElemKind::Node => {}
                 ElemKind::Chamber => {
                     let v = field("volume")?;
-                    if v < MIN_VOLUME {
+                    if v < MIN_VOLUME && declared == 0 {
                         warnings.push(format!(
                             "{name}: volume {}; the solver uses 0.1 L",
                             units::format(v, Dim::VOLUME, Format::default()).unwrap_or_default()
@@ -209,9 +214,15 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                     }
                     net.chamber(&el.name.text, v.max(MIN_VOLUME) * nf, &name);
                 }
-                ElemKind::Duct => {
-                    let (area, length) = (field("area")?.max(MIN_AREA), field("length")?);
-                    if length < MIN_LENGTH {
+                ElemKind::Duct | ElemKind::Par => {
+                    let (a0, a1) = if el.kind == ElemKind::Duct {
+                        let a = field("area")?;
+                        (a, a)
+                    } else {
+                        (field("area_from")?, field("area_to")?)
+                    };
+                    let (a0, a1, length) = (a0.max(MIN_AREA), a1.max(MIN_AREA), field("length")?);
+                    if length < MIN_LENGTH && declared == 0 {
                         warnings.push(format!("{name}: length {:.1} mm; the solver uses 0.1 mm", length * 1e3));
                     }
                     let ends: Vec<String> = ["start", "mouth"]
@@ -221,13 +232,18 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                             |(end, x)| if x.text == "open" { format!("{} {end}", el.name.text) } else { node(&x.text) },
                         )
                         .collect();
-                    net.duct(&ends[0], &ends[1], area * nf, length.max(MIN_LENGTH), &name);
-                    for (x, end) in el.nodes.iter().zip(&ends) {
+                    if el.kind == ElemKind::Duct {
+                        net.duct(&ends[0], &ends[1], a0 * nf, length.max(MIN_LENGTH), &name);
+                    } else {
+                        net.par(&ends[0], &ends[1], a0 * nf, a1 * nf, length.max(MIN_LENGTH), &name);
+                    }
+                    for (x, (end, a)) in el.nodes.iter().zip(ends.iter().zip([a0, a1])) {
                         if x.text == "open" {
-                            net.radiator(end, area * nf, n, &name);
+                            net.radiator(end, a * nf, n, &name);
                         }
                     }
                 }
+                ElemKind::Line => line_net(ev, i, &name, n, &mut net)?,
                 ElemKind::Branch => {
                     let c = el.clause("compliance").map(|_| field("compliance")).transpose()?;
                     let (a, b) = (node(&el.nodes[0].text), node(&el.nodes[1].text));
@@ -263,22 +279,20 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                 }
                 ElemKind::Vent => {
                     let v = ev.vent_info(i)?;
-                    let chamber = ev.vent_chamber(i)?;
-                    let volume = num(ev.elem_field(chamber, "volume", span))?.max(MIN_VOLUME);
-                    let fb = match el.clause("tuned") {
-                        Some(e) => {
-                            let (f, d) = ev.num_of(e, None)?;
-                            ev.expect_dim(d, Dim::FREQUENCY, e.span, "`tuned`")?;
-                            f
-                        }
+                    let fb = match ev.clause(el, "tuned", Dim::FREQUENCY)? {
+                        Some(f) => f,
                         None => field("tuning")?,
                     };
-                    if v.length < ev.box_geom(span)?.1 {
+                    if v.through && v.length < ev.box_geom(span)?.1 {
                         warnings.push(format!("{name}: shorter than the panel it passes through"));
                     }
-                    let c = &prog.element(chamber).name.text;
-                    net.leak(c, volume * nf, fb);
-                    net.vent(c, &v.vents(n), fb, &name);
+                    let (start, chamber) = ev.vent_start(i);
+                    if let Some(c) = chamber {
+                        let volume = num(ev.elem_field(c, "volume", span))?.max(MIN_VOLUME);
+                        leak(&mut net, &ev.prog.element(c).name.text, &start, volume * nf, fb);
+                        net.part(&el.name.text);
+                    }
+                    net.vent(&start, &v.vents(n), fb, &name);
                 }
             }
             Ok(())
@@ -299,6 +313,55 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
     let mut readouts = readouts;
     readouts.push(drive_readout(voltage, ev.driver, drivers));
     Ok(Build { network: net.finish(), voltage, section: section.expect("ok"), handles, readouts, warnings })
+}
+
+/// Adds the leakage of chamber `chamber`, on node `node`, of volume `volume`, tuned to `fb`: it
+/// models that chamber, whichever opening defines it.
+fn leak(net: &mut Net, chamber: &str, node: &str, volume: f64, fb: f64) {
+    net.part(chamber);
+    net.leak(node, volume, fb);
+}
+
+/// Adds line `i`, labelled `name`, for `n` cabinets: if it has a tuning, its loss there and
+/// its chamber's leakage; its segments; a radiator at an open end. Areas and lengths are
+/// floored silently, as the Rust types do.
+fn line_net(ev: &Eval, i: usize, name: &str, n: u32, net: &mut Net) -> R<()> {
+    let el = ev.prog.element(i);
+    let path = el.path.as_ref().expect("the parser gives every line a path");
+    let nf = f64::from(n);
+    let info = ev.line_info(i)?;
+    let end = |e: &End, which: &str| match e {
+        End::Node(x) => x.text.clone(),
+        End::Closed => format!("{} {which}", el.name.text),
+        End::Open(_) => format!("{} mouth", el.name.text),
+    };
+    let mut from = end(&path.start, "closed start");
+    if let Some(fb) = ev.line_tuning(i)? {
+        if let Some(c) = ev.line_chamber(i) {
+            let volume = num(ev.elem_field(c, "volume", el.name.span))?.max(MIN_VOLUME);
+            leak(net, &ev.prog.element(c).name.text, &from, volume * nf, fb);
+            net.part(&el.name.text);
+        }
+        from = net.vent_loss(&from, ev.line_mass(i)?, fb, name);
+    }
+    let last = info.segs.len() - 1;
+    for (k, s) in info.segs.iter().enumerate() {
+        let to = if k == last { end(&path.end, "closed end") } else { format!("{} {}", el.name.text, k + 1) };
+        let length = (s.length + if k == 0 { info.inner_end } else { 0.0 }).max(MIN_LENGTH);
+        let [a0, a1] = s.areas.map(|a| a.max(MIN_AREA) * nf);
+        let label = s.label.as_deref().unwrap_or(name);
+        if s.par {
+            net.par(&from, &to, a0, a1, length, label);
+        } else {
+            net.duct(&from, &to, a0, length, label);
+        }
+        from = to;
+    }
+    if let End::Open(mouth) = &path.end {
+        let area = info.segs[last].areas[1].max(MIN_AREA) * nf;
+        net.radiator(&from, area, if ev.joined(el)? { 1 } else { n }, mouth);
+    }
+    Ok(())
 }
 
 fn readouts(ev: &Eval, ok: &mut bool) -> Vec<Readout> {
@@ -347,7 +410,16 @@ fn section(ev: &Eval, marked: &HashSet<String>) -> R<Section> {
     let front = front_nodes(ev);
     let depth = if prog.extrude.is_some() { take(ev.extrusion(Span::at(0)), &mut ok).unwrap_or(0.0) } else { 0.0 };
     let boxed = if prog.boxed.is_some() { take(ev.box_geom(Span::at(0)), &mut ok) } else { None };
-    let t = boxed.map_or(0.018, |(_, t)| t);
+    let t = match (boxed, prog.panels) {
+        (Some((_, t)), _) => t,
+        (None, Some(i)) => {
+            let DeclKind::Panels(e) = &prog.decls[i].kind else { unreachable!() };
+            let t =
+                ev.num_of(e, None).and_then(|(t, d)| ev.expect_dim(d, Dim::LENGTH, e.span, "A thickness").map(|()| t));
+            take(t, &mut ok).unwrap_or(0.018)
+        }
+        (None, None) => 0.018,
+    };
     let mut air = Vec::new();
     let mut ports = Vec::new();
     let mut solid = Vec::new();
@@ -360,53 +432,67 @@ fn section(ev: &Eval, marked: &HashSet<String>) -> R<Section> {
         let el = prog.element(i);
         let span = el.name.span;
         let warn = marked.contains(&el.name.text);
+        let fill = take(ev.fill(el), &mut ok).flatten();
+        let mut put = |kind: ShapeKind, g: &Geom| {
+            for part in g.parts() {
+                let mut s = shape(kind, part.points()).of(&el.name.text);
+                s.warn = warn;
+                if kind == ShapeKind::Port { ports.push(s) } else { air.push(s) }
+            }
+        };
         match el.kind {
             ElemKind::Chamber | ElemKind::Duct if el.shape.is_some() => {
                 let Some(v) = take(ev.elem_field(i, "shape", span), &mut ok) else { continue };
                 let Value::Shape(g) = v else { continue };
                 let kind = match el.kind {
+                    _ if fill.is_some() => fill.expect("checked"),
                     ElemKind::Duct => ShapeKind::Port,
                     _ if front.contains(&el.name.text) => ShapeKind::Front,
                     _ => ShapeKind::Rear,
                 };
-                let mut s = shape(kind, g.points());
-                s.warn = warn;
-                if kind == ShapeKind::Port { ports.push(s) } else { air.push(s) }
+                put(kind, &g);
+            }
+            ElemKind::Line => {
+                let kind = fill.unwrap_or(ShapeKind::Port);
+                if let Some(e) = el.clause("shape") {
+                    let Some(g) = take(ev.expr(e, None).and_then(|v| ev.shape(&v, e.span)), &mut ok) else { continue };
+                    put(kind, &g);
+                }
+                let Some(info) = take(ev.line_info(i), &mut ok) else { continue };
+                for g in &info.outlines {
+                    put(kind, g);
+                }
             }
             ElemKind::Vent => {
                 let Some(v) = take(ev.vent_info(i), &mut ok) else { continue };
-                let r = v.rect;
-                let mut s = shape(ShapeKind::Port, vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]);
-                s.warn = warn;
-                let z = v.round.map(|c| spread(c, v.size(), depth));
-                if let Some(z) = &z {
-                    s.z.clone_from(z);
+                let z = v.shape.round.map(|c| spread(c, v.size(), depth));
+                for ((r, side), cross) in v.shape.rects.iter().zip(&v.sides).zip(&v.cross) {
+                    let mut s = shape(ShapeKind::Port, corners(r)).of(&el.name.text);
+                    s.warn = warn;
+                    if let Some(z) = &z {
+                        s.z.clone_from(z);
+                    }
+                    ports.push(s);
+                    gaps.push((*side, *cross, z.clone()));
                 }
-                ports.push(s);
-                gaps.push((v.side, v.cross, z));
             }
             ElemKind::Driver if el.clause("at").is_some() => {
-                let f = |name: &str| match ev.elem_field(i, name, span) {
-                    Ok(Value::Vec2(p, _)) => Ok(p),
-                    Ok(_) => unreachable!(),
-                    Err(e) => Err(e),
-                };
-                let (Some(c), Some(u), Some(nrm)) =
-                    (take(f("centre"), &mut ok), take(f("along"), &mut ok), take(f("normal"), &mut ok))
+                let (Some(places), Some(count)) = (take(ev.placements(i), &mut ok), take(ev.count_clause(el), &mut ok))
                 else {
                     continue;
                 };
-                let Some(count) = take(num(ev.elem_field(i, "count", span)), &mut ok) else { continue };
                 let m = ev.driver.mounting();
-                drivers.extend(driver_shapes(c, u, nrm, &m, true));
-                let count = count as u32;
-                mounts.push(Mount {
-                    centre: c,
-                    normal: nrm,
-                    cutout: m.cutout,
-                    depth: m.depth,
-                    z: (0..count).map(|k| depth * (f64::from(k) + 0.5) / f64::from(count)).collect(),
-                });
+                for (c, u, nrm) in places {
+                    drivers.extend(driver_shapes(c, u, nrm, &m, true).into_iter().map(|s| s.of(&el.name.text)));
+                    mounts.push(Mount {
+                        part: Some(el.name.text.clone()),
+                        centre: c,
+                        normal: nrm,
+                        cutout: m.cutout,
+                        depth: m.depth,
+                        z: (0..count).map(|k| depth * (f64::from(k) + 0.5) / f64::from(count)).collect(),
+                    });
+                }
             }
             _ => {}
         }
@@ -422,9 +508,14 @@ fn section(ev: &Eval, marked: &HashSet<String>) -> R<Section> {
             _ => continue,
         };
         let Some(g) = take(ev.expr(e, None).and_then(|v| ev.shape(&v, e.span)), &mut ok) else { continue };
-        let mut s = shape(kind, polyline(&g));
-        s.warn = name.is_some_and(|n| marked.contains(&n.text));
-        solid.push(s);
+        for part in g.parts() {
+            let mut s = shape(kind, polyline(part));
+            if let Some(n) = name {
+                s.warn = marked.contains(&n.text);
+                s.part = Some(n.text.clone());
+            }
+            solid.push(s);
+        }
     }
 
     let mut texts = Vec::new();
@@ -453,9 +544,9 @@ fn section(ev: &Eval, marked: &HashSet<String>) -> R<Section> {
         }
     }
 
-    let view = match prog.view.map(|i| &prog.decls[i].kind) {
-        Some(DeclKind::View(v)) => v.clone(),
-        _ => "Section".to_owned(),
+    let (view, plan) = match prog.view.map(|i| &prog.decls[i].kind) {
+        Some(DeclKind::View(v, plan)) => (v.clone(), *plan),
+        _ => ("Section".to_owned(), false),
     };
     let shapes: Vec<_> = air.into_iter().chain(ports).chain(solid).chain(drivers).collect();
     let bounds = match prog.bounds {
@@ -481,7 +572,7 @@ fn section(ev: &Eval, marked: &HashSet<String>) -> R<Section> {
     if !ok {
         return Err(Failed);
     }
-    Ok(Section { view, shapes, texts, mounts, thickness: t, depth, bounds, plan: false })
+    Ok(Section { view, shapes, texts, mounts, thickness: t, depth, bounds, plan })
 }
 
 /// Returns the panels around inner rectangle `r`, of thickness `t`, as centre lines; where a

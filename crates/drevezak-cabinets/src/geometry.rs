@@ -35,7 +35,7 @@ pub fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
 
 /// Returns a shape of kind `kind` through `points`, spanning the whole depth.
 pub fn shape(kind: ShapeKind, points: Vec<P>) -> Shape {
-    Shape { kind, points, warn: false, behind: false, z: Vec::new() }
+    Shape { kind, points, warn: false, behind: false, z: Vec::new(), part: None }
 }
 
 /// Returns the outline shapes of a driver `m` mounted at `c` on a baffle running along unit

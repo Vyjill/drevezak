@@ -1,0 +1,142 @@
+drevezak 1
+
+## X1 physics in the MTB-246 layout: two drivers on baffles converging from the back panel
+## onto the walls of a centre slot duct. The cone chamber is the V between them; the magnet
+## chambers take the rest and vent through slots against the outer walls.
+enclosure mtb "MTB (converging baffles, centre slot)"
+
+view "Plan section: back panel at the top, front face at the bottom"
+
+group "Box (internal)"
+## Internal width.
+param width "Width" = 1300 mm in 700..1900
+## Internal size from the back panel to the front face.
+param height "Height, back to front" = 750 mm in 450..1100
+## Internal depth, into the page.
+param depth "Depth" = 650 mm in 300..900
+
+group "Driver baffles"
+## Where each baffle meets the back panel, from the centre line.
+param back_x "Back end, from centre" = 80 mm in 20..800
+## Driver centre along the baffle: 0 % at the duct, 100 % at the back panel.
+param driver_pos "Driver along baffle" = 45 % in 20..80
+
+group "Centre slot (cone chamber vent)"
+## Free width of the centre slot duct.
+param centre_slot_w "Slot width" = 200 mm in 30..400
+## Length of the centre duct from the front face: the baffles land on its walls.
+param centre_slot_l "Duct length" = 200 mm in 18..600
+
+group "Outer slots (magnet chamber vents, each)"
+## Width of each outer slot, against the outer walls.
+param outer_slot_w "Slot width" = 80 mm in 15..250
+## Length of each outer slot duct.
+param outer_slot_l "Duct length" = 400 mm in 18..700
+
+group "Construction"
+## Thickness of every panel; it takes volume from the chambers.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "Default"
+preset "As sketched: V converging onto the duct" width = 1555 mm, height = 754 mm, depth = 524 mm,
+  back_x = 300 mm, driver_pos = 46 %, centre_slot_w = 283 mm, centre_slot_l = 255 mm, outer_slot_w = 77 mm,
+  outer_slot_l = 512 mm
+preset "Most output" width = 1283 mm, height = 882 mm, depth = 573 mm, back_x = 77 mm, driver_pos = 38 %,
+  centre_slot_w = 283 mm, centre_slot_l = 52 mm, outer_slot_w = 107 mm, outer_slot_l = 548 mm
+preset "Flattest (tuned ~26 Hz)" width = 1302 mm, height = 819 mm, depth = 628 mm, back_x = 149 mm,
+  driver_pos = 39 %, centre_slot_w = 175 mm, centre_slot_l = 214 mm, outer_slot_w = 55 mm, outer_slot_l = 470 mm
+
+## Symmetric about x = 0: the right half is described, the left one mirrored. y runs from
+## the front face (0) to the back panel.
+extrude depth
+panels t
+bounds rect((-width / 2 - 50 mm, -100 mm), (width / 2 + 50 mm, height + 80 mm))
+
+text "back" at (0, height + 30 mm) anchor (0.5, 1)
+text "front (plain wood + slots)" at (0, -30 mm) anchor (0.5, 0)
+
+## The right baffle's centre line, from the centre duct's wall to the back panel, and its
+## thickness across the cabinet.
+let w2 = width / 2
+let yf = centre_slot_l
+let xf = centre_slot_w / 2 + t / 2
+let across = t / cos(atan2(abs(back_x - xf), height - yf))
+fn baffle_at(y) = xf + (back_x - xf) * (y - yf) / (height - yf)
+## The free width of the cone chamber at `y`, between the baffles' inner faces.
+fn free(y) = 2 * (baffle_at(y) - across / 2)
+
+panel path((-(w2 + t / 2), -t), (-(w2 + t / 2), height + t / 2), (w2 + t / 2, height + t / 2), (w2 + t / 2, -t))
+let front_panel = segment((centre_slot_w / 2, -t / 2), (w2 - outer_slot_w, -t / 2))
+panel [front_panel, mirror(front_panel)]
+let outer_wall = segment((w2 - outer_slot_w - t / 2, -t), (w2 - outer_slot_w - t / 2, outer_slot_l))
+let duct_wall = segment((centre_slot_w / 2 + t / 2, -t), (centre_slot_w / 2 + t / 2, yf))
+wall [outer_wall, mirror(outer_wall), duct_wall, mirror(duct_wall)]
+let baffle = segment((xf, yf), (back_x, height))
+wall baffles = [baffle, mirror(baffle)]
+
+## The right driver, magnet outwards.
+let baffle_len = hypot(height - yf, back_x - xf)
+let up = (back_x - xf, height - yf) / baffle_len
+let out = (up.y, -up.x)
+let centre = (xf, yf) + up * driver_pos * baffle_len
+node throat
+driver woofers front throat rear magnet_chambers
+  at [centre, mirror(centre)] along [up, mirror(up)] normal [out, mirror(out)]
+
+## The cone chamber, a 2D wedge: area linear along y, closed at the back.
+## Drawn in two: the stub above the drivers' centres, the taper below.
+let yd = centre.y
+let cone_volume = 0.5 * (free(yf) + free(height)) * (height - yf) * depth
+node duct_inlet
+line stub = throat -> par(free(yd) * depth, free(height) * depth, height - yd, label="closed stub") -> closed
+  shape poly((-back_x, height), (back_x, height), centre, mirror(centre))
+  fill "front"
+line taper = throat -> par(free(yd) * depth, free(yf) * depth, yd - yf, label="taper") -> duct_inlet
+  shape poly(mirror(centre), centre, (xf, yf), (-xf, yf))
+  fill "front"
+vent centre_vent from duct_inlet = slot(rect((-centre_slot_w / 2, 0), (centre_slot_w / 2, yf)), out=(0, -1))
+  volume cone_volume
+
+## Each magnet chamber: half the box, less the cone chamber, a baffle, half the centre duct,
+## the outer slot and the driver. Drawn as the whole box, under the cone chamber.
+let half_cone = (0.5 * (baffle_at(yf) + baffle_at(height)) + across / 2) * (height - yf)
+let magnet_each = (w2 * height - half_cone - (centre_slot_w / 2 + t) * yf - (outer_slot_w + t) * outer_slot_l) * depth
+  - driver.displacement
+chamber magnet_chambers = rect((-w2, 0), (w2, height))
+  volume 2 * max(magnet_each, 0.1 L)
+  label "magnet chambers"
+let outer = rect((w2 - outer_slot_w, 0), (w2, outer_slot_l))
+vent outer_slots from magnet_chambers = slot([outer, mirror(outer)], out=(0, -1))
+
+readout "Cabinet (inside)" =
+  "{width / 1 mm:.0} × {height / 1 mm:.0} × {depth / 1 mm:.0} mm ({width * height * depth})"
+readout "Baffles" = "{baffle_len / 1 cm:.1} cm, {atan2(back_x - xf, height - yf):+.1 deg} (+ = converging to the front)"
+readout "Cone chamber" = "{cone_volume}, tuned {centre_vent.tuning}: back {free(height) * depth} → drivers {free(yd) * depth} → duct {free(yf) * depth}"
+readout "Magnet chambers" = "2 × {max(magnet_each, 0.1 L)}, tuned {outer_slots.tuning}"
+
+## The first point of the driver's body that hits something, and what: 1 the walls, 2 the
+## outer slot duct, 3 the centre duct.
+fn hit(p) = 1 if p.x > w2 - t / 2 or p.y > height - t / 2 or p.y < t / 2
+  else 2 if p.x > w2 - outer_slot_w - 1.5 * t and p.y < outer_slot_l + t
+  else 3 if p.x < centre_slot_w / 2 + 1.5 * t and p.y < yf + t else 0
+let hits = [hit(p + out * t / 2) for p in woofers.body if hit(p + out * t / 2) > 0]
+
+let along = driver_pos * baffle_len
+warn along < driver.cutout / 2 + 20 mm or baffle_len - along < driver.cutout / 2 + 20 mm on baffles:
+  "Driver cutout runs off the baffle"
+warn len(hits) > 0 and hits[0] == 1 on baffles: "Driver body hits the outer wall, back or front panel"
+  else len(hits) > 0 and hits[0] == 2 on baffles: "Driver body hits the outer slot duct"
+  else len(hits) > 0 on baffles: "Driver body hits the centre duct"
+warn depth < driver.cutout + 2 * t on baffles:
+  "Depth ({depth}) too small for the {driver.cutout} cutout: needs ≥ {driver.cutout + 2 * t}"
+warn free(height) < 30 mm on baffles: "Cone chamber closes up at the back"
+warn yf > height - 150 mm on baffles: "Centre duct too long for the cabinet"
+warn w2 - (centre_slot_w / 2 + t) < outer_slot_w + t + 50 mm on baffles: "Outer slot does not fit beside the centre duct"
+warn back_x > w2 - 50 mm on baffles: "Baffle reaches the outer wall"
+warn magnet_each <= 0 on baffles: "Negative magnet-chamber volume"
+
+## Where the baffles meet the back panel.
+handle baffle_back at (back_x, height) along x moves back_x
+
+## Top corner of the centre duct: slot width and duct length.
+handle duct_corner at (centre_slot_w / 2 + t, yf) moves centre_slot_w, centre_slot_l

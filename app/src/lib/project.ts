@@ -80,7 +80,7 @@ export function currentValues(p: ProjectState): Values {
 }
 
 /** Returns whether `a` and `b` agree to 1e-9, relatively. */
-const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b), 1e-12);
+export const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b), 1e-12);
 
 /**
  * Returns the index of the first preset of `schema` whose values, over the first preset's (the

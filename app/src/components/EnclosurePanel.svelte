@@ -2,6 +2,7 @@
   // The enclosure type: which one, what it is, its preset, and the editor. A built-in type opens
   // in the editor as a copy written in the language, with the current values; the user's types
   // open as they are. The preset menu shows the preset the values match, or "Custom values".
+  import { browser } from "../lib/designs.svelte";
   import { builtinSource, copySource, library, userTypes } from "../lib/enclosures.svelte";
   import { carryValues, currentValues, presetIndex } from "../lib/project";
   import { enclosureTypes, isBuiltin, schemaOf, sourceSchema, type Values } from "../lib/solver";
@@ -60,18 +61,21 @@
 
 <section class="panel" aria-labelledby="enclosure-heading">
   <h2 id="enclosure-heading">Enclosure</h2>
-  <select value={id} onchange={choose} aria-label="Enclosure type">
-    {#if mine.length}
-      <optgroup label="Built-in">
+  <div class="type">
+    <select value={id} onchange={choose} aria-label="Enclosure type">
+      {#if mine.length}
+        <optgroup label="Built-in">
+          {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+        </optgroup>
+        <optgroup label="Yours">
+          {#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+        </optgroup>
+      {:else}
         {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-      </optgroup>
-      <optgroup label="Yours">
-        {#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-      </optgroup>
-    {:else}
-      {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-    {/if}
-  </select>
+      {/if}
+    </select>
+    <button onclick={() => (browser.mode = "open")} title="Every design: built-in presets, your types, private designs, snapshots; with search (Ctrl+P)">Browse…</button>
+  </div>
   <p class="summary">{schema.description}</p>
   <label class="preset" title="Sets every parameter of the type at once">
     <span class="muted">Preset</span>
@@ -93,7 +97,8 @@
 </section>
 
 <style>
-  select { width: 100%; }
+  .type { display: flex; gap: 6px; }
+  .type select { flex: 1; min-width: 0; }
   .summary { margin: 6px 0; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
   .preset { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .preset select { flex: 1; min-width: 0; }

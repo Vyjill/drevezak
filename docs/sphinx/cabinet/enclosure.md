@@ -15,6 +15,32 @@ Your own types, written in the [enclosure editor](../editor/index.md), appear un
 
 The project keeps one set of values per type: switching to another type and back loses nothing. See [Enclosure types](../enclosures/index.md) for each type's parameters.
 
+## Browsing designs
+
+**Browse…**, next to the type ({kbd}`Ctrl+P`), opens every design in one window: a design is a type with its values, and sometimes its own driver.
+
+```{figure} ../_static/screenshots/designs.png
+:alt: The design browser: a tree of designs grouped by type on the left, the selected design's section, read-outs and SPL on the right.
+
+The design browser, an X1 preset selected: its SPL is drawn against the current design's, dashed.
+```
+
+| Origin | Designs |
+|---|---|
+| Built-in | Each preset of each built-in type |
+| Yours | Each preset of your own types |
+| Private | Your private project files, in builds that have them |
+| This project | The project's snapshots |
+
+- **With the search empty**, designs show as a tree, grouped by type. **Group by** also offers origin, then type, and driver, then type. **Recent** lists the last designs you opened or added.
+- **Type to search**: designs matching every word, in their name, type, driver or origin, best first, shown as "type › name". Letters may be skipped: "vntd" finds "Vented".
+- **The preview** draws the design's section, its read-outs, and its SPL against the current design's (dashed).
+- **Open**, {kbd}`Enter` or a double-click makes it the current design: its type, its values, and its own driver, drive and losses if it brings them. One {kbd}`Ctrl+Z` takes it back.
+- **Keep the current driver and drive** opens a design with your driver instead of its own.
+- **From a project file…** takes just the design of a saved project, leaving the rest of this project as it is.
+
+The size next to each design is its outside width × height × depth, in mm.
+
 ## Parameters and presets
 
 The left panel lists the type's parameters, in groups. Each has:

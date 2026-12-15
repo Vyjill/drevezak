@@ -25,7 +25,7 @@ The toolbar is the same on both tabs.
 ## Cabinet tab
 
 **Left panel**, top to bottom:
-- **Enclosure**: the type, its description, its preset, and the enclosure editor ([Enclosure types](../enclosures/index.md), [Parameters and presets](../cabinet/enclosure.md#parameters-and-presets), [Enclosure editor](../editor/index.md));
+- **Enclosure**: the type, its description, its preset, the design browser, and the enclosure editor ([Browsing designs](../cabinet/enclosure.md#browsing-designs), [Enclosure types](../enclosures/index.md), [Parameters and presets](../cabinet/enclosure.md#parameters-and-presets), [Enclosure editor](../editor/index.md));
 - **Driver**: the driver in every cabinet ([Drivers](../cabinet/driver.md));
 - the type's parameters, by group ([Parameters](../cabinet/enclosure.md));
 - **Drive** and **Losses**: how hard it is driven, how many cabinets, the frequency range, Small's losses ([Drive, range and losses](../cabinet/drive.md));

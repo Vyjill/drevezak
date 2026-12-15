@@ -77,6 +77,16 @@ async function stack(page) {
   await page.screenshot({ path: join(out, "stack-room.png") });
 }
 
+/** Design browser: the X1 group open, one of its presets selected. */
+async function designs(page) {
+  await page.keyboard.press("Control+p");
+  const dialog = page.getByRole("dialog", { name: "Open a design" });
+  await dialog.getByRole("treeitem", { name: /^X1/ }).click();
+  await dialog.getByRole("treeitem", { name: /Taller box/ }).click();
+  await page.waitForTimeout(SETTLE);
+  await page.screenshot({ path: join(out, "designs.png") });
+}
+
 /** Enclosure editor: the slot-vented template, the cursor on its vent. */
 async function editor(page) {
   await page.getByRole("region", { name: "Enclosure" }).getByRole("button", { name: "New…" }).click();
@@ -95,7 +105,7 @@ const [server, url] = await serve(empty);
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
 try {
   mkdirSync(out, { recursive: true });
-  for (const shoot of [cabinet, stack, editor]) {
+  for (const shoot of [cabinet, designs, stack, editor]) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));

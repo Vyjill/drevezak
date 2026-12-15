@@ -51,7 +51,7 @@ const OVERLAY_COUNTS = [1, 2, 4, 8];
 export const finite = (a: ArrayLike<number>): number[] => Array.from(a).filter(Number.isFinite);
 
 /** Returns [lo, hi] spanning `span` below the highest point, rounded up to 5. */
-const fromTop = (span: number, pad: number) => (lines: Line[]): [number, number] => {
+export const fromTop = (span: number, pad: number) => (lines: Line[]): [number, number] => {
   const top = Math.max(...lines.flatMap((l) => finite(l.values)), -Infinity);
   const hi = Number.isFinite(top) ? Math.ceil((top + pad) / 5) * 5 : 100;
   return [hi - span, hi];

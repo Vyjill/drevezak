@@ -1,13 +1,10 @@
 <script lang="ts">
   // The stack's designs, the selected cabinet and the mics. A design is the current cabinet
-  // (live: it follows the Cabinet tab) or a copy of one: of the current design, a preset of a
-  // built-in or user type (with the current driver, drive and losses), a snapshot, a private
-  // design or a project file. "Place" puts a cabinet of it on the ground, right of the others.
-  import privateDesigns from "virtual:private-designs";
-
-  import { library, userTypes } from "../lib/enclosures.svelte";
-  import { parseProject, solverInput, type SolverInput } from "../lib/project";
-  import { enclosureTypes, roomAcoustics, schemaOf, sourceSchema, type RoomBox, type Schema, type StackCabinet } from "../lib/solver";
+  // (live: it follows the Cabinet tab) or a frozen copy of one, added through the design
+  // browser. "Place" puts a cabinet of it on the ground, right of the others.
+  import { STACK_DESIGNS, browser } from "../lib/designs.svelte";
+  import { solverInput, type SolverInput } from "../lib/project";
+  import { roomAcoustics, schemaOf, type RoomBox, type StackCabinet } from "../lib/solver";
   import {
     FILTERS,
     FILTER_START,
@@ -17,7 +14,6 @@
     box,
     collide,
     filterName,
-    freeSlot,
     gaps,
     micName,
     micro,
@@ -28,10 +24,8 @@
     type StackItem,
   } from "../lib/stack";
   import { app } from "../lib/state.svelte";
-  import { baseName, openText } from "../lib/storage";
 
   let { shapes, selected = $bindable() }: { shapes: StackCabinet[]; selected: number | null } = $props();
-  let error = $state("");
 
   const stack = $derived(app.project.stack);
   const sizeOf = (c: StackItem) => shapes[c.design]?.size ?? [0, 0, 0];
@@ -134,60 +128,6 @@
     }
   });
   const soft = $derived(Object.values(stack.field.room.absorption).some((a) => a > 0.3));
-
-  /** Returns the menu entries of the presets of `schema`, valued `kind:id:preset index`. */
-  const presets = (kind: string, schema: Schema) =>
-    schema.presets.map((p, k) => {
-      const type = schema.name.split(" (")[0];
-      return { value: `${kind}:${schema.id}:${k}`, id: schema.id, values: p.values, label: p.name === "Default" ? type : `${type}: ${p.name}` };
-    });
-  const builtins = enclosureTypes().flatMap((t) => presets("builtin", t));
-  /** The user's types, with their sources (the project's copy first); those with errors left out. */
-  const mine = $derived(
-    userTypes(app.project).flatMap(({ id }) => {
-      const source = app.project.sources[id] ?? library.source(id);
-      const schema = source === undefined ? null : sourceSchema(source);
-      return schema && source ? presets("user", { ...schema, id }).map((e) => ({ ...e, source })) : [];
-    }),
-  );
-
-  /** Returns a copy of the current design as type `id` with values `values`, from `source` for a user type. */
-  const asType = (id: string, values: SolverInput["values"], source?: string): SolverInput => ({
-    ...solverInput($state.snapshot(app.project)),
-    enclosure: id,
-    source,
-    values: $state.snapshot(values),
-  });
-
-  function addDesign(name: string, input: SolverInput) {
-    app.change((q) => q.stack.designs.push({ name, slot: freeSlot(q.stack.designs), input: $state.snapshot(input) }));
-  }
-
-  async function chooseSource(e: Event) {
-    const select = e.target as HTMLSelectElement;
-    const v = select.value;
-    select.value = "";
-    error = "";
-    try {
-      if (v === "current") addDesign(current, solverInput($state.snapshot(app.project)));
-      else if (v.startsWith("builtin:") || v.startsWith("user:")) {
-        const m = mine.find((x) => x.value === v);
-        const e = (m ?? builtins.find((x) => x.value === v))!;
-        addDesign(e.label, asType(e.id, e.values, m?.source));
-      } else if (v.startsWith("snap:")) {
-        const s = app.project.snapshots[Number(v.slice(5))];
-        addDesign(s.name, s.project);
-      } else if (v.startsWith("private:")) {
-        const d = privateDesigns[Number(v.slice(8))];
-        addDesign(d.name, solverInput(parseProject(d.text)));
-      } else if (v === "file") {
-        const got = await openText("Add a design from a project");
-        if (got) addDesign(baseName(got.file).replace(/\.drevezak\.json$|\.json$/, ""), solverInput(parseProject(got.text)));
-      }
-    } catch (err) {
-      error = `Cannot add the design: ${err instanceof Error ? err.message : err}`;
-    }
-  }
 
   /** Removes design `d` and its cabinets; later designs move down one index. */
   function removeDesign(d: number) {
@@ -307,30 +247,7 @@
       </li>
     {/each}
   </ul>
-  <select onchange={chooseSource} value="" aria-label="Add a design" disabled={stack.designs.length >= 8}>
-    <option value="" disabled>Add a design…</option>
-    <option value="current">Copy of the current design</option>
-    <optgroup label="Built-in types, with the current driver">
-      {#each builtins as b (b.value)}<option value={b.value}>{b.label}</option>{/each}
-    </optgroup>
-    {#if mine.length}
-      <optgroup label="Your enclosures, with the current driver">
-        {#each mine as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
-      </optgroup>
-    {/if}
-    {#if app.project.snapshots.length}
-      <optgroup label="Snapshots">
-        {#each app.project.snapshots as s, i (s.slot)}<option value="snap:{i}">{s.name}</option>{/each}
-      </optgroup>
-    {/if}
-    {#if privateDesigns.length}
-      <optgroup label="Private designs">
-        {#each privateDesigns as d, i (d.name)}<option value="private:{i}">{d.name}</option>{/each}
-      </optgroup>
-    {/if}
-    <option value="file">From a project file…</option>
-  </select>
-  {#if error}<p class="problem small">{error}</p>{/if}
+  <button onclick={() => (browser.mode = "add")} disabled={stack.designs.length >= STACK_DESIGNS} title="A frozen copy of any design: the current one, built-in presets, your types, snapshots, private designs, project files (Ctrl+P)">Add a design…</button>
 </section>
 
 <section class="panel">

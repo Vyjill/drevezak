@@ -12,6 +12,7 @@ Every shortcut and gesture, by place. For quick lookup. On macOS, {kbd}`Cmd` wor
 | {kbd}`Ctrl+Shift+S` | Save as |
 | {kbd}`Ctrl+O` | Open a project |
 | {kbd}`Ctrl+N` | New project |
+| {kbd}`Ctrl+P` | Browse designs: opens one in the Cabinet tab, adds one in the Stack tab |
 | {kbd}`F1` | The manual |
 
 Undo and redo leave a text field alone while you type in it. A slider drag, a handle drag or a cabinet drag is one undo step; up to 200 steps are kept.
@@ -95,8 +96,19 @@ The **File** and **Help** menus, in the toolbar.
 | {kbd}`Enter` | Chooses the item |
 | {kbd}`Esc` | Closes it |
 
+## Design browser
+
+The keys act on the list while the focus is in the search field, where it stays.
+
+| Keys | Does |
+|---|---|
+| {kbd}`↓`, {kbd}`↑`, {kbd}`Page Down`, {kbd}`Page Up` | Move through the list |
+| {kbd}`→`, {kbd}`←` | Open and close a group, or go to its parent (search empty) |
+| {kbd}`Enter`, or a double-click | Opens a group, or opens or adds the design |
+| {kbd}`Esc` | Closes it |
+
 ## Dialogs
 
-{kbd}`Esc` closes the documentation, About drevezak, the driver editor and the enclosure editor (which asks first if the text changed).
+{kbd}`Esc` closes the documentation, About drevezak, the design browser, the driver editor and the enclosure editor (which asks first if the text changed).
 
 In the documentation, {kbd}`Ctrl+K` opens its search; {kbd}`Esc` then closes the search first.

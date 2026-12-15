@@ -3,6 +3,7 @@
   // or 3D, read-outs and charts on the right, all from one `evaluate` call. Stack: cabinets
   // placed together and their sound field (StackView). Everything derives from `app.project`.
   import Charts from "./components/Charts.svelte";
+  import DesignBrowser from "./components/DesignBrowser.svelte";
   import Diagram from "./components/Diagram.svelte";
   import Documentation from "./components/Documentation.svelte";
   import DrivePanel from "./components/DrivePanel.svelte";
@@ -18,6 +19,7 @@
   import Toolbar from "./components/Toolbar.svelte";
   import View3D from "./components/View3D.svelte";
   import { cabinetSpecs, type Overlay, type SnapshotCurves } from "./lib/charts";
+  import { browser } from "./lib/designs.svelte";
   import { solverInput } from "./lib/project";
   import { evaluate, type Values } from "./lib/solver";
   import { app } from "./lib/state.svelte";
@@ -78,6 +80,7 @@
     else if (k === "s") act(() => toolbar.save(e.shiftKey));
     else if (k === "o") act(() => toolbar.open());
     else if (k === "n") act(() => toolbar.create());
+    else if (k === "p") act(() => (browser.mode = tab === "stack" ? "add" : "open"));
   }
 </script>
 
@@ -122,6 +125,7 @@
 
 {#if help}<Help onclose={() => (help = false)} />{/if}
 {#if docs !== false}<Documentation at={typeof docs === "string" ? docs : undefined} onclose={() => (docs = false)} />{/if}
+{#if browser.mode}<DesignBrowser mode={browser.mode} onclose={() => (browser.mode = null)} />{/if}
 {#if editing}<EnclosureEditor id={editing.id} copy={editing.copy} onclose={() => (editing = null)} />{/if}
 
 <style>

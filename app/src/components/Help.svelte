@@ -15,7 +15,7 @@
 
     <h3>Using it</h3>
     <ul>
-      <li><b>Enclosure type and preset</b> in the Enclosure panel, top left. Classic types (sealed, vented, bandpass) take net volumes and tunings; the others take dimensions.</li>
+      <li><b>Enclosure type and preset</b> in the Enclosure panel, top left. Classic types (sealed, vented, bandpass) take net volumes and tunings; the others take dimensions. <b>Browse…</b> (Ctrl+P) finds any design, with a preview.</li>
       <li><b>Parameters</b> on the left: drag a slider or type a value. Hover a label for what it does.</li>
       <li><b>Section</b>: drag the red handles. Every change updates the read-outs, warnings, diagram, 3D view and charts at once.</li>
       <li><b>Linked views</b>: hover a part of the section (a chamber, a vent, a driver) to light up the elements that simulate it in the diagram, and the part in 3D; hover a diagram element for the reverse.</li>
@@ -37,7 +37,7 @@
 
     <h3>Stack tab</h3>
     <ul>
-      <li><b>Designs</b>: the current cabinet, live, and copies of others: the current one, any preset of a built-in type or of your own enclosures (with the current driver, drive and losses), a snapshot, a private design, a project file. <b>Place</b> puts a cabinet of one on the ground.</li>
+      <li><b>Designs</b>: the current cabinet, live, and frozen copies of any design, added through the design browser (Add a design…, Ctrl+P). <b>Place</b> puts a cabinet of one on the ground.</li>
       <li><b>Front view</b>: drag cabinets; faces snap flush to each other and to the ground. Arrows nudge the selected one 10 mm (Shift: 100 mm), R turns it a quarter turn clockwise (Shift+R: anticlockwise), M mutes it, Del removes it. The left panel sets position, setback, facing, rotation and the gaps to the neighbours exactly. Hollow dots are openings facing away; dashed outlines, cabinets hidden behind others. A muted cabinet shows pale, with gray openings: it stays in the layout but the map and the mics do not hear it (its footprint on the map is dashed).</li>
       <li><b>Filters</b>: each cabinet has a high-pass and a low-pass before its amplifier, Linkwitz–Riley (12 to 48 dB/oct) or Butterworth (6 to 48 dB/oct), with the phase they add. "Same filters on all…" copies them to the other cabinets of the design. The front view shows each cabinet's passband.</li>
       <li><b>Map</b>: the sound field seen from above, on the plane at the height you choose (slider, or drag its line in the front view), at one frequency, in 3 dB bands from red (loud) through gray to blue (quiet). Click a footprint to select its cabinet. The menu under the frequency sets what surrounds the stack: a rigid ground, free field, or a room.</li>

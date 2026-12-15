@@ -17,16 +17,13 @@ Up to eight designs. The last one cannot be removed.
 
 ## Adding a design
 
-**Add a design…** offers:
+**Add a design…** ({kbd}`Ctrl+P` in the Stack tab) opens the design browser: see [Browsing designs](../cabinet/enclosure.md#browsing-designs) for its tree, search and preview. Its **Add to stack** adds a frozen copy of:
 
-| Source | Adds |
+| Design | With |
 |---|---|
-| **Copy of the current design** | A frozen copy of the Cabinet tab's design, as it is now |
-| **Built-in types, with the current driver** | Any preset of any built-in type, with the current driver, drive and losses |
-| **Your enclosures, with the current driver** | Any preset of your own types, likewise |
-| **Snapshots** | A snapshot of the Cabinet tab, as it was taken |
-| **Private designs** | A private project file, in builds that have them |
-| **From a project file…** | The design of a saved project |
+| **Current design**, under This project | The Cabinet tab's design, as it is now |
+| A preset of a built-in type, or of your own | The current driver, drive and losses |
+| A snapshot, a private design, or **From a project file…** | Their own driver, drive and losses, unless **Keep the current driver and drive** is ticked |
 
 To change a frozen design, change the Cabinet tab's design to match, then add a new copy; or set the Cabinet tab to it and use the live design.
 

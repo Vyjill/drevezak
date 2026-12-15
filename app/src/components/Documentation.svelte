@@ -16,6 +16,21 @@
   let shown = $state(last);
   $effect(() => dialog.showModal());
 
+  /** Closes the documentation on Esc in page `doc`, unless the Esc closes one of the manual's own
+   * dialogs (its search, its sidebars on a narrow window). Chromium closes that dialog before the
+   * keydown arrives, WebKit may close it after: a dialog still open, or changed in this same task,
+   * keeps the documentation open. Not `defaultPrevented`: Sphinx's search highlighting takes
+   * every Esc. */
+  function escCloses(doc: Document) {
+    let changed = false;
+    const watch = new MutationObserver(() => {
+      changed = true;
+      setTimeout(() => (changed = false));
+    });
+    for (const d of doc.querySelectorAll("dialog")) watch.observe(d, { attributeFilter: ["open"] });
+    doc.addEventListener("keydown", (e) => e.key === "Escape" && !changed && !doc.querySelector("dialog[open]") && onclose());
+  }
+
   /** Follows the frame to its new page: remembers it, and closes on Esc in it. Links out of the
    * app open in a new tab in the browser; the desktop app shows them as plain text, since it has
    * no browser to open them in, and its frame may only show the app's own pages. */
@@ -29,8 +44,7 @@
       return; // another origin: nothing to follow
     }
     last = shown = page;
-    // not `defaultPrevented`: Sphinx's search highlighting takes every Esc
-    win.document.addEventListener("keydown", (e) => e.key === "Escape" && onclose());
+    escCloses(win.document);
     for (const a of win.document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
       if (a.origin === win.location.origin) continue;
       if (isTauri) a.removeAttribute("href");

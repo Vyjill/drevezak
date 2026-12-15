@@ -12,7 +12,7 @@ A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyo
 | Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, folded rear-loaded horn, split-path paraflex, X1, mirrored double X1, MTB, F1. The custom types match the prototypes; the horn and the paraflex have none. |
 | Enclosure language | `crates/drevezak-lang` | Every built-in type is written in it (`enclosures/*.dvz`) and checked against its Rust type; the app still runs the Rust types. Write your own in the app's editor. Design and status: [docs/enclosure-language.md](docs/enclosure-language.md). |
 | App | `app/` (Svelte + Vite), `app/src-tauri` (Tauri v2) | v1 built, plus a Stack tab (open field or a box room, filters and mute per cabinet). Plan and decisions: [docs/gui-v1.md](docs/gui-v1.md). |
-| Documentation | `docs/sphinx` (Sphinx, MyST, Furo) | The user manual, shipped in the app: Documentation, in the toolbar. Reference pages generated from the code. |
+| Documentation | `docs/sphinx` (Sphinx, MyST, PyData theme) | The user manual, shipped in the app: Documentation, in the toolbar. Reference pages generated from the code. |
 | Prototypes | `prototypes/` (numpy, PySide6) | Numerical reference: `tests/` checks the solver against them. |
 
 ## Run the app

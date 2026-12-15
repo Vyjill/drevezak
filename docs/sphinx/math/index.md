@@ -18,3 +18,10 @@ The [model](../reference/model.md) page says what is simulated and what is not, 
 ## Running them yourself
 
 The pages are MyST text notebooks, in `docs/sphinx/math/` of the source. Jupyter opens them with the `jupytext` package; they need `numpy`, `scipy` and `matplotlib`, and run from that folder.
+
+```{toctree}
+:hidden:
+
+cabinet
+stack
+```

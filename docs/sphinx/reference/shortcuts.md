@@ -86,3 +86,5 @@ The Stack tab's keys work when the focus is not in a field.
 ## Dialogs
 
 {kbd}`Esc` closes the documentation, the help, the driver editor and the enclosure editor (which asks first if the text changed).
+
+In the documentation, {kbd}`Ctrl+K` opens its search; {kbd}`Esc` then closes the search first.

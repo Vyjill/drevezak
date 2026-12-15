@@ -22,7 +22,7 @@ HERE = Path(__file__).parent
 MATHJAX = HERE / "node_modules" / "mathjax" / "es5" / "tex-svg-full.js"
 
 project = "drevezak"
-html_title = "drevezak documentation"
+html_title = "drevezak"
 language = "en"
 
 extensions = ["myst_nb"]
@@ -30,7 +30,7 @@ myst_enable_extensions = ["colon_fence", "deflist", "dollarmath", "amsmath"]
 myst_heading_anchors = 3
 # no inline MathJax configuration: the desktop shell's CSP takes scripts from files only
 myst_update_mathjax = False
-exclude_patterns = ["_build", ".venv", "_generated", "node_modules", "requirements.txt"]
+exclude_patterns = ["_build", ".venv", "_generated", "node_modules", "requirements.txt", "theme-licences.txt"]
 suppress_warnings = ["myst.header"]
 
 # notebooks: run on every build of their page, a failing cell fails the build
@@ -53,7 +53,9 @@ if not MATHJAX.is_file():
     raise RuntimeError(f"{MATHJAX} is missing: build the manual with `make docs`, which installs it")
 mathjax_path = MATHJAX.name
 
-html_theme = "furo"
+# PyData theme: the sections (the root toctree's entries) in the top bar, each one's pages on the
+# left, the page's headings on the right
+html_theme = "pydata_sphinx_theme"
 html_static_path = ["_static", str(MATHJAX)]
 html_css_files = ["manual.css"]
 html_favicon = "../../app/public/icon.svg"
@@ -62,13 +64,16 @@ html_logo = "../../app/public/icon.svg"
 html_copy_source = False
 html_show_sourcelink = False
 html_show_copyright = False
+html_sidebars = {"index": []}  # the home page's sections are in the top bar
+html_context = {"default_mode": "auto"}  # light or dark as the system is, until the reader picks
 html_theme_options = {
-    "light_css_variables": {"color-brand-primary": "#1b64be", "color-brand-content": "#1b64be"},
-    "dark_css_variables": {"color-brand-primary": "#519ced", "color-brand-content": "#519ced"},
+    "logo": {"text": "drevezak"},
+    "navbar_align": "left",
+    "header_links_before_dropdown": 7,
     "navigation_with_keys": True,
+    "show_toc_level": 2,
+    "secondary_sidebar_items": ["page-toc"],
 }
-pygments_style = "friendly"
-pygments_dark_style = "monokai"
 
 
 def _dvz_lexer() -> type[RegexLexer]:

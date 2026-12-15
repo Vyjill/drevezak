@@ -7,7 +7,8 @@
 // - Sphinx builds into docs/sphinx/_build/html, then the HTML is copied: MyST-NB keeps the executed
 //   notebooks next to the output folder, which must not be app/public.
 // - Writes the licences of what the HTML ships (theme, scripts, MathJax) to
-//   docs/sphinx/_build/notices.txt, which scripts/notices.sh appends.
+//   docs/sphinx/_build/notices.txt, which scripts/notices.sh appends. docs/sphinx/theme-licences.txt
+//   adds the texts the theme's bundles only point to (Bootstrap, Font Awesome).
 // Node rather than sh so that it runs on Windows too. Run from anywhere: node scripts/build-docs.mjs
 // Needs Python >= 3.10: python3, python or py on the PATH, or its path in $PYTHON.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -25,7 +26,7 @@ const python = join(venv, ...(process.platform === "win32" ? ["Scripts", "python
 const run = (cmd, ...args) => execFileSync(cmd, args, { cwd: root, stdio: "inherit" });
 
 /** The Python distributions whose files end up in the HTML: theme, scripts, styles. */
-const SHIPPED = ["sphinx", "furo", "sphinx-basic-ng", "pygments", "snowballstemmer", "myst-nb"];
+const SHIPPED = ["sphinx", "pydata-sphinx-theme", "accessible-pygments", "pygments", "snowballstemmer", "myst-nb"];
 
 /** Prints each distribution named in argv: name, version, licence, then its licence files. */
 const NOTICES = `
@@ -33,7 +34,8 @@ import importlib.metadata as m, sys
 for name in sys.argv[1:]:
     d = m.distribution(name)
     classifiers = [c.split(" :: ")[-1] for c in d.metadata.get_all("Classifier") or [] if c.startswith("License ::")]
-    licence = d.metadata.get("License-Expression") or ", ".join(classifiers)
+    short = d.metadata.get("License") if len(d.metadata.get("License") or "") < 40 else None
+    licence = d.metadata.get("License-Expression") or short or ", ".join(classifiers)
     print("-" * 80)
     print(f"{d.metadata['Name']} {d.version}" + (f" ({licence})" if licence else ""))
     for f in d.files or []:
@@ -41,30 +43,6 @@ for name in sys.argv[1:]:
             print(f"\\n{f.name}:\\n")
             print(f.read_text(encoding="utf-8").strip())
     print()
-`;
-
-/** Furo's stylesheet bundles normalize.css, whose package carries no licence file of its own. */
-const NORMALIZE = `${"-".repeat(80)}
-normalize.css 8.0.1 (MIT), bundled in Furo's furo.css
-
-The MIT License (MIT)
-
-Copyright © Nicolas Gallagher and Jonathan Neal
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-associated documentation files (the "Software"), to deal in the Software without restriction,
-including without limitation the rights to use, copy, modify, merge, publish, distribute,
-sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or
-substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
-NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
-OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 `;
 
 /** Returns the command of the first Python >= 3.10 found: $PYTHON, else python3, python, py -3. */
@@ -105,5 +83,6 @@ const notices = execFileSync(python, ["-c", NOTICES, ...SHIPPED], { encoding: "u
 const mathjax = JSON.parse(readFileSync(join(docs, "node_modules", "mathjax", "package.json"), "utf8"));
 const mathjaxLicence = readFileSync(join(docs, "node_modules", "mathjax", "LICENSE"), "utf8").trim();
 const MATHJAX = `${"-".repeat(80)}\nMathJax ${mathjax.version} (${mathjax.license}), es5/tex-svg-full.js\n\nLICENSE:\n\n${mathjaxLicence}\n`;
-writeFileSync(join(build, "notices.txt"), notices + NORMALIZE + MATHJAX);
+const theme = readFileSync(join(docs, "theme-licences.txt"), "utf8");
+writeFileSync(join(build, "notices.txt"), notices + theme + MATHJAX);
 console.log(`Built ${out}`);

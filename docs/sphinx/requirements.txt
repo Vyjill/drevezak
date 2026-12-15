@@ -1,7 +1,7 @@
 # Build requirements of the documentation (make docs). Lower bounds only: pip picks the
 # newest release that runs on the Python at hand.
 sphinx>=8.1
-furo>=2024.8.6
+pydata-sphinx-theme>=0.16
 myst-parser>=4.0
 # the notebooks of the mathematics pages: MyST-NB runs them on a Jupyter kernel at each build
 myst-nb>=1.2

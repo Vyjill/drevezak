@@ -71,3 +71,11 @@ See [Files and libraries](../reference/files.md).
 - [Tutorial](tutorial.md): the slot-vented template, line by line, then three changes.
 - [Language guide](language.md): everything the language does, by topic.
 - [Language reference](reference.md): every keyword, clause, field, function and unit.
+
+```{toctree}
+:hidden:
+
+tutorial
+language
+reference
+```

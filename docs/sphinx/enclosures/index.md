@@ -31,3 +31,18 @@ The ten built-in enclosure types: what each is, and how to choose. For anyone pi
 Every built-in type is also written in the [enclosure language](../editor/language.md): open **New enclosure…**, then **Start from… → Built-in: …**, change it, give it an id of its own and save it. It then appears under **Yours**. See [The enclosure editor](../editor/index.md).
 
 The built-in types the Cabinet tab runs are written in Rust; their language versions are checked against them, so both give the same results.
+
+```{toctree}
+:hidden:
+
+sealed
+vented
+bandpass4
+bandpass6
+rlh
+paraflex
+x1
+mirrored
+mtb
+f1
+```

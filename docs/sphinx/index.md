@@ -21,91 +21,13 @@ What drevezak is good at:
 - **Exotic shapes.** Beyond sealed, vented and bandpass boxes, it ships folded horns, paraflex and X1-style designs, and lets you write any network of chambers, ducts and tapered segments in a small [description language](editor/language.md).
 
 ```{toctree}
-:caption: Getting started
-:maxdepth: 2
 :hidden:
 
-getting-started/install
-getting-started/first-design
-getting-started/window
-```
-
-```{toctree}
-:caption: Cabinet tab
-:maxdepth: 2
-:hidden:
-
-cabinet/enclosure
-cabinet/driver
-cabinet/drive
-cabinet/views
-cabinet/charts
-cabinet/compare
-```
-
-```{toctree}
-:caption: Stack tab
-:maxdepth: 2
-:hidden:
-
-stack/index
-stack/designs
-stack/placing
-stack/filters
-stack/map
-stack/room
-stack/mics
-```
-
-```{toctree}
-:caption: Your own enclosures
-:maxdepth: 2
-:hidden:
-
-editor/index
-editor/tutorial
-editor/language
-editor/reference
-```
-
-```{toctree}
-:caption: Enclosure types
-:maxdepth: 1
-:hidden:
-
-enclosures/index
-enclosures/sealed
-enclosures/vented
-enclosures/bandpass4
-enclosures/bandpass6
-enclosures/rlh
-enclosures/paraflex
-enclosures/x1
-enclosures/mirrored
-enclosures/mtb
-enclosures/f1
-```
-
-```{toctree}
-:caption: The mathematics
-:maxdepth: 2
-:hidden:
-
-math/index
-math/cabinet
-math/stack
-```
-
-```{toctree}
-:caption: Reference
-:maxdepth: 2
-:hidden:
-
-reference/model
-reference/drivers
-reference/files
-reference/shortcuts
-reference/troubleshooting
-reference/glossary
-reference/licence
+Getting started <getting-started/index>
+Cabinet <cabinet/index>
+Stack <stack/index>
+Editor <editor/index>
+Enclosures <enclosures/index>
+Mathematics <math/index>
+Reference <reference/index>
 ```

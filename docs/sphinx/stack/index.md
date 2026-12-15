@@ -36,3 +36,14 @@ See [The stack's sound field](../reference/model.md#the-stacks-sound-field) for 
 ## Performance
 
 The map and the mics are computed on background threads, so the window stays responsive. While you drag a slider or a cabinet, the map is computed on a coarse grid; 180 ms after you stop, a fine one replaces it.
+
+```{toctree}
+:hidden:
+
+designs
+placing
+filters
+map
+room
+mics
+```

@@ -45,9 +45,31 @@ function privateDesigns(): Plugin {
   };
 }
 
+/** Checks for the documentation, which `make docs` builds into public/docs: a build without it
+ * fails, and the dev server answers its pages with how to build it. */
+function documentation(): Plugin {
+  const index = fileURLToPath(new URL("public/docs/index.html", import.meta.url));
+  const missing = "No documentation in app/public/docs: build it with `make docs` (node scripts/build-docs.mjs)";
+  let building = false;
+  return {
+    name: "documentation",
+    configResolved: (config) => void (building = config.command === "build"),
+    buildStart() {
+      if (building && !existsSync(index)) this.error(missing);
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url?.startsWith("/docs/") || existsSync(index)) return next();
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(`<!doctype html><p style="font: 15px system-ui; margin: 2em">${missing.replaceAll("`", "")}, then reopen this window.</p>`);
+      });
+    },
+  };
+}
+
 // Tauri expects a fixed port and the dist/ folder; TAURI_ENV_* variables are set by `tauri dev/build`.
 export default defineConfig({
-  plugins: [svelte(), bundledPackages(), privateDesigns()],
+  plugins: [svelte(), bundledPackages(), privateDesigns(), documentation()],
   // the WASM package loads its .wasm through import.meta.url, which pre-bundling would break
   optimizeDeps: { exclude: ["drevezak-wasm"] },
   clearScreen: false,

@@ -11,6 +11,7 @@
   <article>
     <h2>drevezak</h2>
     <p>A loudspeaker-cabinet simulator in the spirit of Hornresp: pick an enclosure type and a driver, shape the cabinet, and read the response.</p>
+    <p>This is a summary: <b>Documentation</b>, in the toolbar, is the full manual.</p>
 
     <h3>Using it</h3>
     <ul>

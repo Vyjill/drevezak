@@ -1,6 +1,6 @@
 <script lang="ts">
   // The tabs (one cabinet, or a stack of them); enclosure type and its editor, preset (Cabinet
-  // tab only); file, private designs, undo and help.
+  // tab only); file, private designs, undo, help and the documentation.
   import privateDesigns from "virtual:private-designs";
 
   import { library, userTypes } from "../lib/enclosures.svelte";
@@ -13,8 +13,9 @@
   let {
     tab = $bindable(),
     onhelp,
+    ondocs,
     onedit,
-  }: { tab: "cabinet" | "stack"; onhelp: () => void; onedit: (id: string | null) => void } = $props();
+  }: { tab: "cabinet" | "stack"; onhelp: () => void; ondocs: () => void; onedit: (id: string | null) => void } = $props();
   let error = $state("");
 
   const schema = $derived(schemaOf(app.project.enclosure, app.project.sources));
@@ -130,6 +131,7 @@
   <span class="file muted">{title}</span>
   {#if error}<span class="error">{error}</span>{/if}
   <span class="grow"></span>
+  <button onclick={ondocs} title="The manual: every panel, the charts, the Stack tab, the enclosure language">Documentation</button>
   <button onclick={onhelp} title="How to use drevezak, what it simulates, licences">Help</button>
 </header>
 

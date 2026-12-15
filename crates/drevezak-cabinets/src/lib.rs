@@ -26,6 +26,8 @@ mod wedge;
 mod x1;
 
 #[cfg(test)]
+mod reference;
+#[cfg(test)]
 mod tests;
 
 pub use build::{

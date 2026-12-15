@@ -45,9 +45,14 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
 
       - name: Solver
         run: node scripts/build-wasm.mjs
+      - name: Documentation
+        run: node scripts/build-docs.mjs
       - name: Frontend
         working-directory: app
         # relative asset paths: the site lives under /drevezak/, or at a custom domain's root

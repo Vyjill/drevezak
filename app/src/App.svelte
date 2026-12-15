@@ -4,6 +4,7 @@
   // placed together and their sound field (StackView). Everything derives from `app.project`.
   import Charts from "./components/Charts.svelte";
   import Diagram from "./components/Diagram.svelte";
+  import Documentation from "./components/Documentation.svelte";
   import DrivePanel from "./components/DrivePanel.svelte";
   import DriverPanel from "./components/DriverPanel.svelte";
   import EnclosureEditor from "./components/EnclosureEditor.svelte";
@@ -22,6 +23,7 @@
 
   let toolbar: Toolbar;
   let help = $state(false);
+  let docs = $state(false);
   /** The enclosure editor: closed (undefined), on a new type (null), or on a user type. */
   let editing = $state<string | null | undefined>(undefined);
   let view = $state<"diagram" | "3d">("diagram");
@@ -56,7 +58,7 @@
   });
 
   function keys(e: KeyboardEvent) {
-    // a dialog (help, the enclosure editor) handles its own keys
+    // a dialog (help, the documentation, the enclosure editor) handles its own keys
     if (document.querySelector("dialog[open]")) return;
     const typing = e.target instanceof HTMLInputElement && e.target.type !== "range" && e.target.type !== "checkbox";
     if (!(e.ctrlKey || e.metaKey)) return;
@@ -76,7 +78,7 @@
 <svelte:window onkeydown={keys} onbeforeunload={(e) => app.dirty && e.preventDefault()} />
 
 <div class="shell">
-  <Toolbar bind:this={toolbar} bind:tab onhelp={() => (help = true)} onedit={(id) => (editing = id)} />
+  <Toolbar bind:this={toolbar} bind:tab onhelp={() => (help = true)} ondocs={() => (docs = true)} onedit={(id) => (editing = id)} />
   {#if tab === "stack"}
     <StackView />
   {:else}
@@ -113,6 +115,7 @@
 </div>
 
 {#if help}<Help onclose={() => (help = false)} />{/if}
+{#if docs}<Documentation onclose={() => (docs = false)} />{/if}
 {#if editing !== undefined}<EnclosureEditor id={editing} onclose={() => (editing = undefined)} />{/if}
 
 <style>

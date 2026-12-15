@@ -1,0 +1,114 @@
+# The model
+
+What drevezak simulates, how, and where it stops being right. For anyone deciding how far to trust a curve, or comparing with another simulator. The formulas, and every step from a design to its charts, are in [The mathematics](../math/index.md).
+
+## In one paragraph
+
+A cabinet is an acoustic network: nodes hold pressures, elements carry air flows between them. Chambers are lumped volumes; ducts and tapered segments are exact tubes, so their pipe resonances show; openings radiate as flanged pistons into half-space; drivers follow the Thiele-Small model. The network is solved exactly at each frequency, small-signal and linear, in about a millisecond for 500 frequencies.
+
+## The network
+
+Every element carries one flow (m³/s, rms). The acoustic diagram draws them.
+
+| Element | Model |
+|---|---|
+| Chamber | A lumped compliance, V / (ρc²): one pressure throughout, no standing waves inside |
+| Branch | Resistance, mass and compliance in series: a leak, a vent loss, a passive radiator's membrane |
+| Duct | An exact lossless tube (a transmission line), its length and area as given |
+| Par segment | An exact tube whose area changes linearly along its length (a 2D wedge), solved with Bessel functions |
+| Radiator | One or more flanged pistons of the opening's area, radiating into half-space |
+| Driver | Thiele-Small, with Le as a plain inductor; several in parallel are one element |
+
+Air: density ρ = 1.205 kg/m³, speed of sound c = 343 m/s.
+
+**Exact tubes, not lumped masses.** A duct is solved as a tube, not as a mass of air. A port therefore shows its pipe resonances, and a long line its quarter-wave ones; a tube that is a half-wavelength long, where a lumped model fails, is handled too.
+
+## Drivers
+
+drevezak turns the datasheet's Fs, Qes, Qms, Vas, Sd and Re into the driver's moving mass, compliance, force factor and mechanical resistance, so the simulated driver reproduces those values exactly. Le is a plain inductor.
+
+- **Excursion** is the cone's peak travel: √2 × the rms.
+- **The thermal limit** is the SPL at the rated power Pe, taken as √(Pe · Re) volts on one driver.
+- **The Xmax limit** is the SPL at which the cone first reaches Xmax.
+
+## Radiation
+
+- **Every opening is a flanged piston** of its area, radiating into half-space: as if mounted in an infinite wall, here the ground. Its radiation mass is the opening's outer end correction.
+- **SPL is at 1 m in half-space**, all openings summed as if they sat at one point, with their phases. Power is each opening's radiated power, as the SPL it would give at 1 m.
+
+## End corrections
+
+A port's air moves as if the port were longer than it is: each end adds a correction.
+
+- **The duct gets the inner end only**: 0.614 · a, a being the opening's radius (an unflanged end).
+- **The radiator is the outer end.** A flanged piston's radiation mass is already the outer correction, (8 / 3π) · a.
+- **Tunings and port lengths** use L + 0.614 · a + (8 / 3π) · a, so the length the read-outs give is the length to cut.
+
+Adding a flanged correction to the duct while also radiating from a piston would count the outer end twice: the simulated tuning would then sit below the one computed for the port.
+
+## Losses
+
+Both follow Small's definitions, at fB, the tuning of the vented chamber concerned:
+
+| Loss | Element | Value |
+|---|---|---|
+| Leakage, Ql | A resistance from each vented chamber to the outside | R = Ql / (2π fB · C), C = V / (ρc²) |
+| Vent loss, Qp | A resistance in series before each vent's duct | R = 2π fB · M / Qp, M = ρ · L_eff / S, L_eff with both end corrections |
+
+- Defaults: Ql = 7, Qp = 100. Both can be turned off. See [Drive, range and losses](../cabinet/drive.md#losses).
+- **Sealed chambers** get no leakage: they are airtight by design.
+- **Chambers built of tapered segments** (the centre and cone chambers of the mirrored double X1, the MTB and the F1) get none either.
+- **Folded rear-loaded horn**: leakage on the rear chamber and a loss at the line's throat, both at the chamber's resonance with the line, M being the mass of the whole line.
+- **Split-path paraflex**: leakage on the cone chamber and a loss at the long path's start, at the chamber's resonance with that path; a loss at the bay's start, at the short path's quarter wave.
+
+## Arrays of cabinets
+
+The **Cabinets** count builds one network for the whole array, as if the cabinets were packed together:
+- chamber volumes, duct areas and driver counts × n;
+- radiators × n, each its own opening;
+- **joined openings** (full-width slots and mouths) become one opening of n times the area, since packed cabinets merge them. Its outer end correction grows with it, so its tuning drops a little: tunings in the read-outs are the array's.
+
+SPL, power, excursion and air velocity are then the array's; impedance is one cabinet's, as its amplifier channel sees it.
+
+## Drive
+
+**Volts** are at each cabinet's terminals. **Watts into Re** become V = √(P · Re / n), n drivers per cabinet in parallel.
+
+## Floors
+
+When a volume, area or length closes up to nothing, the solver floors it (0.1 L, 0.1 cm², 0.1 mm) so that the network still solves, and a warning says why. The curves of such a design mean little.
+
+## The stack's sound field
+
+In the Stack tab:
+- **Each design is solved alone**, as one cabinet, at its drive level.
+- **Each opening is a monopole**, a point source of its flow, at its place in its cabinet: p = jωρ · U · e^(−jkr) / (4πr).
+- **Rigid ground**: each source adds its mirror image under the ground. A cabinet on the ground then gives, at 1 m, the half-space pressure the Cabinet tab charts.
+- **Filters** multiply each cabinet's flows by their response. The network is linear, so this is exact without solving again. They are analog prototypes, which a 48 kHz DSP matches at bass frequencies.
+- **Mics** leave out the time of flight from the nearest sounding opening in their phase and group delay.
+
+Not modelled: coupling between cabinets (exact for direct radiators; approximate for horns and large mouths, whose loading changes when they are packed), directivity, the cabinets' shadow and diffraction, air absorption, soft grounds (grass, loose earth) whose reflection depends on frequency and angle.
+
+## Rooms
+
+A room is a closed box with rigid walls, made lossy:
+- **The field is a sum of the room's modes**, each excited by every source and heard at every point.
+- **Absorption**: each surface's coefficient α becomes a small wall admittance, α / 8, which damps every mode (Morse's first-order perturbation). Oblique modes then decay as Sabine's formula says. Valid while α stays below about 0.3; α does not depend on frequency.
+- **Convergence near sources**: each mode is weighted so that every source becomes a small Gaussian blob, then that weighting is divided back out. On the maps, the result is exact from about 0.75 m off a source.
+- Checked against image sources, within 0.05 dB.
+- **Reverberation time** is Sabine's; the **Schroeder frequency** 2000 · √(T / V).
+
+The cabinets neither shadow nor scatter, and the room does not load them: each design is solved in the open, then placed in the room.
+
+## Limits
+
+drevezak is meant for the bass, where cabinets are small against the wavelength. What it leaves out matters more as frequency rises:
+- **Standing waves inside chambers**: chambers are lumped. Above the frequency whose half-wavelength fits the box's longest inside dimension, the real cabinet has resonances the model has not.
+- **Cone breakup** and the cone's own directivity.
+- **The voice coil's lossy inductance**: a plain Le makes the top end fall too fast.
+- **Interference between openings** in the Cabinet tab, which sums them at one point; the Stack tab places them.
+- **Baffle diffraction**: the Cabinet tab radiates into half-space, as if the cabinet were on the ground against an infinite wall.
+
+And at any frequency:
+- **Small signal, linear**: no port compression, no suspension or motor non-linearity, no power compression. Max SPL is the linear limit.
+- **Lossless tubes**: no friction along ducts, no stuffing or absorption inside, no cabinet-wall vibration.

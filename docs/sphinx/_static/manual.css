@@ -1,0 +1,20 @@
+/* Tables fit the content width and wrap; long code in cells does not stretch them. */
+article table.docutils { width: 100%; }
+article table.docutils td, article table.docutils th { vertical-align: top; }
+article table.docutils td code { white-space: normal; word-break: break-word; }
+
+/* Screenshots: a hairline, so light pages do not melt into the background. */
+figure img { border: 1px solid var(--color-background-border); border-radius: 4px; }
+
+/* Definition lists (glossary, language reference): terms stand out, entries breathe. */
+dl.simple > dt, dl.myst > dt { font-weight: 600; }
+dl.simple > dd, dl.myst > dd { margin-bottom: 0.6em; }
+
+/* The app's icon is the logo: keep it small, so the navigation starts high. */
+.sidebar-logo { max-width: 72px; }
+.sidebar-logo-container { margin: 1rem 0 0.5rem; }
+
+/* Mathematics pages: a formula wider than the page scrolls instead of being cut; plots on a white
+   card, so their black text stays readable in the dark theme. */
+mjx-container[display="true"] { overflow-x: auto; overflow-y: hidden; max-width: 100%; padding: 2px 0; }
+div.cell_output img { background: #fff; border-radius: 4px; }

@@ -1,0 +1,9 @@
+{
+  "name": "drevezak-manual",
+  "private": true,
+  "license": "MIT-0",
+  "description": "What the user manual ships from npm: MathJax, which draws the formulas of the mathematics pages offline. scripts/build-docs.mjs installs it.",
+  "dependencies": {
+    "mathjax": "3.2.2"
+  }
+}

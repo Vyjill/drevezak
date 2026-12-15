@@ -1,0 +1,55 @@
+# Section, read-outs and warnings
+
+How to choose an enclosure type, set its parameters, shape it by its handles, and read what it reports. For anyone designing a cabinet in the Cabinet tab.
+
+## Enclosure type
+
+Pick it in the toolbar's **Enclosure** menu. The built-in types come in two families:
+
+| Family | Types | You set |
+|---|---|---|
+| Volume-first | Sealed, vented, 4th- and 6th-order bandpass | Net volumes and tunings, as in WinISD or Hornresp. drevezak derives the box's dimensions from adjustable proportions, so the section and the 3D view still show a real box. Ports are round. |
+| Dimension-first | Folded rear-loaded horn, split-path paraflex, X1, mirrored double X1, MTB, F1 | Dimensions. Their shape defines them; volumes and tunings are read-outs. |
+
+Your own types, written in the [enclosure editor](../editor/index.md), appear under **Yours** in the same menu.
+
+The project keeps one set of values per type: switching to another type and back loses nothing. See [Enclosure types](../enclosures/index.md) for each type's parameters.
+
+## Parameters and presets
+
+The left panel lists the type's parameters, in groups. Each has:
+- a **label**: hover it, or the **?** next to it, for what the parameter does;
+- a **slider**, within the parameter's range;
+- a **typed value**, in the unit shown (mm, L, Hz, %, °). Typed values are not held to the slider's range: stay within it unless you know what the type does beyond.
+
+A slider drag, a typed value or a handle drag is one step for **Undo**.
+
+**Load preset…** in the toolbar sets every parameter of the type at once. Each type has at least one preset, its defaults.
+
+## The section and its handles
+
+The section draws one cabinet to scale, panels at their real thickness. Its caption says how it is drawn: most types as a side section, the mirrored double X1 as a front section, the MTB, the F1 and the paraflex seen from above.
+
+| Colour | Is |
+|---|---|
+| Light blue | Air on the cone side of the drivers (front air) |
+| Green | Air on the magnet side (rear air) |
+| Orange | Air in ports, slots and lines |
+| Wood | Panels |
+| Gray | Inner walls |
+| Red | A panel or wall a warning is about |
+| Red and dark shapes | Drivers: basket, magnet, cone |
+
+**Handles** are the red dots. Drag one to reshape the cabinet; hover it for what it moves. Some move along one axis only. A handle moves every parameter it controls at once, and keeps the cabinet consistent: dragging the end of the X1's slope also moves the bottom duct's inner corner. The parameters stay within their ranges.
+
+**Hover a part** (a chamber, a port, a driver) to light up the elements that simulate it in the acoustic diagram, and the part in the 3D view. See [Linked views](views.md#linked-views).
+
+## Read-outs and warnings
+
+The row under the views reports the design, live:
+- **Read-outs**: inside and outside sizes, net volumes, tunings, port and line lengths, and the drive per cabinet (volts, and watts into Re). Each type has its own; see [Enclosure types](../enclosures/index.md).
+- **Warnings**, with a red **!**: things that make the cabinet impossible or unwise to build, such as a driver that does not fit its baffle, a port longer than the box is deep, or a volume closed up to nothing. The section draws the part concerned in red when it can.
+
+Warnings never stop the simulation. Where a volume or area has closed up, the solver floors it (0.1 L, 0.1 cm², 0.1 mm) so that the network still solves, and a warning says why.
+
+**"Cannot solve: …"** means the network itself has no solution. The charts then go blank, and the message names the problem. See [Troubleshooting](../reference/troubleshooting.md).

@@ -1,5 +1,6 @@
-// Removes what `make distclean` adds to `make clean`: the npm packages, and the Python leftovers
-// (the extension module `maturin develop` puts in python/drevezak, bytecode and pytest caches).
+// Removes what `make distclean` adds to `make clean`: the npm packages (the app's and the manual's),
+// the documentation's venv, and the Python leftovers (the extension module `maturin develop` puts
+// in python/drevezak, bytecode and pytest caches).
 // Node rather than sh so that it runs on Windows too.
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -21,6 +22,8 @@ function* pycaches(dir) {
 const solver = join(root, "python", "drevezak");
 const doomed = [
   join(root, "app", "node_modules"),
+  join(root, "docs", "sphinx", ".venv"),
+  join(root, "docs", "sphinx", "node_modules"),
   join(root, ".pytest_cache"),
   ...readdirSync(solver).filter((f) => /^_solver\..*\.(so|pyd)$/.test(f)).map((f) => join(solver, f)),
   ...pycaches(root),

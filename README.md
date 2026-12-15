@@ -12,19 +12,22 @@ A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyo
 | Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, folded rear-loaded horn, split-path paraflex, X1, mirrored double X1, MTB, F1. The custom types match the prototypes; the horn and the paraflex have none. |
 | Enclosure language | `crates/drevezak-lang` | Every built-in type is written in it (`enclosures/*.dvz`) and checked against its Rust type; the app still runs the Rust types. Write your own in the app's editor. Design and status: [docs/enclosure-language.md](docs/enclosure-language.md). |
 | App | `app/` (Svelte + Vite), `app/src-tauri` (Tauri v2) | v1 built, plus a Stack tab (open field or a box room, filters and mute per cabinet). Plan and decisions: [docs/gui-v1.md](docs/gui-v1.md). |
+| Documentation | `docs/sphinx` (Sphinx, MyST, Furo) | The user manual, shipped in the app: Documentation, in the toolbar. Reference pages generated from the code. |
 | Prototypes | `prototypes/` (numpy, PySide6) | Numerical reference: `tests/` checks the solver against them. |
 
 ## Run the app
 
 The web version, built from `main` once CI passes: https://vyjill.github.io/drevezak/. It is the same app, with the browser in place of the desktop shell (see below for where it keeps your data).
 
-To build it yourself, you need Node 22, Rust and GNU make, plus the WASM setup below.
+To build it yourself, you need Node 22, Rust, Python ≥ 3.10 (for the documentation) and GNU make, plus the WASM setup below.
 - Linux: Tauri also needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-dev`).
 - Windows: Rust's MSVC toolchain (Visual Studio Build Tools). GNU make from Scoop (`scoop install make`) or Chocolatey (`choco install make`); it works from cmd, PowerShell or Git Bash.
 
 ```sh
+make help                      # every target, with what it does (also plain `make`)
 make gui                       # the desktop app: app/src-tauri/target/release/drevezak-app (.exe on Windows)
 make web                       # the same app in a browser, at http://localhost:5173 (Ctrl+C stops it)
+make docs                      # the documentation alone, into app/public/docs (gui and web build it too)
 make clean                     # removes the build outputs (keeps app/node_modules)
 make distclean                 # also app/node_modules and Python leftovers: back to a fresh clone
 ```
@@ -33,6 +36,7 @@ On Linux, `make gui` finds Node 22 in nvm even when nvm is not loaded in the she
 
 ```sh
 make wasm                      # the solver, as the npm package the app imports
+make docs                      # the documentation, which the app serves at docs/index.html
 cd app && npm install
 npm run dev                    # in a browser: http://localhost:5173
 npm run tauri dev              # as the desktop app, reloading live
@@ -44,7 +48,8 @@ In the app:
 - Shape the cabinet with the sliders, typed values or the red handles on the section. Read-outs, warnings, acoustic diagram, 3D view and charts follow live.
 - Hover a part of the section to light up the elements that simulate it in the acoustic diagram, and the part in 3D; hover a diagram element for the reverse.
 - Any chart opens full screen (its corner button, or a double-click) and stays live: drag a box to zoom, wheel to zoom the frequency (Shift: the level), right-drag to pan, double-click to fit, Esc to close.
-- Snapshots keep a design's curves on the charts while you change it. Help (toolbar) covers the rest.
+- Snapshots keep a design's curves on the charts while you change it.
+- Documentation (toolbar) opens the manual: every panel, the charts, the Stack tab, the enclosure language, the model and its limits. Help is a one-page summary.
 - The Stack tab places cabinets together, of the current design, of any built-in type's preset, or of copies of others. Drag them in the front view (faces snap together; arrows nudge, R rotates), set exact positions, setbacks, facings, rotations, gaps, filters and mutes on the left. The map below shows their sound field from above at one frequency, on a plane whose height you choose, over a rigid ground, in free field or in a closed box room; hover it for the level. Mics (double-click the map) chart the SPL, phase and group delay where they stand. Maps and mics are computed on background threads (Web Workers).
 - New enclosure… (toolbar) opens the enclosure editor: write a cabinet in the description language, starting from a template or from a built-in type ("Built-in: …"), with the section, 3D view and acoustic diagram updating as you type. The declaration under the cursor lights up in every view; hovering the preview marks a part's declaration, and a click jumps to it. The editor completes names, fields, units and arguments (Ctrl+Space), shows a function's arguments on `(` (Ctrl+Shift+Space to reopen), and shows docs and current values on hover. Save adds it to the Enclosure menu, under "Yours"; Edit enclosure… reopens it. A copy of a built-in type needs its own id before it can be saved.
 
@@ -70,14 +75,17 @@ crates/drevezak-py/     PyO3 bindings, built by maturin as drevezak._solver
 python/drevezak/        the Python package (scripting, notebooks, tests)
 app/                    the frontend (Svelte 5, TypeScript, uPlot, three.js)
 app/src-tauri/          the desktop shell; outside the Cargo workspace, own Cargo.lock
-Makefile                make gui, web, wasm, clean, distclean; runs on Linux and Windows
+Makefile                make gui, web, wasm, docs, screenshots, clean, distclean; Linux and Windows
 scripts/build-wasm.mjs  builds crates/drevezak-wasm/pkg, an ES module the frontend imports (make wasm)
+scripts/build-docs.mjs  builds docs/sphinx into app/public/docs, in its own venv (make docs)
 scripts/notices.sh      third-party licence notices for the installers (cargo-about)
-.github/workflows/      ci.yml: every check below; release.yml: installers on a v* tag
+.github/workflows/      ci.yml: every check below; release.yml: installers on a v* tag; pages.yml: the web version
 tests/                  solver vs prototypes, every cabinet × driver × 1/2/4 cabinets
 prototypes/             the numpy simulators: see prototypes/README.md
 docs/                   gui-v1.md: the GUI plan; enclosure-language.md: the language;
                         transparent-front.md: infinity-mirror build notes
+docs/sphinx/            the user manual (MyST pages); math/: executed notebooks;
+                        _generated/: reference pages and the app's numbers, from the code
 ```
 
 ## Build and test
@@ -101,7 +109,7 @@ Then:
 
 ```sh
 make wasm
-node --test crates/drevezak-wasm/tests/*.test.mjs   # WASM vs native, enclosure types, errors, memory
+node --test crates/drevezak-wasm/tests/*.test.mjs   # WASM vs native, enclosure types, errors, memory, the manual's numbers
 ```
 
 **Python**, in a venv:
@@ -113,10 +121,21 @@ maturin develop --release             # builds and installs drevezak into the ve
 pytest                                # solver vs prototypes (210 cases)
 ```
 
+**Documentation.** The manual's pages are `docs/sphinx/**/*.md`, MyST Markdown. Two kinds are checked against the code:
+- **Reference pages** (each enclosure type's parameters, presets, handles and network; the drivers; the language) are generated into `docs/sphinx/_generated`: `cargo test` rewrites the stale ones and fails.
+- **The math pages** (`docs/sphinx/math/`) are notebooks the build runs. They compare their own computations with the app's numbers in `_generated/math/*.json`, which `node --test crates/drevezak-wasm/tests/manual.test.mjs` rewrites when stale, and fails. That test also checks the numbers the first-design tutorial quotes.
+
+Commit the rewritten files. Other hand-written pages are not checked: update them with the app.
+
+```sh
+make docs                             # -W: a warning fails the build; runs the math notebooks
+make screenshots                      # retake docs/sphinx/_static/screenshots, then look at them
+```
+
 **App:**
 
 ```sh
-cd app && npm run check && npm run build   # types, then the production bundle
+cd app && npm run check && npm run build   # types, then the production bundle (needs make docs first)
 ```
 
 After changing Rust code, rebuild before testing (`make wasm`, `maturin develop --release`). Regenerate the references, both from the Python venv:

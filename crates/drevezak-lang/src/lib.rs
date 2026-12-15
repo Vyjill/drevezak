@@ -32,6 +32,8 @@ mod value;
 #[cfg(test)]
 mod parity;
 #[cfg(test)]
+mod reference;
+#[cfg(test)]
 mod tests;
 
 use drevezak_cabinets::{Build, Drive, DriverSpec, Losses, Schema, Values, builtin_drivers};

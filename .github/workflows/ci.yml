@@ -1,4 +1,5 @@
-# The checks from CLAUDE.md, on every push and pull request: Rust, WASM, Python, frontend.
+# The checks from CLAUDE.md, on every push and pull request: Rust, WASM, Python, documentation,
+# frontend.
 name: ci
 on:
   push:
@@ -43,6 +44,8 @@ jobs:
           pip install maturin pytest scipy
           maturin develop --release
           pytest
+      - name: Documentation
+        run: node scripts/build-docs.mjs
       - name: Frontend
         working-directory: app
         run: |

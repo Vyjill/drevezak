@@ -1,0 +1,176 @@
+// The user manual's numbers, from the same calls the app makes. Run after make wasm:
+//     node --test crates/drevezak-wasm/tests/*.test.mjs
+// - docs/sphinx/_generated/math/*.json: what the mathematics notebooks recompute and check
+//   themselves against. Like the reference pages cargo test writes, a stale file is rewritten,
+//   then the test fails: check the diff, rebuild the docs (the notebooks must still agree), commit.
+// - The numbers the hand-written pages quote: a test fails when the app no longer gives them.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { test } from "node:test";
+
+import {
+  builtinDrivers,
+  enclosureTemplates,
+  enclosureTypes,
+  evaluate,
+  initSync,
+  roomAcoustics,
+  stackCabinets,
+  stackField,
+  stackResponse,
+} from "../pkg/drevezak_wasm.js";
+
+initSync({ module: readFileSync(new URL("../pkg/drevezak_wasm_bg.wasm", import.meta.url)) });
+const docs = new URL("../../../docs/sphinx/", import.meta.url);
+const vented = enclosureTypes().find((t) => t.id === "vented");
+const driver = builtinDrivers()[0];
+
+/** The app's default frequency range: 10 to 500 Hz, 72 points per octave. */
+const DEFAULT_RANGE = { min: 10, max: 500, points: Math.round(72 * Math.log2(500 / 10)) };
+
+/** Returns a new project's Vented box, `values` changed, at drive `drive`. */
+function project(values = {}, drive = { mode: "volts", level: 2.83, cabinets: 1 }) {
+  return {
+    enclosure: "vented",
+    values: { ...vented.presets[0].values, ...values },
+    driver,
+    drive,
+    losses: { ql: 7, qp: 100 },
+    frequencies: DEFAULT_RANGE,
+  };
+}
+
+/** Returns `x` as plain JSON values: typed arrays as arrays, numbers to 12 significant digits. */
+function plain(x) {
+  if (typeof x === "number") return Number.isFinite(x) ? Number(x.toPrecision(12)) : null;
+  if (ArrayBuffer.isView(x) || Array.isArray(x)) return Array.from(x, plain);
+  if (x && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, plain(v)]));
+  return x;
+}
+
+/** Returns `x` as JSON, an object per line down to `depth`, arrays of numbers on one line. */
+function json(x, depth = 0) {
+  const pad = "  ".repeat(depth + 1);
+  if (Array.isArray(x) && x.some((v) => v !== null && typeof v === "object")) {
+    return `[\n${x.map((v) => pad + json(v, depth + 1)).join(",\n")}\n${"  ".repeat(depth)}]`;
+  }
+  if (x && typeof x === "object" && !Array.isArray(x)) {
+    const lines = Object.entries(x).map(([k, v]) => `${pad}${JSON.stringify(k)}: ${json(v, depth + 1)}`);
+    return `{\n${lines.join(",\n")}\n${"  ".repeat(depth)}}`;
+  }
+  return JSON.stringify(x);
+}
+
+/** The Cabinet tab at the defaults: inputs, network and every chart. */
+function cabinetData() {
+  const p = project();
+  const ev = evaluate(p);
+  assert.equal(ev.error, null);
+  return { project: p, voltage: ev.voltage, network: ev.network, readouts: ev.readouts, charts: ev.charts };
+}
+
+/** A stack of four default Vented boxes: inputs, placed openings, a map and mics outdoors and in a room. */
+function stackData() {
+  const design = { ...project(), frequencies: { min: 20, max: 200, points: 80 } };
+  // the network the stack solves: the built-in type's port to the language, for one cabinet
+  const port = enclosureTemplates().find((t) => t.name === "Built-in: Vented (bass reflex)");
+  const ported = evaluate({ ...design, source: port.source });
+  assert.equal(ported.error, null);
+  const filters = {
+    highpass: { kind: "butterworth", order: 2, frequency: 30 },
+    lowpass: { kind: "linkwitz-riley", order: 4, frequency: 100 },
+  };
+  const placements = [
+    { design: 0, x: -0.6, y: 0, setback: 0, reversed: false, rotation: 0, ...filters, muted: false },
+    { design: 0, x: 0, y: 0, setback: 0, reversed: false, rotation: 0, ...filters, muted: false },
+    { design: 0, x: -0.37, y: 0.73, setback: 0, reversed: false, rotation: 1, ...filters, muted: false },
+    {
+      design: 0, x: -0.3, y: 0, setback: 1, reversed: true, rotation: 0,
+      highpass: null, lowpass: { kind: "butterworth", order: 4, frequency: 80 }, muted: false,
+    },
+  ];
+  const room = {
+    x: [-8, 8], z: [-2, 18], height: 6, rotation: 10,
+    absorption: { floor: 0.02, ceiling: 0.15, left: 0.15, right: 0.15, front: 0.15, back: 0.15 },
+  };
+  const plane = { frequency: 63, height: 1.2, ground: "rigid", x: [-15, 15], z: [-7.5, 30], nx: 40, nz: 50 };
+  const roomPlane = { ...plane, ground: room, x: room.x, z: room.z, nx: 32, nz: 40 };
+  const mics = [[0, 1.2, 10], [10, 1.2, 0], [0, 1.2, -10]];
+  const roomMics = [[0, 1.2, 10], [6, 1.2, 4]];
+  const designs = [design];
+  return {
+    designs,
+    voltage: ported.voltage,
+    network: ported.network,
+    cabinets: stackCabinets(designs),
+    placements,
+    map: { plane, ...stackField(designs, placements, plane) },
+    mics: {
+      at: mics,
+      rigid: stackResponse(designs, placements, mics, "rigid", design.frequencies),
+      none: stackResponse(designs, placements, mics, "none", design.frequencies),
+    },
+    room: {
+      box: room,
+      acoustics: roomAcoustics(room),
+      map: { plane: roomPlane, ...stackField(designs, placements, roomPlane) },
+      mics: { at: roomMics, ...stackResponse(designs, placements, roomMics, room, design.frequencies) },
+    },
+  };
+}
+
+test("the data of the mathematics notebooks are up to date", () => {
+  const dir = new URL("_generated/math/", docs);
+  mkdirSync(dir, { recursive: true });
+  const stale = [];
+  for (const [name, data] of [["cabinet.json", cabinetData()], ["stack.json", stackData()]]) {
+    const file = new URL(name, dir);
+    const text = json(plain(data)) + "\n";
+    let old = "";
+    try {
+      old = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+    } catch {}
+    if (old !== text) {
+      writeFileSync(file, text);
+      stale.push(name);
+    }
+  }
+  assert.deepEqual(stale, [], "rewrote stale files in docs/sphinx/_generated/math: check them, run make docs, commit them");
+});
+
+test("the first-design tutorial quotes the app's numbers", () => {
+  const page = readFileSync(new URL("getting-started/first-design.md", docs), "utf8");
+  const quotes = (text) => assert.ok(page.includes(text), `first-design.md should say: ${text}`);
+  const v = vented.presets[0].values;
+  quotes(`The defaults are a ${v.volume * 1e3} L box tuned to ${v.fb} Hz with two ${v.port_d * 1e3} mm ports.`);
+  assert.equal(v.ports, 2);
+  const port = (ev) => ev.readouts.find((r) => r.label === "Port").value.match(/(\d+) mm long/)[1];
+  const base = evaluate(project());
+  quotes(`(${port(base)} mm here)`);
+  const low = evaluate(project({ fb: 28 }));
+  quotes(`drag **Tuning** down to 28 Hz`);
+  quotes(`the port grows to ${port(low)} mm`);
+  const bend = "Port longer than its chamber is deep: it needs a bend";
+  assert.ok(low.warnings.includes(bend) && !base.warnings.includes(bend));
+  quotes(`*${bend}*`);
+  quotes(`At the default ${project().drive.level} V`);
+  quotes(`the level to \`${driver.Pe}\` (the driver's rated power)`);
+
+  // at full power: the cone passes Xmax below the tuning, the ports pass 17 m/s around it
+  const hard = evaluate(project({}, { mode: "watts", level: driver.Pe, cabinets: 1 })).charts;
+  const below = hard.freqs.findIndex((f) => f >= 20);
+  assert.ok(hard.excursion[0][below] > 2 * driver.Xmax);
+  const vents = hard.outlets.find((o) => o.name === "port").airVelocity;
+  const at = (f) => vents[hard.freqs.findIndex((x) => x >= f)];
+  assert.ok(at(v.fb) > 17 && at(100) < 17);
+
+  // a bigger box goes deeper: lower −6 dB point
+  const f6 = (c) => c.freqs[c.spl.findIndex((l) => l > c.spl[c.freqs.findIndex((f) => f >= 100)] - 6)];
+  assert.ok(f6(evaluate(project({ volume: 0.2 })).charts) < f6(base.charts));
+});
+
+test("the drive page quotes the default read-out", () => {
+  const page = readFileSync(new URL("cabinet/drive.md", docs), "utf8");
+  const drive = evaluate(project()).readouts.find((r) => r.label === "Drive per cabinet");
+  assert.ok(page.includes(`"Drive per cabinet: ${drive.value}"`), drive.value);
+});

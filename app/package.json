@@ -32,6 +32,7 @@
     "@tauri-apps/cli": "~2.13.1",
     "@tsconfig/svelte": "^5.0.9",
     "@types/three": "^0.187.0",
+    "playwright-core": "1.66.0",
     "svelte": "^5.61.0",
     "svelte-check": "^4.8.0",
     "typescript": "~5.9.3",

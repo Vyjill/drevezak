@@ -5,7 +5,7 @@ drevezak 1
 ## vented by a slot.
 enclosure mirrored "Mirrored double X1 (reversed horn)"
 
-view "Front section: the mouth is the open bottom between the baffles"
+view "Front section: the mouth is the open bottom between the baffles" front out
 
 group "Outer box"
 ## Internal width.
@@ -78,6 +78,7 @@ line stub = throat -> par(inner(yd) * depth, inner(height) * depth, height - yd,
   shape poly((-top, height), (top, height), centre, mirror(centre))
   fill "front"
 line taper = throat -> par(inner(yd) * depth, inner(0) * depth, yd, label="taper") -> open "mouth"
+  at (0, 0)
   shape poly(mirror(centre), centre, (bot, 0), (-bot, 0))
   fill "front"
 

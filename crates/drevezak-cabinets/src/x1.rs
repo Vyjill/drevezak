@@ -8,7 +8,7 @@
 //! between drivers); slot end corrections stay those of one driver's width.
 
 use crate::Enclosure;
-use crate::build::{Build, Drive, Handle, HandleAxis, Losses, Mount, Net, Section, ShapeKind, Text, Vent};
+use crate::build::{Build, Drive, Front, Handle, HandleAxis, Losses, Mount, Net, Section, ShapeKind, Text, Vent};
 use crate::build::{drive_readout, hz, litres, readout};
 use crate::driver::{DriverSpec, Mounting};
 use crate::geometry::{P, add, body_points, driver_shapes, mul, norm, rect, shape, shoelace, sub};
@@ -203,6 +203,7 @@ fn section(g: &Geometry, m: &Mounting, drivers: u32, warn: bool) -> Section {
         depth: g.width * f64::from(drivers),
         bounds: [-0.05, -0.09, l + 0.08, h + 0.04],
         plan: false,
+        front: Front::Right,
     }
 }
 

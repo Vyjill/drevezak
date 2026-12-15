@@ -1,39 +1,34 @@
 # TODO, reshaped
 
-`TODO.md` turned into work items: the goal, what exists today, the steps, the decisions still open, and the pitfalls. Written 2026-12-14 against the v1 code. Once an item is decided, it moves into a plan doc (`docs/gui-v2.md` or similar) and its decision log.
+The open work from `TODO.md`, as work items: the goal, what exists today, the steps, the decisions still open, and the pitfalls. Done items are removed (2026-12-15); what they decided lives in `docs/gui-v1.md` and `docs/enclosure-language.md`. Item numbers are kept from the first version, so older references still hold.
 
 ## Overview
 
 | # | Item | Rough size | Depends on |
 |---|---|---|---|
 | 1 | Smaller app download | Hours | — |
-| 2 | Full-screen charts with zoom and pan | Done 2026-12-14 | — |
-| 3 | Paraflex enclosures (no Y matrix needed) | Split-path type done 2026-12-14; other layouts open | — |
-| 4 | Enclosure language: design doc | Done 2026-12-14 | 3: the language must express it |
-| 5 | Enclosure language: interpreter, built-in types ported | Done 2026-12-15: all ten types ported and checked; the app still runs the Rust types | 4 |
-| 6 | Enclosure editor in the app | Done 2026-12-15: completions, parameter hints, hover docs, linked views | 5; 1 (lazy loading) |
-| 7 | Stacks: arrays, DSP, sound field, ground, rooms | Weeks, in six phases | 5 (radiator positions in user types) |
-
-Items 1 and 2 are independent quick wins. Items 3–6 change the architecture: the enclosure types stop being Rust code. Item 7 adds a second kind of document, the stack, built from cabinet projects.
+| 2 | Full-screen section, diagram and 3D; PNG export | Hours | — |
+| 3 | Paraflex: other layouts, and the diagram's loops | Days | — |
+| 5 | Enclosure language: switch the app to it | Days | your decision on the Rust types |
+| 7 | Stacks: arrays, DSP, sound field, ground, rooms | Weeks, in six phases; open field done | — |
 
 ---
 
 ## 1. Smaller app download
 
-**Goal:** smaller installers, and a faster start.
+**Goal:** smaller installers and web download, and a faster start.
 
-**Today** (`app/dist`, measured):
+**Today** (`app/dist`, measured 2026-12-15):
 
 | Asset | Raw | gzip |
 |---|---|---|
-| JS bundle (Svelte, uPlot, three.js, app) | 749 KB | 207 KB |
-| WASM solver | 533 KB | 165 KB |
+| JS bundle (Svelte, uPlot, three.js, app) | 772 KB | 218 KB |
+| Editor chunk (CodeMirror), loaded when the editor opens | 395 KB | 128 KB |
+| WASM solver, with the language since 2026-12-15 (533 KB before) | 1128 KB | 370 KB |
 
 **Tree-shaking already happens:** Vite's production build does it. There is nothing to switch on.
 
-**`import()` does not shrink the installer:** Tauri embeds every chunk in the binary, lazy ones included. Dynamic imports only help:
-- startup time: less JS to parse before the first paint;
-- a hosted web version, if there is one: the 3D code downloads only when needed.
+**`import()` does not shrink the installer:** Tauri embeds every chunk in the binary, lazy ones included. Dynamic imports help the startup time and the web version (GitHub Pages), which downloads a lazy chunk only when needed.
 
 **Steps, by expected gain:**
 1. Measure first: the installer's size against the Rust binary's and the assets'. For the JS, `rollup-plugin-visualizer` (MIT). For the WASM, `twiggy`.
@@ -48,48 +43,21 @@ Items 1 and 2 are independent quick wins. Items 3–6 change the architecture: t
    ```
 3. Run `wasm-opt -Oz` (binaryen) in `scripts/build-wasm.mjs`. Typical gain: 10–30 %. CI needs binaryen too.
 4. Optionally `opt-level = "s"` for the WASM build, through a custom profile. Check that a 500-frequency solve stays around 1 ms: size-optimised numeric code can be slower.
-5. Lazy-load `View3D` (three.js, most of the JS bundle) with `import()`. Later, the editor (item 6) the same way.
-
-**Decision for you:** does "sent over the internet" mean only the installers, or also a hosted web version? Step 5 matters only for the latter, and for startup time.
+5. Lazy-load `View3D` (three.js, most of the JS bundle) with `import()`, as the editor already is.
 
 ---
 
-## 2. Full-screen charts with zoom and pan
+## 2. Full-screen section, diagram and 3D; PNG export
 
-**Goal:** open one chart full screen, zoom and pan it, close it, back to the main screen.
-
-**Today** (`app/src/components/Charts.svelte`):
-- uPlot charts in a grid, cursors synced (`sync: { key: "drevezak" }`).
-- Drag-zoom disabled (`drag: { x: false, y: false }`).
-- The x range is pinned to the frequency range by a `range` function (line 213). It runs on every `setData`, so on every slider move: a zoom stored anywhere else gets reset.
-
-**Steps:**
-1. A maximise button in each chart's caption. A plain click on the chart would clash with the cursor; double-click is uPlot's "reset zoom".
-2. An overlay with one large chart: the same data, still updating live with the sliders.
-3. Zoom:
-   - box zoom: uPlot's own, with `cursor.drag` enabled;
-   - wheel zoom around the pointer, and drag to pan: a small plugin, as in uPlot's demos.
-4. Keep the zoom state in the `range` functions, so live updates do not reset it. On the log x axis, zoom and pan in log space.
-5. Reset button and double-click to fit. Esc closes.
-
-**Ideas:**
-- The same maximise for the section, the diagram and the 3D view: the mechanism is the same.
-- The PNG export planned for v1.1 fits naturally in the full-screen view.
-
-**Status (2026-12-14): done** in `Charts.svelte`, as in the steps above, with these choices:
-- The chart covers the main area, not the window: the sliders stay usable while zoomed.
-- Pan is right-drag, as in the 3D view. A drag along one axis zooms that axis only.
-- The zoom resets each time a chart opens (the open decision; say if you want it kept per chart).
-- An x zoom refits the level to the frequencies on screen.
-- Fixed on the way: uPlot's log-axis label filter assumes a vertical axis, so the frequency axes only ever labelled 10, 100, 1k. Ticks and labels are now our own: 1–9 × 10ⁿ, round steps when zoomed closer, labels placed where they fit.
-
-Not done: the same full-screen view for the section, diagram and 3D view; PNG export (v1.1).
+Full-screen charts are done (`Charts.svelte`). Left over:
+- The same full-screen view for the section, the diagram and the 3D view: the mechanism is the same.
+- PNG export (planned for v1.1). It fits naturally in the full-screen view.
 
 ---
 
-## 3. Paraflex enclosures
+## 3. Paraflex: other layouts
 
-**Goal:** simulate paraflexes. Example: the C-2D Pro 1x15 kickbin.
+**Today:** `paraflex.rs` (and `enclosures/paraflex.dvz`) is a split-path paraflex, drawn as a top view.
 
 ### What a paraflex is
 
@@ -103,14 +71,6 @@ Not done: the same full-screen view for the section, diagram and 3D view; PNG ex
 
   PH2 to PH4 move these connection points.
 
-### The C-2D Pro 1x15
-
-Second-hand facts: they come from search-engine summaries. diyaudio blocks automated reads, and the plan page needs JavaScript.
-- A Paraflex kickbin (kick-drum range, not a sub). It belongs to the "split-path symmetrical" C-2 family: C-2A (sub), C-2D (kickbin), C-2E (sub).
-- 184 L, 70–450 Hz, RCF MB15N401 recommended, needs EQ around 175 Hz.
-- A 2x15 version exists. The designer is likely HOQS: a plan titled "HOQS Paraflex Type C" exists. Not confirmed for the C-2D.
-- Dimensions: not found.
-
 ### No Y matrix needed
 
 - The junctions are nodes where three ducts meet. MNA takes any number of elements per node.
@@ -121,117 +81,24 @@ A Y or N-port element would only matter for other cases. Keep it out until one c
 - mutual radiation between nearby mouths (stacked cabinets, two mouths on one cabinet): item 7 brings it in;
 - an element measured or computed by FEM.
 
-### Status (2026-12-14)
+### Steps
 
-- **Done: `paraflex.rs`, a split-path paraflex** (the C-2 family's layout), drawn as a top view. Neutral defaults in the repo. The C-2D's dimensions live in a private project (`drevezak-private/c2d-pro-15.json`), opened from "Private designs…" in local builds.
-- **Checked against the C-2D plan** (private, in `designs/`): the type reproduces the scratch model exactly. That model sits within about 1 dB of the plan's own simulation from 50 to 250 Hz.
-
-### What is missing
-
-- **Other layouts:** PH1 to PH4 as a topology choice, in Rust or in the language of items 4–6.
-- **The diagram:** its tree layout lists loop-closing elements in an "Also connected: …" line (`Diagram.svelte:225`). In a paraflex the front and rear paths merge at S4, a loop through the driver. That merge is the design's main feature, so it needs a real drawing.
+- **Other layouts:** PH1 to PH4, now most simply as `.dvz` files.
+- **The diagram:** its tree layout lists loop-closing elements in an "Also connected: …" line (`Diagram.svelte`). In a paraflex the front and rear paths merge, a loop through the driver. That merge is the design's main feature, so it needs a real drawing.
 - **Conical or exponential segments,** if a design needs them (planned for v2). `Par` covers linear area tapers.
 
 ---
 
-## 4–6. Enclosure description language
+## 5. Enclosure language: switch the app to it
 
-**Goal:** enclosures defined as text, not Rust. Created and edited in the app, with a live preview.
+**Today:** every built-in type is written in the language (`crates/drevezak-lang/enclosures/*.dvz`) and checked against its Rust type by `parity.rs`. The editor (completions, parameter hints, hover docs, linked views) is done. The app still runs the Rust types.
 
-### What it replaces
+**Steps:**
+1. Run the built-in types from their `.dvz` files in the app and the WASM.
+2. Saved projects store `baffle_angle` in degrees (the Rust types); the language keeps radians. Convert when loading, or bump the project format.
+3. Then delete the Rust types, or keep them as a reference for a while (your decision).
 
-The `Enclosure` trait in `drevezak-cabinets` (`schema`, `build`, `drag`), one Rust file per family. The language must produce the same outputs:
-- the parameter schema (unit, range, default, help), which drives the sliders;
-- the `NetworkSpec`, which drives the solver and the diagram;
-- the section polygons with their z ranges, which drive the 2D and 3D views;
-- the handles, the read-outs and the warnings.
-
-It also changes a v1 decision: "Adding an enclosure type means writing Rust only".
-
-### Requirements (from `TODO.md`)
-
-- One description gives both the geometry and the acoustic network, with little repetition.
-- Parameters are declared in the file and editable live in the main window.
-- Typing in the left panel updates the 2D, 3D and diagram live.
-- The editor has syntax highlighting, completion, and docs on hover or when a function is typed.
-- OK saves the enclosure and returns to the main window with its sliders.
-
-### Step 4: design doc first (`docs/enclosure-language.md`)
-
-This is the first request in `TODO.md`. **Written 2026-12-14, as a proposal: see the doc.** It had to settle:
-
-- **No repetition.** Declare each acoustic element together with its shape, and derive the solver values from the shape:
-  - chamber volume = polygon area × box width;
-  - duct area and length = its channel's;
-  - Par segment = its two end sections.
-
-  Walls can be implicit: the box minus the air regions.
-
-  Strawman, only to show the principle:
-  ```
-  param depth = 600 mm [300..1200] "Inside depth"
-  chamber rear = rect(0, slot, width, depth)       # volume from the shape
-  duct port = channel(rear.left, out, h: slot)     # area and length from the shape
-  ```
-- **Modelling stays explicit.** Geometry alone cannot say whether a region is a lumped chamber, a duct or a Par segment. Today the hand-written types make that choice; the language must let the author make it.
-- **Parameters, units and expressions.** mm, L and cm² in the source; SI going to the solver.
-- **Handles.** A handle moving one parameter is easy. The X1 slope end moves two at once. A generic way: a handle is a point expression plus the parameters it sets, solved numerically (a 2-unknown Newton step).
-- **Read-outs needing the solver.** The RLH tuning solves X(f) = 1/(ωC). The language needs built-ins that call the solver.
-- **Repetition.** Folded horns have N folds, and mirrored layouts repeat. Functions, bounded loops, and a mirror operation.
-- **Versioning.** Projects store the source, with a language version line.
-- **Safety.** Shared enclosure files are code. No I/O, and evaluation bounded by a step budget ("fuel"), so opening someone else's file is safe.
-- **Acceptance test.** Every current type (sealed through F1, plus the RLH) rewritten in the language reproduces `fixture.json` at today's tolerances. If one cannot be written cleanly, the design is not done.
-
-### Implementation options
-
-| Option | For | Against |
-|---|---|---|
-| Custom declarative DSL, parser in Rust (hand-written, or `chumsky`/`winnow`) | Full control of error recovery, spans, completion and hover; native syntax for units (`600 mm`) | A parser and an evaluator to write and maintain |
-| Starlark (`starlark-rust`, Apache-2.0) | Python-like; hermetic and deterministic by design; loops and functions; ships an LSP | Units and geometry only as library calls; heavier WASM; its LSP needs adapting to an in-browser API; wasm32 support not verified |
-| Rhai (MIT/Apache-2.0) | Easy to embed; runs in WASM | Little tooling for completion and hover; JS-like syntax |
-| TOML/YAML plus expression strings | No parser to write | Awkward geometry; no reuse; no editor help inside the strings |
-
-**Recommendation: a small custom DSL.** The editor features (live diagnostics, completion, hover) need spans and error recovery that you control, and the domain is small. Starlark is the fallback if general-purpose programming turns out to be necessary.
-
-### Step 5: interpreter and built-in types
-
-**Status (2026-12-15):** `crates/drevezak-lang` describes every built-in type (`enclosures/*.dvz`); `parity.rs` checks each against its Rust type (charts, read-outs, warnings, handles, section, drags). The editor offers them as "Built-in: …" templates. The app still runs the Rust types. What is in and how it differs from the design: `docs/enclosure-language.md`, "What is implemented".
-
-1. A new crate (`drevezak-lang`, MIT-0), pure Rust. It emits what the `Enclosure` trait emits today, so the bindings and the frontend change little:
-   - WASM `evaluate` takes the source instead of a type name;
-   - the Python bindings get it too, for scripting.
-2. Port the built-in types to the language. The existing fixtures become the interpreter's tests.
-
-**Decision for you:** after the port, delete the Rust types or keep them? Deleting them means one code path. Keeping them gives a reference while the language matures.
-
-### Step 6: editor and app flow
-
-**Status (2026-12-14):** built as planned below, with these choices: Save keeps the editor open; highlighting is a small JS tokenizer, not tokens from Rust; `analyze` takes no cursor yet (no completion or hover). Decisions: `docs/gui-v1.md`.
-
-**Do not write an editor from scratch.** Selection, IME, undo, accessibility and scrolling are where homemade editors fail: months of work.
-
-| Editor | Notes |
-|---|---|
-| CodeMirror 6 (MIT) | Modular: take only highlighting, autocomplete, lint and hover tooltips. That is the "VS Code-like, with just what's needed" asked for. |
-| Monaco (MIT) | VS Code's own editor. Several MB: the opposite of light. |
-
-**Recommendation: CodeMirror 6, loaded with `import()` when the editor opens.**
-
-**Language smarts come from Rust:** one stateless WASM call, `analyze(source, cursor)`, returns the diagnostics with their spans, the completions and the hover docs. The frontend stays free of language logic, as it is free of acoustics today.
-- Highlighting: a small Lezer grammar, or tokens from Rust.
-- Pitfall: two grammars drift apart. Rust tokens avoid that.
-
-**Live preview:**
-- Evaluate on each keystroke; debounce if needed.
-- On an error, keep the last valid preview and show the diagnostics. Never blank the views.
-
-**Flow:** "New enclosure" or "Edit" opens the editor view: text on the left; 2D, 3D and diagram on the right. OK saves and returns to the main window.
-
-**Storage, as for drivers:**
-- the source inside the project file, so a project stays self-contained;
-- a user library in the app-data folder.
-
-**Idea:** click an element in the diagram or the section to jump to its source line. The spans make it cheap.
+What the language still lacks (line stations, `spread`, `solve`, lambdas, the prelude, inlay values, outline, Python `from_source`, fuzzing): `docs/enclosure-language.md`, "What is implemented".
 
 ---
 
@@ -248,10 +115,15 @@ This is the first request in `TODO.md`. **Written 2026-12-14, as a proposal: see
 
 ### Today
 
-- One design at a time. The drive's cabinet count packs N identical cabinets into one network: radiator counts × N, and `joined` mouths (full-width slots) merge into one opening N times larger. That is the only coupling modelled.
-- Radiators have no position. `charts.rs`: "Outlets add as if they were at the same point". The port and cone of one vented box are summed with no path difference.
-- Every radiator is a flanged piston in half-space, and SPL is at 1 m in half-space. That half-space is the ground: the cabinet sits on rigid ground.
-- The solver already returns each radiator's complex volume velocity U(f), phase included: the field needs nothing more from the network.
+Done on 2026-12-15 (steps 1 and 2):
+- Radiator positions: `ElementSpec::Radiator.at`, set by the language (derived from drivers, vents and channels, or `at P`); `view … front DIR` maps the section to the cabinet's frame. The Rust types leave them empty, so the stack runs the built-in types through their language ports.
+- `drevezak-core::field`: monopoles, rigid-ground image or free field, map on a plane. `drevezak-cabinets::stack`: outer box, openings, placements. WASM: `stackCabinets`, `stackField`, `stackResponse` (SPL, phase and group delay at a point: the mic's back end).
+- The Stack tab: designs (live current design, copies), a front view with snapping and exact gaps, setback and facing fields, the map with frequency, height, ground and range, and up to 8 mics with SPL, phase and group delay charts (time of flight removed). Project format 3.
+- The map and the mics run on Web Workers (`app/src/lib/background.ts`); the Cabinet tab stays on the main thread.
+- Decoupled superposition only; no DSP, no band average, no mic snapshots.
+
+Still as before:
+- The Cabinet tab's charts sum outlets as if at one point (`charts.rs`), as flanged pistons in half-space. The drive's cabinet count packs N cabinets into one network, joined mouths merged: the only coupling modelled.
 - The WASM runs on the main thread, ~1 ms per solve.
 
 ### The model, without FEM
@@ -266,6 +138,7 @@ This is the first request in `TODO.md`. **Written 2026-12-14, as a proposal: see
   - Method: image sources (Allen & Berkley 1979), with absorption per wall.
   - Pitfall: a lightly damped room needs many image orders at low frequencies. A modal sum is the shoebox alternative there.
   - Non-rectangular rooms need visibility checks on each image, or BEM. Out of scope at first.
+  - *Done (2026-12-15): a shoebox as a modal sum (core `room`), see `docs/gui-v1.md`. Next: absorption per octave band, then open rooms (a stage with a back wall, a tent) by image sources of a few planes (decision 4).*
 - **Where it breaks:** cabinet bodies neither scatter nor shadow. That is fine for subs (cabinet ≪ λ). For a kick bin at 150–450 Hz (cabinet ~ λ/2), the rear of a cardioid array and the off-axis lobes are approximate. If that ever matters: BEM offline as a reference (Bempp-cl, MIT; Python/OpenCL, so not in the app).
 
 ### Coupling: the hard part
@@ -288,15 +161,16 @@ This is the first request in `TODO.md`. **Written 2026-12-14, as a proposal: see
 - **Analog prototypes** (s-domain), from the RBJ "Audio EQ Cookbook". At sub frequencies, the difference from a real 48 kHz DSP (bilinear-transform warping) is negligible.
 - **Channels:** a group of cabinets on one amp channel. Give each channel its own impedance chart: the amp's load.
 - **Limits:** EQ boost eats excursion and thermal headroom. The max-SPL curve at the mic is the minimum over the cabinets, each at its own DSP gain.
+- *Done (2026-12-15): a high- and a low-pass per cabinet, Linkwitz–Riley or Butterworth (core `dsp`). Next: gain, polarity and delay (what a cardioid needs), bells and shelves, channels.*
 
 ### Views
 
-- **Canvas:** cabinet positions and facings: forward, backward (cardioid), rotated. Faces snap together; spacers are editable gaps.
+- **Canvas:** cabinet positions and facings: forward, backward (cardioid), rotated. Faces snap together; spacers are editable gaps. *Done: facing forward or backward, rotation in quarter turns in the front plane. Facing sideways (yaw 90°) is not.*
 - **Map:** SPL on a horizontal plane at one height, with a frequency slider.
-  - Cost estimate (not measured): 200×200 points × 32 sources × 2 (images) ≈ 2.6 M terms, around 0.1 s in WASM. Use a coarser grid while dragging. Distances do not depend on frequency, so they can be cached.
+  - Cost, measured: 240 × 260 cells × 48 terms (8 vented cabinets, rigid ground) in ~65 ms, with a polynomial sin/cos. A coarse grid follows the changes, a fine one replaces it when idle. Distances do not depend on frequency: cache them if a band average needs several frequencies.
   - Single-frequency maps are noisy: offer a band average (1/3 octave, summing |p|²).
-- **Mic:** drag it on the map; its height is a field. Show SPL, phase and group delay at that point. Allow several mics, and snapshot overlays as today.
-- **Worker:** move the WASM to a Web Worker. Maps and rooms will not stay at 1 ms.
+- **Mic:** drag it on the map; its height is a field. Show SPL, phase and group delay at that point. Allow several mics, and snapshot overlays as today. *Done but for the snapshot overlays.*
+- **Worker:** move the WASM to a Web Worker. Maps and rooms will not stay at 1 ms. *Done for the map and mics.*
 - **Ideas:**
   - polar plot at a given distance;
   - directivity versus frequency (angle × frequency colour map), the usual view for sub arrays;
@@ -318,8 +192,8 @@ This is the first request in `TODO.md`. **Written 2026-12-14, as a proposal: see
 
 ### Steps
 
-1. Radiator positions in `Build`, built-in types first. Then a single cabinet with its outlets at their real positions (port and cone interfere). Small, and useful on its own.
-2. The stack document, the canvas, free field plus rigid ground, decoupled superposition; the map and the mic.
+1. Radiator positions in `Build`, built-in types first. Then a single cabinet with its outlets at their real positions (port and cone interfere). Small, and useful on its own. *Positions done; the single-cabinet view does not use them yet.*
+2. The stack document, the canvas, free field plus rigid ground, decoupled superposition; the map and the mic. *Done.*
 3. DSP per channel.
 4. The coupled radiation N-port, through port reduction. Needed before horn stacks can be trusted. The cabinet count then becomes a special case of a stack.
 5. Impedance grounds.
@@ -337,8 +211,8 @@ This is the first request in `TODO.md`. **Written 2026-12-14, as a proposal: see
 
 ### Decisions for you
 
-1. Canvas plane: front view (stacking up and sideways), top view (ground layouts, cardioid rows), or both? Cardioid and end-fire arrays need depth and facing.
-2. DSP per cabinet or per channel (a group of cabinets)? Per channel matches real rigs; a channel of one cabinet covers the other case.
+1. ~~Canvas plane~~: answered 2026-12-15, a front view to place (depth and facing as fields), the map as the top view.
+2. DSP per cabinet or per channel (a group of cabinets)? Per channel matches real rigs; a channel of one cabinet covers the other case. *For now, per cabinet (2026-12-15), with a button that copies a cabinet's filters to the others of its design.*
 3. After coupling works: keep the cabinet count in the single-cabinet view, or replace it with stacks?
 4. Which rooms: halls, tents, a half-open stage with a back wall? A shoebox plus "a few infinite walls" covers most cases without visibility checks.
 
@@ -346,8 +220,7 @@ This is the first request in `TODO.md`. **Written 2026-12-14, as a proposal: see
 
 ## Questions for you
 
-1. Item 1: installers only, or also a hosted web version?
-2. Item 2: the zoom resets when a chart opens (my default). Keep it per chart instead?
-3. Item 3: is there a Hornresp file or a set of measurements for one paraflex (the C-2D?) to validate against? Which of PH1 to PH4 do you want?
-4. Item 5: keep the Rust enclosure types after the port, or delete them?
-5. Item 7: the four decisions at the end of its section (canvas plane, DSP granularity, cabinet count, room kinds).
+1. Item 2: the zoom resets when a chart opens (my default). Keep it per chart instead?
+2. Item 3: is there a Hornresp file or a set of measurements for one paraflex to validate against? Which of PH1 to PH4 do you want?
+3. Item 5: keep the Rust enclosure types after the switch, or delete them?
+4. Item 7: the three decisions left at the end of its section (DSP granularity, cabinet count, room kinds).

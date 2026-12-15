@@ -4,9 +4,10 @@ import type { Drive, DriverSpec, FrequencyRange, Losses, Project, Values } from 
 /** A solver input with every field given but the source, which only user types have. */
 export type SolverInput = Required<Omit<Project, "source">> & Pick<Project, "source">;
 import { builtinDrivers, enclosureTypes, isBuiltin, schemaOf } from "./solver";
+import { newStack, type Stack, type StackItem } from "./stack";
 
-/** 2 added `sources`. */
-export const PROJECT_VERSION = 2;
+/** 2 added `sources`, 3 the stack. */
+export const PROJECT_VERSION = 3;
 
 /** A named copy of a project's solver inputs, overlaid dashed on the charts. */
 export interface Snapshot {
@@ -31,6 +32,8 @@ export interface ProjectState {
   snapshots: Snapshot[];
   /** Overlay the SPL of 1, 2, 4 and 8 cabinets. */
   overlay: boolean;
+  /** Cabinets placed together, and the field around them: the Stack tab. */
+  stack: Stack;
 }
 
 export const DEFAULT_LOSSES: Losses = { ql: 7, qp: 100 };
@@ -67,6 +70,7 @@ export function newProject(): ProjectState {
     frequencies: frequencyRange(10, 500, "max"),
     snapshots: [],
     overlay: false,
+    stack: newStack(),
   };
 }
 
@@ -101,7 +105,11 @@ export function parseProject(text: string): ProjectState {
     throw new Error(`Unknown enclosure type "${raw.enclosure}"`);
   }
   const base = newProject();
-  return { ...base, ...raw, version: PROJECT_VERSION, drive: { ...base.drive, ...raw.drive }, losses: { ...base.losses, ...raw.losses } };
+  const field = { ...base.stack.field, ...raw.stack?.field };
+  field.room = { ...base.stack.field.room, ...field.room, absorption: { ...base.stack.field.room.absorption, ...field.room?.absorption } };
+  const stack = { ...base.stack, ...raw.stack, field };
+  stack.cabinets = stack.cabinets.map((c: StackItem) => ({ rotation: 0, ...c }));
+  return { ...base, ...raw, version: PROJECT_VERSION, drive: { ...base.drive, ...raw.drive }, losses: { ...base.losses, ...raw.losses }, stack };
 }
 
 export function serializeProject(p: ProjectState): string {

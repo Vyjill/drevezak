@@ -5,7 +5,7 @@ drevezak 1
 ## side opens onto the mouth through a short bay. Shown from above.
 enclosure paraflex "Split-path paraflex"
 
-view "Top view: back at the top, mouth at the bottom" plan
+view "Top view: back at the top, mouth at the bottom" plan front down
 
 group "Box (internal)"
 ## Internal width, side panel to side panel.
@@ -96,6 +96,7 @@ line short_path = bay
   fill "rear"
 
 line mouth = mouth_zone -> duct(bay_w * height, front_gap + t) -> open "mouth"
+  at (width / 2, -t)
   shape rect((bay0, -t), (bay1, front_gap))
 
 readout "Cabinet (outside)" =

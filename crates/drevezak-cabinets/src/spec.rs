@@ -86,6 +86,11 @@ pub enum ElementSpec {
         name: String,
         #[serde(default = "one")]
         count: u32,
+        /// Where its openings are, one per opening of one cabinet, in section coordinates:
+        /// x and y in the section's plane, z along the extrusion. Empty if unknown. The
+        /// solver ignores it; the stack view places the cabinet's sources with it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        at: Vec<[f64; 3]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

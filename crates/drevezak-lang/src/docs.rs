@@ -264,8 +264,8 @@ pub static DECLARATIONS: &[Word] = &[
     ),
     word(
         "view",
-        "view \"Caption\" [plan]",
-        "What the section shows. `plan`: a top view, whose 3D view stands the extrusion up.",
+        "view \"Caption\" [plan] [front right | left | up | down | out]",
+        "What the section shows. `plan`: a top view, whose 3D view stands the extrusion up. `front`: where the cabinet's front is in the section, which places its openings in a stack: right (the default) or left in a vertical section, up or down in a section seen from above, out (towards you) in a section seen from the front.",
     ),
     word("group", "group \"Title\"", "Groups the parameters after it, up to the next `group`, under a title."),
     word(
@@ -361,6 +361,9 @@ pub static DECLARATIONS: &[Word] = &[
     ),
 ];
 
+/// The `at` of an element with an open end.
+const AT_OPENING: &str = "Where its open end is in the section, for the stack view.";
+
 /// Clauses of the elements, by element keyword.
 pub static CLAUSES: &[(&str, Word)] = &[
     ("node", word("label", "label \"…\"", "Its name in the acoustic diagram.")),
@@ -376,11 +379,13 @@ pub static CLAUSES: &[(&str, Word)] = &[
     ),
     ("duct", word("area", "area S", "Its cross-section, in place of the shape's height × extrusion.")),
     ("duct", word("length", "length L", "Its length, in place of the shape's width.")),
+    ("duct", word("at", "at POINT", AT_OPENING)),
     ("duct", word("label", "label \"…\"", "Its name in the acoustic diagram.")),
     ("duct", word("fill", "fill \"front\" | \"rear\" | \"port\"", "Its colour in the section; default: port air.")),
     ("par", word("area_from", "area_from S", "Its area at its `from` end.")),
     ("par", word("area_to", "area_to S", "Its area at its `to` end.")),
     ("par", word("length", "length L", "Its length.")),
+    ("par", word("at", "at POINT", AT_OPENING)),
     ("par", word("label", "label \"…\"", "Its name in the acoustic diagram.")),
     ("branch", word("resistance", "resistance R", "Acoustic resistance, Pa·s/m³.")),
     ("branch", word("mass", "mass M", "Acoustic mass, kg/m⁴.")),
@@ -389,6 +394,14 @@ pub static CLAUSES: &[(&str, Word)] = &[
     ("radiator", word("area", "area S", "The opening's total area.")),
     ("radiator", word("count", "count N", "Separate openings sharing the area.")),
     ("radiator", word("joined", "joined true", "The openings of packed cabinets merge into one.")),
+    (
+        "radiator",
+        word(
+            "at",
+            "at POINT | [POINT, …]",
+            "Where its openings are in the section, for the stack view; the flow splits equally between the points.",
+        ),
+    ),
     ("radiator", word("label", "label \"…\"", "Its name in the acoustic diagram and the charts.")),
     (
         "driver",
@@ -425,6 +438,14 @@ pub static CLAUSES: &[(&str, Word)] = &[
     ("line", word("joined", "joined false", "The mouths of packed cabinets stay separate openings.")),
     (
         "line",
+        word(
+            "at",
+            "at POINT",
+            "Where its open end is in the section, for the stack view; default: a channel's last point.",
+        ),
+    ),
+    (
+        "line",
         word("shape", "shape SHAPE | [SHAPE, …]", "What it draws in the section, besides its channels' outlines."),
     ),
     ("line", word("fill", "fill \"front\" | \"rear\" | \"port\"", "Its colour in the section; default: port air.")),
@@ -440,7 +461,11 @@ pub fn clause(kind: ElemKind, word: &str) -> Option<&'static Word> {
 pub static WORDS: &[Word] = &[
     word("from", "from NODE", "The node it starts at."),
     word("to", "to NODE", "The node it ends at."),
-    word("front", "front NODE | open", "The node the cones push into; `open` radiates into the room."),
+    word(
+        "front",
+        "front NODE | open",
+        "The node the cones push into; `open` radiates into the room. After `view`: where the cabinet's front is in the section.",
+    ),
     word("rear", "rear NODE", "The node behind the cones, on the magnet side."),
     word("at", "at …", "Where: a radiator's node, a driver's or a handle's point, a text's position."),
     word(
@@ -454,6 +479,11 @@ pub static WORDS: &[Word] = &[
     word("step", "step STEP", "The slider step; default by unit: 1 mm, 0.5 L, 0.1 Hz, 0.1°, 1 %, 0.01."),
     word("panels", "panels T", "The panel thickness."),
     word("plan", "plan", "A top view: the 3D view stands the extrusion up."),
+    word("right", "front right", "The cabinet's front faces +x, y is up: a side section. The default."),
+    word("left", "front left", "The cabinet's front faces −x, y is up: a side section seen from the other side."),
+    word("up", "front up", "The cabinet's front faces +y in a section seen from above: z is up."),
+    word("down", "front down", "The cabinet's front faces −y in a section seen from above: z is up."),
+    word("out", "front out", "The cabinet's front faces you, y is up: a section seen from the front."),
     word(
         "anchor",
         "anchor (fx, fy)",

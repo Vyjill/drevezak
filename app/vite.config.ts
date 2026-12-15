@@ -53,6 +53,8 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 5173, strictPort: true, fs: { allow: [".."] } },
   envPrefix: ["VITE_", "TAURI_ENV_"],
+  // module workers: the stack's worker loads the WASM through import.meta.url, as the page does
+  worker: { format: "es" },
   build: {
     target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari15",
     sourcemap: !!process.env.TAURI_ENV_DEBUG,

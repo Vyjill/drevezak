@@ -1,28 +1,20 @@
-Stuff i'd like to add
 
-Y-marix admittance to simulate paraflexes
+- Add a way to build a stack of eclosures. It will be like a 2d canvas, where we can stick each eclosing one to another
+  but we can also put spacers to cange exactly the spacing between two enclosures. Then, we should be able to simulate
+  in open field, to see for each frequency the lobes, as well as the coupling when there is multiple enclosure of the same
+  type or multiple enclosure of different types. We should also later be able to simulate sending a specific eq to each enclosure,
+  to simulate giving each box there correct frequencies as we would do with a dsp. We should notably be able to add LR filters highpass & lowpass,
+  as well specific bell eqs to tame peaks. It should of course be calculating the phase rotation, so we can simulate phase-alignement of
+  the kick bins, for example.
 
-A description language that defines the enclosure that will be simulated.
-I'd like the encolusre not hardcoded in rust.
+  One visualisation should be a 2d top view of the lobes at a specific frequency, that we should be able to vary. This should not be finite element methods,
+  unless you are forced to. 
 
-So : 
-- A language that easily describes the enclosure
-- Tha easily describe the acoustic diagram
-- that tries do describe both at the same time, without repeating too much
-- that allows some parameters to be changable live
-- in the gui, i should be able to edit an enclosure or create a new
-- if possible, either build a new web text editor, to do as good visually as the vscode like web app, but with just whats needed, to lighten the app
-- when typing in a left panel, the 2D, 3D & acoustic diagram shows live
-- when typing, it should be syntax-hilighted & auto completion, autodocumentation when a function is written
-- then, when we click ok, it saves it, ans shows the main window with live parameter edition
+  One other visualisation should be the capacity to move a point in 2d space, or maybe in 3d, to simulate the location of a measure mic, that should then give the graph
+  of the simulated spl at that location.
 
-Please first design the language in a markdown file.
+  Also, it should simulate different type of grounds, to simulate different reflections.
 
-I'd like to be able to see more clearly the different graphs. mabye clicking on one makes it full screen,
-and then i shoul be able to zoom, pan... and the i close it and back to the main screen
-
-I'd like to implement tree-shaking to size down the final app we send over internet.
-Mabye use dynamic import() if thats possible
-
+  Also, it should be able to modelize different rooms around the stack.
 
 

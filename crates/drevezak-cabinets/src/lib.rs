@@ -21,6 +21,7 @@ mod paraflex;
 mod params;
 mod rlh;
 pub mod spec;
+pub mod stack;
 mod wedge;
 mod x1;
 
@@ -28,7 +29,8 @@ mod x1;
 mod tests;
 
 pub use build::{
-    Build, Drive, DriveMode, Handle, HandleAxis, Losses, Mount, Net, Readout, Section, Shape, ShapeKind, Text, Vent,
+    Build, Drive, DriveMode, Front, Handle, HandleAxis, Losses, Mount, Net, Readout, Section, Shape, ShapeKind, Text,
+    Vent,
 };
 pub use build::{INNER_END, OUTER_END, drive_readout, line_tuning, vent_length};
 pub use classic::{Bandpass4, Bandpass6, Sealed, Vented};

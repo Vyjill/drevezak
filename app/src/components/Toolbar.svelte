@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Enclosure type and its editor, preset, file, private designs, undo and help.
+  // The tabs (one cabinet, or a stack of them); enclosure type and its editor, preset (Cabinet
+  // tab only); file, private designs, undo and help.
   import privateDesigns from "virtual:private-designs";
 
   import { library, userTypes } from "../lib/enclosures.svelte";
@@ -9,7 +10,11 @@
   import { baseName, confirmDiscard, openText, saveText } from "../lib/storage";
 
   /** `onedit`: opens the enclosure editor on a user type, or on a new one for null. */
-  let { onhelp, onedit }: { onhelp: () => void; onedit: (id: string | null) => void } = $props();
+  let {
+    tab = $bindable(),
+    onhelp,
+    onedit,
+  }: { tab: "cabinet" | "stack"; onhelp: () => void; onedit: (id: string | null) => void } = $props();
   let error = $state("");
 
   const schema = $derived(schemaOf(app.project.enclosure, app.project.sources));
@@ -80,28 +85,35 @@
 
 <header>
   <strong class="brand">drevezak</strong>
-  <label title={schema.description}>
-    <span class="muted">Enclosure</span>
-    <select value={app.project.enclosure} onchange={(e) => choose((e.target as HTMLSelectElement).value)}>
-      {#if mine.length}
-        <optgroup label="Built-in">
-          {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-        </optgroup>
-        <optgroup label="Yours">
-          {#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-        </optgroup>
-      {:else}
-        {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-      {/if}
-    </select>
-  </label>
-  <button onclick={() => onedit(null)} title="Write a new enclosure type in the description language">New enclosure…</button>
-  <button onclick={() => onedit(app.project.enclosure)} disabled={builtin} title={builtin ? "Built-in types cannot be edited yet: start a new enclosure from a template" : "Edit this enclosure's source"}>Edit enclosure…</button>
-  <select onchange={preset} value="" aria-label="Load a preset" disabled={schema.presets.length === 0}>
-    <option value="" disabled>Load preset…</option>
-    {#each schema.presets as p, i (p.name)}<option value={i}>{p.name}</option>{/each}
-  </select>
+  <div class="tabs" role="tablist" aria-label="View">
+    <button role="tab" aria-selected={tab === "cabinet"} class:on={tab === "cabinet"} onclick={() => (tab = "cabinet")} title="Design one cabinet: its section, network and charts">Cabinet</button>
+    <button role="tab" aria-selected={tab === "stack"} class:on={tab === "stack"} onclick={() => (tab = "stack")} title="Place cabinets together and map their sound field">Stack</button>
+  </div>
   <span class="sep"></span>
+  {#if tab === "cabinet"}
+    <label title={schema.description}>
+      <span class="muted">Enclosure</span>
+      <select class="enclosure" value={app.project.enclosure} onchange={(e) => choose((e.target as HTMLSelectElement).value)}>
+        {#if mine.length}
+          <optgroup label="Built-in">
+            {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+          </optgroup>
+          <optgroup label="Yours">
+            {#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+          </optgroup>
+        {:else}
+          {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+        {/if}
+      </select>
+    </label>
+    <button onclick={() => onedit(null)} title="Write a new enclosure type in the description language">New enclosure…</button>
+    <button onclick={() => onedit(app.project.enclosure)} disabled={builtin} title={builtin ? "Built-in types cannot be edited yet: start a new enclosure from a template" : "Edit this enclosure's source"}>Edit enclosure…</button>
+    <select onchange={preset} value="" aria-label="Load a preset" disabled={schema.presets.length === 0}>
+      <option value="" disabled>Load preset…</option>
+      {#each schema.presets as p, i (p.name)}<option value={i}>{p.name}</option>{/each}
+    </select>
+    <span class="sep"></span>
+  {/if}
   <button onclick={create} title="New project (Ctrl+N)">New</button>
   <button onclick={open} title="Open a project (Ctrl+O)">Open…</button>
   {#if privateDesigns.length}
@@ -127,6 +139,10 @@
   label { display: flex; gap: 6px; align-items: center; }
   .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
   .grow { flex: 1; }
+  .enclosure { max-width: 230px; }
   .file { margin-left: 8px; }
   .error { color: var(--critical); }
+  .tabs { display: flex; border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; }
+  .tabs button { border: none; border-radius: 5px; padding: 2px 12px; }
+  .tabs button.on { background: var(--accent); color: #fff; }
 </style>

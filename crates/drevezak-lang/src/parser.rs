@@ -1,6 +1,8 @@
 //! Parses declarations from the lexer's tokens. Each declaration is parsed on its own: an
 //! error drops that declaration only, with a diagnostic, and the others still evaluate.
 
+use drevezak_cabinets::Front;
+
 use crate::ast::{
     Arg, Axis, BinOp, CmpOp, Decl, DeclKind, ElemKind, Element, End, Expr, ExprKind, LinePath, Name, StrPart,
     WarnBranch,
@@ -42,6 +44,10 @@ pub const KEYWORDS: [&str; 27] = [
     "warn",
     "preset",
 ];
+
+/// The directions a view's `front` takes, for messages.
+const FRONT_WANTED: &str =
+    "where the front is: right, left, up (seen from above), down (seen from above) or out (towards you)";
 
 /// Keywords whose second word names what they declare.
 const NAMING: [&str; 13] =
@@ -188,6 +194,23 @@ impl Parser<'_> {
         }
     }
 
+    /// Parses where a view puts the cabinet's front: right, left, up, down or out.
+    fn front(&mut self) -> PR<Front> {
+        let front = match self.peek() {
+            Some(Tok::Ident(w)) => match w.as_str() {
+                "right" => Front::Right,
+                "left" => Front::Left,
+                "up" => Front::Up,
+                "down" => Front::Down,
+                "out" => Front::Out,
+                _ => return self.unexpected(FRONT_WANTED),
+            },
+            _ => return self.unexpected(FRONT_WANTED),
+        };
+        self.pos += 1;
+        Ok(front)
+    }
+
     fn string(&mut self) -> PR<String> {
         match self.peek() {
             Some(Tok::Str(s)) => {
@@ -227,7 +250,12 @@ impl Parser<'_> {
                 _ => return self.unexpected("the language version, 1"),
             },
             "enclosure" => DeclKind::Enclosure { id: self.name()?, name: self.string()? },
-            "view" => DeclKind::View(self.string()?, self.eat_word("plan")),
+            "view" => {
+                let caption = self.string()?;
+                let plan = self.eat_word("plan");
+                let front = if self.eat_word("front") { self.front()? } else { Front::Right };
+                DeclKind::View { caption, plan, front }
+            }
             "group" => DeclKind::Group(self.string()?),
             "param" => {
                 let name = self.name()?;

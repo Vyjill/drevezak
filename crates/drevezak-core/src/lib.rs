@@ -8,7 +8,10 @@
 //!   plain inductor).
 //!
 //! [`Network::solve`] gives every pressure and flow over a frequency list;
-//! [`Charts::new`] turns them into the curves the GUI plots.
+//! [`Charts::new`] turns them into the curves the GUI plots; [`field`] adds up the
+//! openings of several cabinets as point sources, for the stack view, and [`dsp`] gives
+//! the responses of the high- and low-passes before each of them; [`room`] puts them in a
+//! closed rectangular room instead.
 //!
 //! SI units everywhere except in [`Charts`]. Small-signal and lossless: no damping or
 //! leakage unless modelled with a [`Element::Branch`], no port compression, no driver
@@ -39,8 +42,11 @@
 pub mod acoustics;
 pub mod charts;
 pub mod driver;
+pub mod dsp;
+pub mod field;
 mod linalg;
 pub mod network;
+pub mod room;
 pub mod special;
 
 pub use acoustics::Air;

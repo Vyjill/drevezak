@@ -1,0 +1,191 @@
+// What the response charts show: one `Spec` per chart, its lines, level range and markers.
+// The Cabinet tab's eight charts and the Stack tab's mic charts; `Charts.svelte` draws them.
+import type { Charts, StackResponse } from "./solver";
+
+/** The theme's chart colours, read from the CSS tokens. */
+export interface Colors {
+  series: string[];
+  ordinal: string[];
+  ink: string;
+  ink2: string;
+  grid: string;
+  axis: string;
+  critical: string;
+  surface: string;
+}
+
+export interface Line {
+  label: string;
+  values: ArrayLike<number>;
+  color: string;
+  width?: number;
+  dash?: number[];
+}
+
+export interface Spec {
+  title: string;
+  help: string;
+  lines: Line[];
+  range: (lines: Line[]) => [number, number];
+  /** A level drawn as a dashed horizontal line. */
+  limit?: { value: number; label: string };
+  /** A frequency drawn as a dashed vertical line. */
+  mark?: { value: number; label: string };
+}
+
+export interface Overlay {
+  /** SPL of 1, 2, 4 and 8 cabinets. */
+  spl: Float64Array[];
+}
+
+export interface SnapshotCurves {
+  name: string;
+  /** Categorical slot index (0-based). */
+  slot: number;
+  charts: Charts;
+}
+
+const PORT_VELOCITY_LIMIT = 17;
+const OVERLAY_COUNTS = [1, 2, 4, 8];
+
+export const finite = (a: ArrayLike<number>): number[] => Array.from(a).filter(Number.isFinite);
+
+/** Returns [lo, hi] spanning `span` below the highest point, rounded up to 5. */
+const fromTop = (span: number, pad: number) => (lines: Line[]): [number, number] => {
+  const top = Math.max(...lines.flatMap((l) => finite(l.values)), -Infinity);
+  const hi = Number.isFinite(top) ? Math.ceil((top + pad) / 5) * 5 : 100;
+  return [hi - span, hi];
+};
+
+/** Returns a range covering the 2nd–98th percentiles, padded: ignores spikes at nulls. */
+const robust = (floor0: boolean) => (lines: Line[]): [number, number] => {
+  const all = lines.flatMap((l) => finite(l.values)).sort((a, b) => a - b);
+  if (!all.length) return [0, 1];
+  const lo = all[Math.floor(all.length * 0.02)];
+  const hi = all[Math.ceil(all.length * 0.98) - 1];
+  const pad = 0.1 * (hi - lo || Math.abs(hi) || 1);
+  return [floor0 ? Math.min(0, lo - pad) : lo - pad, hi + pad];
+};
+
+const upTo = (minTop: number) => (lines: Line[]): [number, number] => {
+  const top = Math.max(...lines.flatMap((l) => finite(l.values)), 0);
+  return [0, Math.max(minTop, top * 1.08)];
+};
+
+/**
+ * Returns the Cabinet tab's eight charts of `c`, none if null. Series colours follow the
+ * categorical slots: 1 the whole cabinet, 2–3 its outlets, 4–8 the `snapshots` (dashed); the
+ * 1/2/4/8-cabinet `overlay` is a gray ordinal ramp. `xmax` (mm) marks the excursion chart.
+ */
+export const cabinetSpecs =
+  (c: Charts | null, xmax: number, overlay: Overlay | null, snapshots: SnapshotCurves[]) =>
+  (colors: Colors): Spec[] => {
+    if (!c) return [];
+    const s = colors.series;
+    const outlets = c.outlets.length > 1 ? c.outlets : [];
+    const vents = c.outlets.filter((o) => o.name !== "cone");
+    const snap = (pick: (c: Charts) => ArrayLike<number>): Line[] =>
+      snapshots.map((x) => ({ label: `${x.name}`, values: pick(x.charts), color: s[x.slot], width: 1.5, dash: [6, 4] }));
+    const minLimit = (c: Charts) => c.xmaxLimit.map((v, i) => Math.min(v, c.thermalLimit[i]));
+    return [
+      {
+        title: "SPL at 1 m (dB)",
+        help: "Sound pressure at 1 m in half-space, all outlets summed as if at one point.",
+        lines: [
+          { label: "combined", values: c.spl, color: s[0] },
+          ...outlets.map((o, i) => ({ label: o.name, values: o.spl, color: s[i + 1], width: 1.5 })),
+          ...(overlay?.spl.map((v, i) => ({ label: `${OVERLAY_COUNTS[i]} cab.`, values: v, color: colors.ordinal[i], width: 1.25 })) ?? []),
+          ...snap((x) => x.spl),
+        ],
+        range: fromTop(60, 5),
+      },
+      {
+        title: "Acoustic power (dB, as SPL at 1 m)",
+        help: "Power radiated by each outlet, as the SPL it would give at 1 m in half-space.",
+        lines: [
+          { label: "combined", values: c.power, color: s[0] },
+          ...outlets.map((o, i) => ({ label: o.name, values: o.power, color: s[i + 1], width: 1.5 })),
+          ...snap((x) => x.power),
+        ],
+        range: fromTop(60, 5),
+      },
+      {
+        title: "Phase (°)",
+        help: "Phase of the combined pressure.",
+        lines: [{ label: "phase", values: c.phase, color: s[0] }, ...snap((x) => x.phase)],
+        range: () => [-180, 180],
+      },
+      {
+        title: "Group delay (ms)",
+        help: "Group delay of the combined pressure. Spikes at deep nulls are clipped.",
+        lines: [{ label: "group delay", values: c.groupDelay, color: s[0] }, ...snap((x) => x.groupDelay)],
+        range: robust(true),
+      },
+      {
+        title: "Impedance per channel (Ω)",
+        help: "Electrical impedance one cabinet's amplifier channel sees.",
+        lines: [{ label: "|Z|", values: c.impedance, color: s[0] }, ...snap((x) => x.impedance)],
+        range: upTo(10),
+      },
+      {
+        title: "Cone excursion (mm peak)",
+        help: "Peak cone excursion of one driver. The red line is Xmax.",
+        lines: [{ label: "excursion", values: c.excursion[0], color: s[0] }, ...snap((x) => x.excursion[0])],
+        range: () => [0, Math.max(12, 2 * xmax)],
+        limit: { value: xmax, label: "Xmax" },
+      },
+      {
+        title: "Air velocity in the vents (m/s rms)",
+        help: "Mean air velocity in each vent. Above about 17 m/s, port noise and compression set in.",
+        lines: vents.map((o) => ({ label: o.name, values: o.airVelocity, color: s[outlets.length ? c.outlets.indexOf(o) + 1 : 0] })),
+        range: upTo(25),
+        limit: { value: PORT_VELOCITY_LIMIT, label: `${PORT_VELOCITY_LIMIT} m/s` },
+      },
+      {
+        title: "Max SPL (dB)",
+        help: "SPL at the excursion limit (Xmax) and at rated power (thermal). The lower one is the real limit.",
+        lines: [
+          { label: "Xmax limit", values: c.xmaxLimit, color: s[0] },
+          { label: "Thermal limit", values: c.thermalLimit, color: colors.ordinal[2], width: 1.5 },
+          ...snap(minLimit),
+        ],
+        range: ([xm, th]) => fromTop(50, 8)([{ ...xm, values: Array.from(xm.values, (v, k) => Math.min(v, th.values[k])) }]),
+      },
+    ];
+  };
+
+/**
+ * Returns the Stack tab's three charts of response `r`, one line per mic of `mics`, in the
+ * mic's colour slot (1–8); none if null. `mark` (Hz) is the map's frequency, marked on each.
+ */
+export const micSpecs =
+  (r: StackResponse | null, mics: { name: string; slot: number }[], mark: number) =>
+  (colors: Colors): Spec[] => {
+    if (!r || r.points.length !== mics.length) return [];
+    const lines = (pick: (k: number) => ArrayLike<number>): Line[] =>
+      mics.map((m, k) => ({ label: m.name, values: pick(k), color: colors.series[m.slot - 1] }));
+    const at = { value: mark, label: "map" };
+    return [
+      {
+        title: "SPL at the mics (dB)",
+        help: "Sound pressure at each mic: every opening of every cabinet as a point source, with the map's ground.",
+        lines: lines((k) => r.points[k].spl),
+        range: fromTop(60, 5),
+        mark: at,
+      },
+      {
+        title: "Phase (°)",
+        help: "Phase of the pressure at each mic, less the time sound takes from the nearest opening, as a measurement's delay compensation does.",
+        lines: lines((k) => r.points[k].phase),
+        range: () => [-180, 180],
+        mark: at,
+      },
+      {
+        title: "Group delay (ms)",
+        help: "Group delay at each mic, less the time sound takes from the nearest opening. Spikes at deep nulls are clipped.",
+        lines: lines((k) => r.points[k].groupDelay),
+        range: robust(true),
+        mark: at,
+      },
+    ];
+  };

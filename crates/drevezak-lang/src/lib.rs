@@ -6,7 +6,9 @@
 //! - [`analyze`] checks a source as it is typed: located diagnostics, and the schema.
 //! - [`build`] builds it for a driver, a drive and losses; [`drag`] moves a handle.
 //! - [`TEMPLATES`] are the starting points the editor offers; [`ENCLOSURES`] the built-in
-//!   types written in the language, checked against the Rust types in `parity.rs`.
+//!   types written in the language, checked against the Rust types in `parity.rs`. [`port`]
+//!   converts a built-in type's values for its port: the stack view builds through the ports,
+//!   since only the language places a cabinet's openings.
 //! - [`assist`] gives the editor its completions, parameter hints and hover docs.
 //!
 //! Everything is stateless: each call parses the source again. `analyze` takes 0.13 ms on the
@@ -131,6 +133,18 @@ pub const ENCLOSURES: [(&str, &str); 10] = [
     ("mtb", include_str!("../enclosures/mtb.dvz")),
     ("f1", include_str!("../enclosures/f1.dvz")),
 ];
+
+/// Returns the port of built-in type `id` in [`ENCLOSURES`], with `values` of the Rust type
+/// as the port takes them: the Rust types keep angles in degrees, the language in radians.
+/// None if `id` has no port.
+pub fn port(id: &str, values: &Values) -> Option<(&'static str, Values)> {
+    let (_, src) = ENCLOSURES.iter().find(|(i, _)| *i == id)?;
+    let degrees: Vec<String> =
+        drevezak_cabinets::find(id)?.schema().params.into_iter().filter(|p| p.unit == "°").map(|p| p.key).collect();
+    let values =
+        values.iter().map(|(k, v)| (k.clone(), if degrees.contains(k) { v.to_radians() } else { *v })).collect();
+    Some((src, values))
+}
 
 /// Returns `diags` sorted by position, without duplicates.
 fn tidy(mut diags: Vec<Diagnostic>) -> Vec<Diagnostic> {

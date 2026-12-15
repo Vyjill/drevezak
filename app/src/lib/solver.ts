@@ -6,10 +6,16 @@ import type {
   DriverInfo,
   DriverSpec,
   Evaluation,
+  FieldMap,
+  FieldPlane,
   HoverDoc,
+  Placement,
   Project,
+  RoomAcoustics,
+  RoomBox,
   Schema,
   SignatureHelp,
+  StackCabinet,
   Template,
   Values,
 } from "drevezak-wasm";
@@ -72,3 +78,11 @@ export const driverInfo = (d: DriverSpec): DriverInfo => wasm.driverInfo(d);
 export const complete = (p: Project, pos: number): Completions => wasm.complete(p, pos);
 export const signatureHelp = (source: string, pos: number): SignatureHelp | null => wasm.signatureHelp(source, pos);
 export const hoverDoc = (p: Project, pos: number): HoverDoc | null => wasm.hover(p, pos);
+
+/** Each design as a stack places it: outer size, openings, or why it does not build. */
+export const stackCabinets = (designs: Project[]): StackCabinet[] => wasm.stackCabinets(designs);
+/** The volume, reverberation time and Schroeder frequency of `room`. */
+export const roomAcoustics = (room: RoomBox): RoomAcoustics => wasm.roomAcoustics(room);
+/** The SPL map of `placements` of `designs` on `plane`. */
+export const stackField = (designs: Project[], placements: Placement[], plane: FieldPlane): FieldMap =>
+  wasm.stackField(designs, placements, plane);

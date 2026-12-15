@@ -123,7 +123,7 @@ impl Program {
                     once(&mut p.panels, i, span, "panels", diags);
                     continue;
                 }
-                DeclKind::View(..) => {
+                DeclKind::View { .. } => {
                     once(&mut p.view, i, span, "view", diags);
                     continue;
                 }
@@ -293,7 +293,7 @@ impl Program {
                         }
                     }
                 }
-                DeclKind::Version(_) | DeclKind::Enclosure { .. } | DeclKind::View(..) | DeclKind::Group(_) => {}
+                DeclKind::Version(_) | DeclKind::Enclosure { .. } | DeclKind::View { .. } | DeclKind::Group(_) => {}
             }
         }
     }

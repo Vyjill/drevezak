@@ -123,11 +123,13 @@ pub struct Seg {
     pub label: Option<String>,
 }
 
-/// Segments in series, and the outlines they draw.
+/// Segments in series, the outlines they draw, and where they end in the section, if they
+/// are drawn (a channel's last point).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Segs {
     pub segs: Vec<Seg>,
     pub outlines: Vec<Geom>,
+    pub end: Option<P>,
 }
 
 impl Value {

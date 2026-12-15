@@ -5,12 +5,12 @@ use std::collections::{HashSet, VecDeque};
 
 use drevezak_cabinets::geometry::{complement, driver_shapes, shape, spread};
 use drevezak_cabinets::{
-    Build, Drive, Handle, HandleAxis, Losses, Mount, Net, Param, Preset, Readout, Schema, Section, ShapeKind, Text,
-    Values, drive_readout,
+    Build, Drive, Front, Handle, HandleAxis, Losses, Mount, Net, Param, Preset, Readout, Schema, Section, ShapeKind,
+    Text, Values, drive_readout,
 };
 
 use crate::ast::{Axis, DeclKind, ElemKind, Element, End};
-use crate::elements::Side;
+use crate::elements::{Side, VentInfo};
 use crate::eval::{Eval, Failed, R};
 use crate::units::{self, Dim, Format};
 use crate::value::{Geom, P, Value, corners};
@@ -151,6 +151,8 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
     let mut marked: HashSet<String> = HashSet::new();
     let node = |name: &str| if name == "air" { "ground".to_owned() } else { name.to_owned() };
     let mut drivers = 0;
+    // the extrusion, along which openings sit in the middle unless spread
+    let depth = if prog.extrude.is_some() { ev.extrusion(Span::at(0)).unwrap_or(0.0) } else { 0.0 };
 
     // warnings first: they mark parts of the section
     for d in &prog.decls {
@@ -240,10 +242,11 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                     for (x, (end, a)) in el.nodes.iter().zip(ends.iter().zip([a0, a1])) {
                         if x.text == "open" {
                             net.radiator(end, a * nf, n, &name);
+                            net.place(at_clause(ev, el, depth)?.unwrap_or_default());
                         }
                     }
                 }
-                ElemKind::Line => line_net(ev, i, &name, n, &mut net)?,
+                ElemKind::Line => line_net(ev, i, &name, n, depth, &mut net)?,
                 ElemKind::Branch => {
                     let c = el.clause("compliance").map(|_| field("compliance")).transpose()?;
                     let (a, b) = (node(&el.nodes[0].text), node(&el.nodes[1].text));
@@ -257,6 +260,7 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                         None => false,
                     };
                     net.radiator(&node(&el.nodes[0].text), area * nf, if joined { count } else { count * n }, &name);
+                    net.place(at_clause(ev, el, depth)?.unwrap_or_default());
                 }
                 ElemKind::Driver => {
                     let count = field("count")? as u32;
@@ -274,6 +278,21 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                         if x.text == "open" {
                             let r = if k == 0 { name.clone() } else { format!("{name} rear") };
                             net.radiator(end, sd, count * n, &r);
+                            if el.clause("at").is_some() {
+                                // the cone at the mounting face, its rear a driver's depth behind
+                                let behind = if k == 0 { 0.0 } else { ev.driver.mounting().depth };
+                                let places = ev.placements(i)?;
+                                let z = |j: u32| depth * (f64::from(j) + 0.5) / f64::from(count);
+                                net.place(
+                                    places
+                                        .iter()
+                                        .flat_map(|(c, _, nrm)| {
+                                            (0..count)
+                                                .map(move |j| [c[0] + behind * nrm[0], c[1] + behind * nrm[1], z(j)])
+                                        })
+                                        .collect(),
+                                );
+                            }
                         }
                     }
                 }
@@ -293,6 +312,7 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                         net.part(&el.name.text);
                     }
                     net.vent(&start, &v.vents(n), fb, &name);
+                    net.place(mouths(&v, depth));
                 }
             }
             Ok(())
@@ -325,7 +345,7 @@ fn leak(net: &mut Net, chamber: &str, node: &str, volume: f64, fb: f64) {
 /// Adds line `i`, labelled `name`, for `n` cabinets: if it has a tuning, its loss there and
 /// its chamber's leakage; its segments; a radiator at an open end. Areas and lengths are
 /// floored silently, as the Rust types do.
-fn line_net(ev: &Eval, i: usize, name: &str, n: u32, net: &mut Net) -> R<()> {
+fn line_net(ev: &Eval, i: usize, name: &str, n: u32, depth: f64, net: &mut Net) -> R<()> {
     let el = ev.prog.element(i);
     let path = el.path.as_ref().expect("the parser gives every line a path");
     let nf = f64::from(n);
@@ -360,8 +380,46 @@ fn line_net(ev: &Eval, i: usize, name: &str, n: u32, net: &mut Net) -> R<()> {
     if let End::Open(mouth) = &path.end {
         let area = info.segs[last].areas[1].max(MIN_AREA) * nf;
         net.radiator(&from, area, if ev.joined(el)? { 1 } else { n }, mouth);
+        let at = match at_clause(ev, el, depth)? {
+            Some(at) => at,
+            None => info.end.map(|p| vec![[p[0], p[1], depth / 2.0]]).unwrap_or_default(),
+        };
+        net.place(at);
     }
     Ok(())
+}
+
+/// Returns the points of element `el`'s `at` clause, a point or a list of them, at mid
+/// extrusion of `depth`; None if it has no `at`.
+fn at_clause(ev: &Eval, el: &Element, depth: f64) -> R<Option<Vec<[f64; 3]>>> {
+    let Some(e) = el.clause("at") else { return Ok(None) };
+    let points: Vec<P> = match ev.expr(e, None)? {
+        Value::List(items) if !items.is_empty() => items.iter().map(|p| ev.point(p, e.span)).collect::<R<_>>()?,
+        v => vec![ev.point(&v, e.span)?],
+    };
+    Ok(Some(points.into_iter().map(|p| [p[0], p[1], depth / 2.0]).collect()))
+}
+
+/// Returns the mouths of vent `v`, extruded by `depth`: the middle of each duct's outer face,
+/// one per tube of a round vent, spread along z as the section draws them; one per slot,
+/// at mid extrusion.
+fn mouths(v: &VentInfo, depth: f64) -> Vec<[f64; 3]> {
+    let zs: Vec<f64> = match v.shape.round {
+        Some(c) => spread(c, v.size(), depth).iter().map(|z| (z[0] + z[1]) / 2.0).collect(),
+        None => vec![depth / 2.0],
+    };
+    let mut out = Vec::new();
+    for (r, side) in v.shape.rects.iter().zip(&v.sides) {
+        let (mx, my) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+        let [x, y] = match side {
+            Side::Front => [r[2], my],
+            Side::Back => [r[0], my],
+            Side::Top => [mx, r[3]],
+            Side::Bottom => [mx, r[1]],
+        };
+        out.extend(zs.iter().map(|&z| [x, y, z]));
+    }
+    out
 }
 
 fn readouts(ev: &Eval, ok: &mut bool) -> Vec<Readout> {
@@ -544,9 +602,9 @@ fn section(ev: &Eval, marked: &HashSet<String>) -> R<Section> {
         }
     }
 
-    let (view, plan) = match prog.view.map(|i| &prog.decls[i].kind) {
-        Some(DeclKind::View(v, plan)) => (v.clone(), *plan),
-        _ => ("Section".to_owned(), false),
+    let (view, plan, front) = match prog.view.map(|i| &prog.decls[i].kind) {
+        Some(DeclKind::View { caption, plan, front }) => (caption.clone(), *plan, *front),
+        _ => ("Section".to_owned(), false, Front::Right),
     };
     let shapes: Vec<_> = air.into_iter().chain(ports).chain(solid).chain(drivers).collect();
     let bounds = match prog.bounds {
@@ -572,7 +630,7 @@ fn section(ev: &Eval, marked: &HashSet<String>) -> R<Section> {
     if !ok {
         return Err(Failed);
     }
-    Ok(Section { view, shapes, texts, mounts, thickness: t, depth, bounds, plan })
+    Ok(Section { view, shapes, texts, mounts, thickness: t, depth, bounds, plan, front })
 }
 
 /// Returns the panels around inner rectangle `r`, of thickness `t`, as centre lines; where a

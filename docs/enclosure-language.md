@@ -180,13 +180,17 @@ The syntax is Python-like:
   - `panels T`, without a box: the thickness panels and walls are drawn with;
   - `panel PATH` and `wall [NAME =] PATH`: polylines of the panel thickness;
   - `text "…" at P [anchor …]`;
-  - `view "…" [plan]`: `plan` for a top view, whose 3D view stands the extrusion up.
+  - `view "…" [plan] [front DIR]`: `plan` for a top view, whose 3D view stands the extrusion up. `front` says where the cabinet's front is in the drawing: `right` (the default), `left`, `up` or `down` (in a top view), `out` (towards the viewer). The stack view turns the section into the cabinet's own frame with it.
 - **Air is drawn from the network.** Chambers and ducts draw their own shapes; their colour comes from the network:
   - on the cone side of the drivers: front air;
   - on the magnet side: rear air;
   - ducts and lines: port air.
 - **Bounds are automatic:** every shape plus a margin. A `bounds` declaration overrides them.
 - **3D works as in v1:** the section is extruded. Parts that do not span the whole extrusion (round ports) take `z` ranges. Drivers are spread evenly along z.
+- **Openings have positions,** for the stack view: section x and y, plus z along the extrusion.
+  - Derived: a cone at its mount's centre; a driver's rear, when it radiates, behind it by the driver's depth; a vent's mouth at the middle of its mouth face (round ports: one per tube); a line's open end at the last point of its channel.
+  - Given: an `at P` clause on a `duct`, `par`, `line` or `radiator` (`at [P, …]` for several), for an open end the geometry cannot place. z is then the middle of the extrusion.
+  - Neither: the stack puts the opening at the front face's centre and says so.
 
 ## The network
 
@@ -206,7 +210,7 @@ A name used as a node but never declared is an error. This guards against typos:
 | `duct NAME from A to B` | Duct | `area`, `length` from a straight channel |
 | `par NAME from A to B` | Par segment | `areas`, `length` from a tapered channel |
 | `branch NAME from A to B` | Branch: `resistance`, `mass`, `compliance` | — |
-| `radiator NAME at NODE` | Radiator: `area`, `count`, `joined` | — |
+| `radiator NAME at NODE` | Radiator: `area`, `count`, `joined`, and a second `at P` for its position | — |
 | `driver NAME front A rear B` | Driver, drawing, 3D mount: `count`, `at P along U normal N` (the normal points to the magnets) | — |
 
 - **Explicit values win over derived ones.** That is how the X1 example below reproduces the prototype's volume formula, with walls counted at half their thickness.
@@ -352,7 +356,7 @@ Implemented (2026-12-15) as three calls rather than one `analyze(source, cursor)
 
 The docs of the built-ins, keywords, clauses, fields and units are in `docs.rs`; a test fails when a name has none, or when a function's documented arguments differ from the ones it takes.
 
-The editor itself is CodeMirror 6, loaded on demand (see `TODO_CLAUDE.md`, item 6). The language logic stays in Rust; the frontend only renders.
+The editor itself is CodeMirror 6, loaded on demand (see the decision log in `docs/gui-v1.md`). The language logic stays in Rust; the frontend only renders.
 
 ## Integration
 
@@ -480,7 +484,7 @@ The acoustic built-ins are thin wrappers over the existing Rust (`build.rs`, `rl
 
 | Decision | Why |
 |---|---|
-| A custom declarative language, parser in Rust | The editor features (live diagnostics, completion, hover, source map) need spans and error recovery under our control, and the domain is small. Starlark, Rhai and TOML plus expressions are compared in `TODO_CLAUDE.md`, items 4–6. |
+| A custom declarative language, parser in Rust | The editor features (live diagnostics, completion, hover, source map) need spans and error recovery under our control, and the domain is small. Rejected: Starlark (`starlark-rust`, Apache-2.0; hermetic, but units and geometry only as library calls, a heavier WASM, and an LSP to adapt to the browser), Rhai (little tooling for completion and hover), TOML or YAML plus expression strings (awkward geometry, no reuse, no editor help inside the strings). |
 | Each element declared with its shape; values derived, explicit values win | No repetition in the common case, and an exact match with the prototypes when needed. |
 | Static dimension checking | Mixing mm with m, or cm² with m², is the most likely bug in this domain. The checker catches it before anything is drawn. |
 | Order-independent declarations, column-0 keywords | Errors stay local; a half-typed declaration does not break the preview of the rest. |
@@ -503,7 +507,8 @@ The acoustic built-ins are thin wrappers over the existing Rust (`build.rs`, `rl
 **In:**
 - Lexer and parser with recovery per declaration; located diagnostics with suggestions ("did you mean `slot_h`?").
 - Parameters, units, `let`, `fn`, expressions, comprehensions, strings with `{expr:format}` (a `+` shows the sign: `{a:+.1 deg}`).
-- `box`, `panels`, `panel`, `wall`, `text`, `view` (with `plan`), `bounds`, `extrude`; lists of shapes; `mirror`, `translate`.
+- `box`, `panels`, `panel`, `wall`, `text`, `view` (with `plan` and `front`), `bounds`, `extrude`; lists of shapes; `mirror`, `translate`.
+- Opening positions (2026-12-15): derived from drivers, vents and channels, or given by `at`; see Geometry and the section. `port(id, values)` runs a built-in type's port with the Rust type's values (degrees to radians).
 - Elements: `node`, `chamber`, `duct`, `par`, `branch`, `radiator`, `driver` (several places), `vent`, `line`.
 - Segments: `duct(…)`, `par(…)`, `channel(…)`.
 - Read-outs, warnings with `else` and `on`, handles (Newton), presets.
@@ -528,6 +533,7 @@ The acoustic built-ins are thin wrappers over the existing Rust (`build.rs`, `rl
 | Default chamber volume | Shape area × `extrusion`, minus the displacement of the drivers whose rear is that chamber. |
 | Drivers | `count` drivers spread along z in 3D at each place, drawn once per place. `along` defaults to the normal turned a quarter turn. |
 | `open` | Also allowed at a duct's or a `par`'s end: it radiates there. |
+| Opening positions | Not in the design. `at P` on a `radiator` follows its `at NODE`: the first `at` is the node, the second the position. |
 | Branches | Resistance, mass and compliance accept plain SI numbers as well as values with their acoustic dimension. |
 | Shown units | A value shows in its dimension's default unit (mm, L, cm², Hz). Angles are plain numbers: write `{a:deg}`. |
 | Angles | Kept in radians. The Rust types keep degrees: a project saved with a Rust type stores `baffle_angle` in degrees, so switching it to the language file needs a conversion. |

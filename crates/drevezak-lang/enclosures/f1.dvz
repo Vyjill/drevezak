@@ -4,7 +4,7 @@ drevezak 1
 ## tapered cone chamber whose only opening is the front slot. The magnet chambers are sealed.
 enclosure f1 "F1 (4th-order bandpass, front slot)"
 
-view "Plan section: back panel at the top, front slot at the bottom"
+view "Plan section: back panel at the top, front slot at the bottom" front down
 
 group "Box (internal)"
 ## Internal width.

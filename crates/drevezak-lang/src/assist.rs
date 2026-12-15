@@ -186,7 +186,7 @@ fn continuation(kw: &str) -> Vec<&'static Word> {
     let words: &[&str] = match kw {
         "param" => &["in", "step"],
         "box" => &["panels"],
-        "view" => &["plan"],
+        "view" => &["plan", "front"],
         "text" => &["at", "anchor"],
         "handle" => &["at", "along", "moves", "keeping"],
         "warn" => &["on", "else"],
@@ -547,6 +547,10 @@ pub fn complete(src: &str, pos: usize, values: &Values, driver: &DriverSpec) -> 
                 items.extend(continuing(1));
             }
             return done(items);
+        }
+        Some(Tok::Ident(w)) if kw == "view" && w == "front" => {
+            let directions = ["right", "left", "up", "down", "out"].iter().filter_map(|w| docs::find(docs::WORDS, w));
+            return done(directions.map(|d| word_item(d, Kind::Keyword, 1)).collect());
         }
         Some(Tok::Ident(w)) if top && matches!(w.as_str(), "from" | "to" | "front" | "rear" | "at") => {
             let node = match (kw, w.as_str()) {

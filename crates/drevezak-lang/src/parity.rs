@@ -23,6 +23,15 @@ fn to_lang(deg: &[String], v: &Values) -> Values {
     v.iter().map(|(k, x)| (k.clone(), if deg.contains(k) { x * PI / 180.0 } else { *x })).collect()
 }
 
+#[test]
+fn port_converts_angles() {
+    let v: Values = [("baffle_angle".to_owned(), -10.0), ("width".to_owned(), 1.2)].into();
+    let (src, got) = crate::port("mirrored", &v).expect("a port");
+    assert!(src.contains("enclosure mirrored"));
+    assert!((got["baffle_angle"] + 10f64.to_radians()).abs() < 1e-15 && got["width"] == 1.2);
+    assert!(crate::port("nope", &v).is_none());
+}
+
 fn close(a: f64, b: f64, rtol: f64) -> bool {
     (a - b).abs() <= rtol * a.abs().max(b.abs()) + 1e-9 || (a.is_nan() && b.is_nan())
 }
@@ -110,6 +119,7 @@ fn same_build(d: &mut Diffs, r: &Build, l: &Build, freqs: &[f64]) {
     let (rs, ls) = (&r.section, &l.section);
     d.eq("view", &rs.view, &ls.view);
     d.eq("plan", rs.plan, ls.plan);
+    d.eq("front", rs.front, ls.front);
     d.num("thickness", rs.thickness, ls.thickness, 1e-12);
     d.num("depth", rs.depth, ls.depth, 1e-12);
     d.nums("bounds", &rs.bounds, &ls.bounds, 1e-12);

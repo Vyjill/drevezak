@@ -47,6 +47,40 @@ pub struct Section {
     /// laying it along the width.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub plan: bool,
+    /// Where the cabinet's front is in the section: how the section maps onto the real
+    /// cabinet, for the stack view.
+    pub front: Front,
+}
+
+/// Where the cabinet's front faces in its section, which also sets which way is up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Front {
+    /// A vertical section, front towards +x: y is up, z runs across.
+    #[default]
+    Right,
+    /// A vertical section, front towards −x: y is up, z runs across.
+    Left,
+    /// A horizontal section seen from above, front towards +y: z is up.
+    Up,
+    /// A horizontal section seen from above, front towards −y: z is up.
+    Down,
+    /// A vertical section seen from the front: the front faces the reader (+z), y is up.
+    Out,
+}
+
+impl Front {
+    /// Returns the cabinet's forward and up directions in section coordinates (x, y, z).
+    pub fn axes(self) -> ([f64; 3], [f64; 3]) {
+        let (y, z) = ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        match self {
+            Self::Right => ([1.0, 0.0, 0.0], y),
+            Self::Left => ([-1.0, 0.0, 0.0], y),
+            Self::Up => (y, z),
+            Self::Down => ([0.0, -1.0, 0.0], z),
+            Self::Out => (z, y),
+        }
+    }
 }
 
 /// A polygon (air, driver parts) or a polyline (panels, walls).
@@ -334,9 +368,19 @@ impl Net {
             area,
             name: name.into(),
             count,
+            at: Vec::new(),
             label: Some(name.into()),
             part: None,
         });
+    }
+
+    /// Puts the openings of the radiator added last at `at`, section coordinates (x, y, and
+    /// z along the extrusion), one per opening of one cabinet. Does nothing if the last
+    /// element is not a radiator.
+    pub fn place(&mut self, at: Vec<[f64; 3]>) {
+        if let Some(ElementSpec::Radiator { at: a, .. }) = self.elements.last_mut() {
+            *a = at;
+        }
     }
 
     /// Adds the leakage of a vented chamber of volume `volume` on node `node`, tuned to `fb`:

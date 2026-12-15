@@ -240,7 +240,7 @@ pub fn call(ev: &Eval, f: &str, a: Args) -> R<Value> {
                 None => None,
             };
             let seg = Seg { areas, length, par: f == "par", label };
-            Ok(Value::Segs(Rc::new(Segs { segs: vec![seg], outlines: Vec::new() })))
+            Ok(Value::Segs(Rc::new(Segs { segs: vec![seg], outlines: Vec::new(), end: None })))
         }
         "channel" => {
             a.only(ev, f, &["points", "heights", "labels"])?;
@@ -288,7 +288,8 @@ pub fn call(ev: &Eval, f: &str, a: Args) -> R<Value> {
                 })
                 .collect();
             let outline = channel_outline(&pts, &heights).ok_or_else(|| ev.report(s, "The channel has no length"))?;
-            Ok(Value::Segs(Rc::new(Segs { segs, outlines: vec![Geom::Poly(outline)] })))
+            let end = pts.last().copied();
+            Ok(Value::Segs(Rc::new(Segs { segs, outlines: vec![Geom::Poly(outline)], end })))
         }
         "slot" | "round" => {
             let names: &[&str] = if f == "slot" { &["rect", "per", "out"] } else { &["rect", "count", "out"] };

@@ -1,13 +1,22 @@
 //! WebAssembly bindings of drevezak-core, drevezak-cabinets and drevezak-lang, for the web /
 //! Tauri frontend.
 //!
+//! The stack view's calls (`stackCabinets`, `stackField`, `stackResponse`) build every
+//! design through the language, the built-in types through their ports: only the language
+//! places a cabinet's openings.
+//!
 //! Stateless: the frontend sends plain objects (a `Project`, or a `NetworkSpec` with nodes
 //! named by strings, "ground" being the ambient air) and gets plain objects of
 //! `Float64Array`s back. Nothing stays allocated on the WASM side between calls, so
 //! evaluating on every slider move leaks nothing. The TypeScript types are in `TS_TYPES`
 //! and end up in `drevezak_wasm.d.ts`. Errors are thrown as JS `Error`s.
 
-use drevezak_cabinets::{self as cabinets, AirSpec, Drive, DriverParams, DriverSpec, Losses, NetworkSpec, Values};
+use drevezak_cabinets::stack::{Cabinet, Design, Placement, sources};
+use drevezak_cabinets::{
+    self as cabinets, AirSpec, Build, Drive, DriverParams, DriverSpec, Losses, NetworkSpec, Values,
+};
+use drevezak_core::field::{self, Ground, Source};
+use drevezak_core::room::Room;
 use drevezak_core::{self as core, Complex64};
 use js_sys::{Array, Float64Array, Object, Reflect};
 use serde::{Deserialize, Serialize};
@@ -43,7 +52,9 @@ export type Element = (
   | { type: "branch"; a: NodeName; b: NodeName; resistance?: number; mass?: number; compliance?: number }
   | { type: "duct"; a: NodeName; b: NodeName; area: number; length: number }
   | { type: "par"; a: NodeName; b: NodeName; areaA: number; areaB: number; length: number }
-  | { type: "radiator"; node: NodeName; area: number; name: string; count?: number }
+  | { type: "radiator"; node: NodeName; area: number; name: string; count?: number;
+      /** Its openings, one cabinet's: section x, y and z along the extrusion (m). */
+      at?: [number, number, number][] }
   | { type: "driver"; front: NodeName; rear: NodeName; driver: DriverParams; count?: number }
 ) & {
   /** Names the element in the acoustic diagram; the solver ignores it. */
@@ -126,6 +137,11 @@ export interface Project {
 }
 
 export type Point = [number, number];
+/**
+ * Where the cabinet's front is in its section: right or left (y up), up or down (seen from
+ * above, z up), out (seen from the front, y up).
+ */
+export type Front = "right" | "left" | "up" | "down" | "out";
 export type ShapeKind = "front" | "rear" | "port" | "panel" | "wall" | "basket" | "magnet" | "cone";
 /** Air and driver parts are polygons; panels and walls are polylines of the section's thickness. */
 export interface Shape { kind: ShapeKind; points: Point[]; warn?: boolean; behind?: boolean; z?: Point[]; part?: string }
@@ -138,6 +154,7 @@ export interface Section {
   thickness: number; depth: number; bounds: [number, number, number, number];
   /** A top view: the extrusion (z) is the height. */
   plan?: boolean;
+  front: Front;
 }
 export interface Handle { id: string; at: Point; axis: "free" | "horizontal" | "vertical"; help: string }
 export interface Readout { label: string; value: string }
@@ -157,6 +174,79 @@ export interface Evaluation {
   charts: Charts | null;
   error: string | null;
 }
+
+/**
+ * A cabinet of a stack: its design (an index into the designs), and where it is, in metres in
+ * the stack's frame: X to the right seen from the front, Y up from the ground, Z forward.
+ * x, y: the bottom-left corner of its box seen from the front; setback: how far behind Z = 0
+ * its frontmost face is; reversed: turned round to face backwards (its back panel then sits at
+ * the setback); rotation: quarter turns clockwise seen from the front, after turning round
+ * (1 or 3 lay it on its side; 0 when left out); highpass, lowpass: the filters before its
+ * amplifier, none when null or left out; muted: silent, left out of the field (but not of
+ * the footprints).
+ */
+export interface Placement {
+  design: number; x: number; y: number; setback: number; reversed: boolean; rotation?: number;
+  highpass?: Filter | null; lowpass?: Filter | null; muted?: boolean;
+}
+/**
+ * A high- or low-pass, as its analog prototype: order 1 to 8 (6 dB per octave each; 2, 4, 6
+ * or 8 for a Linkwitz–Riley), corner frequency in Hz.
+ */
+export interface Filter { kind: "butterworth" | "linkwitz-riley"; order: number; frequency: number }
+/**
+ * An opening of a cabinet, in the cabinet's frame (m): x from its left edge seen from the
+ * front, y up from its bottom, z forward from its front face (≤ 0). placed: false when the
+ * enclosure gives no position, and the opening sits at the front face's centre.
+ */
+export interface CabinetOpening { name: string; at: [number, number, number]; placed: boolean }
+/** A design as a stack sees it: outer width, height and depth (m), and its openings; error if it does not build. */
+export interface StackCabinet { size: [number, number, number]; openings: CabinetOpening[]; error: string | null }
+/** Where the stack plays: over a rigid ground (the plane y = 0), in free field, or in a room. */
+export type Ground = "rigid" | "none" | RoomBox;
+/**
+ * A closed rectangular room (m): from x[0] to x[1] across, z[0] to z[1] forward, 0 to height
+ * up, in its own frame: the stack frame turned by rotation (°, clockwise seen from above, 0
+ * when left out) about the vertical through the stack frame's origin. absorption: each
+ * surface's absorption coefficient, 0 to 1; front is the wall at z[0], left the one at x[0].
+ */
+export interface RoomBox {
+  x: [number, number]; z: [number, number]; height: number; rotation?: number;
+  absorption: { floor: number; ceiling: number; left: number; right: number; front: number; back: number };
+}
+/**
+ * What a room does: volume (m³), Sabine's reverberation time (s; Infinity with rigid walls)
+ * and the Schroeder frequency (Hz), above which its modes overlap.
+ */
+export interface RoomAcoustics { volume: number; reverberation: number; schroeder: number }
+/**
+ * The map's plane: frequency (Hz), height (m), and its grid: nx × nz cells over x[0]..x[1]
+ * across and z[0]..z[1] forward (m). In a room, the grid is in the room's own frame, and
+ * cells outside it are NaN.
+ */
+export interface FieldPlane {
+  frequency: number; height: number; ground: Ground;
+  x: [number, number]; z: [number, number]; nx: number; nz: number;
+}
+/**
+ * The map: spl in dB per cell, nz rows of nx, from (x[0], z[0]); top, the highest level
+ * farther than 1 m from every source. sources: each opening in the stack frame, with the
+ * index of its placement; footprints: each placement seen from above, X0, Z0, X1, Z1.
+ * Cabinets whose design does not build or solve are left out.
+ */
+export interface FieldMap {
+  spl: Float32Array;
+  top: number;
+  sources: { at: [number, number, number]; cabinet: number }[];
+  footprints: [number, number, number, number][];
+}
+/**
+ * The stack heard at one point: SPL (dB), phase (°) and group delay (ms) per frequency. flight
+ * (ms): the time sound takes from the nearest opening, taken out of phase and group delay.
+ */
+export interface PointResponse { spl: Float64Array; phase: Float64Array; groupDelay: Float64Array; flight: number }
+/** The stack heard at several points, over one set of frequencies (Hz). */
+export interface StackResponse { freqs: Float64Array; points: PointResponse[] }
 
 /** A problem in an enclosure source; from and to are UTF-16 offsets, as editors count. */
 export interface Diagnostic { from: number; to: number; severity: "error" | "warning"; message: string }
@@ -549,4 +639,311 @@ pub fn drag(
         (None, Some(src)) => to_js(&drevezak_lang::drag(src, handle, x, y, &p.values, &p.driver)),
         (None, None) => unreachable!("project() gives a type when there is no source"),
     }
+}
+
+/// Builds `p` for one cabinet through the language: its source, or its built-in type's port.
+/// Fails with the first error.
+fn build_one(p: &Project) -> Result<Build, String> {
+    let (src, values) = match &p.source {
+        Some(src) => (src.as_str(), p.values.clone()),
+        None => drevezak_lang::port(&p.enclosure, &p.values)
+            .ok_or_else(|| format!("unknown enclosure type {:?}", p.enclosure))?,
+    };
+    let drive = Drive { cabinets: 1, ..p.drive };
+    drevezak_lang::build(src, &values, &p.driver, &drive, &p.losses)
+        .map_err(|d| d.first().map_or_else(|| "Errors in the enclosure source".to_owned(), |d| d.message.clone()))
+}
+
+/// Reads the designs of a stack.
+fn designs(designs: JsValue) -> Result<Vec<Project>, JsError> {
+    serde_wasm_bindgen::from_value(designs).map_err(js_error)
+}
+
+/// Solves every design of `ds` over `freqs`; None for one that does not build or solve.
+fn solve_all(ds: &[Project], freqs: &[f64]) -> Vec<Option<Design>> {
+    ds.iter().map(|p| build_one(p).and_then(|b| Design::solve(&b, freqs)).ok()).collect()
+}
+
+/// Where the stack plays, as the frontend sends it: a ground's name, or a room.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Surroundings {
+    Ground(String),
+    Room(RoomBox),
+}
+
+#[derive(Deserialize)]
+struct RoomBox {
+    x: [f64; 2],
+    z: [f64; 2],
+    height: f64,
+    #[serde(default)]
+    rotation: f64,
+    absorption: Absorption,
+}
+
+#[derive(Deserialize)]
+struct Absorption {
+    floor: f64,
+    ceiling: f64,
+    left: f64,
+    right: f64,
+    front: f64,
+    back: f64,
+}
+
+/// Where the stack plays, read: a room with its rotation's cosine and sine.
+enum Space {
+    Open(Ground),
+    Room(Room, [f64; 2]),
+}
+
+impl Surroundings {
+    fn space(&self) -> Result<Space, JsError> {
+        match self {
+            Self::Ground(g) if g == "rigid" => Ok(Space::Open(Ground::Rigid)),
+            Self::Ground(g) if g == "none" => Ok(Space::Open(Ground::None)),
+            Self::Ground(g) => Err(JsError::new(&format!("unknown ground {g:?}: rigid, none or a room"))),
+            Self::Room(r) => {
+                let (sin, cos) = r.rotation.to_radians().sin_cos();
+                r.room().map(|room| Space::Room(room, [cos, sin]))
+            }
+        }
+    }
+}
+
+impl RoomBox {
+    fn room(&self) -> Result<Room, JsError> {
+        let a = &self.absorption;
+        let absorption = [[a.left, a.right], [a.floor, a.ceiling], [a.front, a.back]];
+        Room::new([self.x[0], 0.0, self.z[0]], [self.x[1], self.height, self.z[1]], absorption)
+            .map_err(|e| JsError::new(&e))
+    }
+}
+
+impl Space {
+    /// Returns point `at` of the stack frame in the room's frame; unchanged in the open.
+    fn local(&self, at: [f64; 3]) -> [f64; 3] {
+        match self {
+            Self::Room(_, [cos, sin]) => [cos * at[0] + sin * at[2], at[1], cos * at[2] - sin * at[0]],
+            Self::Open(_) => at,
+        }
+    }
+
+    /// Returns `sources` moved into the room's frame.
+    fn localised(&self, sources: &[Source]) -> Vec<Source> {
+        sources.iter().map(|s| Source { at: self.local(s.at), u: s.u }).collect()
+    }
+
+    /// Fails unless every source of `local` (in the room's frame, owned by the placements
+    /// `owners` give, counted from 1) is in the room.
+    fn check(&self, local: &[Source], owners: &[usize]) -> Result<(), JsError> {
+        let Self::Room(room, _) = self else { return Ok(()) };
+        match local.iter().zip(owners).find(|(s, _)| !room.contains(s.at)) {
+            Some((_, k)) => Err(JsError::new(&format!("cabinet {} is not inside the room", k + 1))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Returns the placement each of the sources of `placed` comes from, in the order
+/// [`sources`] gives them.
+fn owners(placed: &[Placement], solved: &[Option<Design>]) -> Vec<usize> {
+    let mut out = Vec::new();
+    for (k, q) in placed.iter().enumerate() {
+        let d = solved.get(q.design).and_then(Option::as_ref).filter(|_| !q.muted);
+        out.extend(std::iter::repeat_n(k, d.map_or(0, |d| d.cabinet.openings.len())));
+    }
+    out
+}
+
+/// Returns the volume, reverberation time and Schroeder frequency of `room`.
+#[wasm_bindgen(js_name = roomAcoustics, unchecked_return_type = "RoomAcoustics")]
+pub fn room_acoustics(#[wasm_bindgen(unchecked_param_type = "RoomBox")] room: JsValue) -> Result<JsValue, JsError> {
+    let r = serde_wasm_bindgen::from_value::<RoomBox>(room).map_err(js_error)?.room()?;
+    let air = core::Air::default();
+    let out = Object::new();
+    set(&out, "volume", r.volume());
+    set(&out, "reverberation", r.reverberation(&air));
+    set(&out, "schroeder", r.schroeder(&air));
+    Ok(out.into())
+}
+
+/// Returns each design of a stack as the stack places it: outer size and openings.
+#[wasm_bindgen(js_name = stackCabinets, unchecked_return_type = "StackCabinet[]")]
+pub fn stack_cabinets(
+    #[wasm_bindgen(unchecked_param_type = "Project[]")] designs_js: JsValue,
+) -> Result<JsValue, JsError> {
+    let out = Array::new();
+    for p in designs(designs_js)? {
+        let o = Object::new();
+        match build_one(&p) {
+            Ok(b) => {
+                let c = Cabinet::of(&b);
+                let openings = Array::new();
+                for x in &c.openings {
+                    let op = Object::new();
+                    set(&op, "name", x.name.as_str());
+                    set(&op, "at", floats(&x.at));
+                    set(&op, "placed", x.placed);
+                    openings.push(&op);
+                }
+                set(&o, "size", floats(&c.size));
+                set(&o, "openings", openings);
+                set(&o, "error", JsValue::NULL);
+            }
+            Err(e) => {
+                set(&o, "size", floats(&[0.0; 3]));
+                set(&o, "openings", Array::new());
+                set(&o, "error", e);
+            }
+        }
+        out.push(&o);
+    }
+    Ok(out.into())
+}
+
+#[derive(Deserialize)]
+struct Plane {
+    frequency: f64,
+    height: f64,
+    ground: Surroundings,
+    x: [f64; 2],
+    z: [f64; 2],
+    nx: usize,
+    nz: usize,
+}
+
+/// Returns the SPL map of `placements` of `designs` on plane `plane`: each cabinet solved
+/// alone at the plane's frequency, its openings summed as point sources.
+#[wasm_bindgen(js_name = stackField, unchecked_return_type = "FieldMap")]
+pub fn stack_field(
+    #[wasm_bindgen(unchecked_param_type = "Project[]")] designs_js: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "Placement[]")] placements: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "FieldPlane")] plane: JsValue,
+) -> Result<JsValue, JsError> {
+    let ds = designs(designs_js)?;
+    let placed: Vec<Placement> = serde_wasm_bindgen::from_value(placements).map_err(js_error)?;
+    let pl: Plane = serde_wasm_bindgen::from_value(plane).map_err(js_error)?;
+    if pl.frequency.is_nan() || pl.frequency <= 0.0 || pl.nx == 0 || pl.nz == 0 {
+        return Err(JsError::new("the plane needs a frequency above 0 and at least one cell"));
+    }
+    let solved = solve_all(&ds, &[pl.frequency]);
+    let srcs = sources(&solved, &placed, 0);
+    let cells = |r: [f64; 2], n: usize| -> Vec<f64> {
+        (0..n).map(|i| r[0] + (r[1] - r[0]) * (i as f64 + 0.5) / n as f64).collect()
+    };
+    let (xs, zs) = (cells(pl.x, pl.nx), cells(pl.z, pl.nz));
+    let space = pl.ground.space()?;
+    // the sources in the grid's frame: the room's in a room
+    let local = space.localised(&srcs);
+    let owners = owners(&placed, &solved);
+    space.check(&local, &owners)?;
+    let air = core::Air::default();
+    let spl: Vec<f32> = match &space {
+        Space::Open(g) => field::plane(&air, pl.frequency, &srcs, *g, pl.height, &xs, &zs)
+            .iter()
+            .map(|&p| core::charts::db(p) as f32)
+            .collect(),
+        Space::Room(room, _) => {
+            if !(room.min()[1]..=room.max()[1]).contains(&pl.height) {
+                return Err(JsError::new("the plane is above the ceiling"));
+            }
+            let p = room.plane(&air, pl.frequency, &local, pl.height, &xs, &zs);
+            let inside = |i: usize| room.contains([xs[i % pl.nx], pl.height, zs[i / pl.nx]]);
+            p.iter().enumerate().map(|(i, &p)| if inside(i) { core::charts::db(p) as f32 } else { f32::NAN }).collect()
+        }
+    };
+    let mut top = f64::NEG_INFINITY;
+    for (j, z) in zs.iter().enumerate() {
+        for (i, x) in xs.iter().enumerate() {
+            let near = local
+                .iter()
+                .any(|s| (s.at[0] - x).powi(2) + (s.at[1] - pl.height).powi(2) + (s.at[2] - z).powi(2) < 1.0);
+            if !near {
+                top = top.max(f64::from(spl[j * pl.nx + i]));
+            }
+        }
+    }
+    if !top.is_finite() {
+        top = spl.iter().copied().fold(f32::NEG_INFINITY, f32::max).into();
+    }
+
+    let footprints = Array::new();
+    for q in &placed {
+        let d = solved.get(q.design).and_then(Option::as_ref);
+        footprints.push(&floats(&q.footprint(d.map_or([0.0; 3], |d| d.cabinet.size))));
+    }
+    let list = Array::new();
+    for (s, k) in srcs.iter().zip(owners) {
+        let o = Object::new();
+        set(&o, "at", floats(&s.at));
+        set(&o, "cabinet", k as f64);
+        list.push(&o);
+    }
+    let out = Object::new();
+    set(&out, "spl", js_sys::Float32Array::from(&spl[..]));
+    set(&out, "top", top);
+    set(&out, "sources", list);
+    set(&out, "footprints", footprints);
+    Ok(out.into())
+}
+
+/// Returns what `placements` of `designs` give at each of `points` (stack frame, m) over
+/// `ground`, over the frequency range `frequencies`. The designs are solved once for all points.
+#[wasm_bindgen(js_name = stackResponse, unchecked_return_type = "StackResponse")]
+pub fn stack_response(
+    #[wasm_bindgen(unchecked_param_type = "Project[]")] designs_js: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "Placement[]")] placements: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "[number, number, number][]")] points: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "Ground")] ground_js: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "FrequencyRange")] frequencies: JsValue,
+) -> Result<JsValue, JsError> {
+    let ds = designs(designs_js)?;
+    let placed: Vec<Placement> = serde_wasm_bindgen::from_value(placements).map_err(js_error)?;
+    let points: Vec<[f64; 3]> = serde_wasm_bindgen::from_value(points).map_err(js_error)?;
+    let space = serde_wasm_bindgen::from_value::<Surroundings>(ground_js).map_err(js_error)?.space()?;
+    let f: FrequencyRange = serde_wasm_bindgen::from_value(frequencies).map_err(js_error)?;
+    let freqs = core::acoustics::log_frequencies(f.min, f.max, f.points);
+    let solved = solve_all(&ds, &freqs);
+    let srcs: Vec<_> = (0..freqs.len()).map(|fi| sources(&solved, &placed, fi)).collect();
+    let air = core::Air::default();
+    if let (Some(s), Space::Room(room, _)) = (srcs.first(), &space) {
+        space.check(&space.localised(s), &owners(&placed, &solved))?;
+        if let Some(i) = points.iter().position(|p| !room.contains(space.local(*p))) {
+            return Err(JsError::new(&format!("point {} is not inside the room", i + 1)));
+        }
+    }
+    // pressures per point, then per frequency
+    let ps: Vec<Vec<Complex64>> = match &space {
+        Space::Open(g) => points
+            .iter()
+            .map(|at| freqs.iter().zip(&srcs).map(|(&fr, s)| field::pressure(&air, fr, s, *g, *at)).collect())
+            .collect(),
+        Space::Room(room, _) => {
+            let here: Vec<[f64; 3]> = points.iter().map(|p| space.local(*p)).collect();
+            let by_f: Vec<Vec<Complex64>> =
+                freqs.iter().zip(&srcs).map(|(&fr, s)| room.pressure(&air, fr, &space.localised(s), &here)).collect();
+            (0..points.len()).map(|i| by_f.iter().map(|p| p[i]).collect()).collect()
+        }
+    };
+    let omega: Vec<f64> = freqs.iter().map(|f| 2.0 * std::f64::consts::PI * f).collect();
+    let list = Array::new();
+    for (at, p) in points.into_iter().zip(ps) {
+        let flight = srcs.first().map_or(0.0, |s| field::flight(&air, s, at));
+        // the phase with the time of flight taken out, as a measurement's delay compensation does
+        let angle: Vec<f64> =
+            p.iter().zip(&omega).map(|(p, w)| (p * Complex64::from_polar(1.0, w * flight)).arg()).collect();
+        let delay = core::charts::gradient(&core::charts::unwrap(&angle), &omega);
+        let o = Object::new();
+        set(&o, "spl", floats(&p.iter().map(|&p| core::charts::db(p)).collect::<Vec<_>>()));
+        set(&o, "phase", floats(&angle.iter().map(|a| a.to_degrees()).collect::<Vec<_>>()));
+        set(&o, "groupDelay", floats(&delay.iter().map(|g| -g * 1e3).collect::<Vec<_>>()));
+        set(&o, "flight", flight * 1e3);
+        list.push(&o);
+    }
+    let out = Object::new();
+    set(&out, "freqs", floats(&freqs));
+    set(&out, "points", list);
+    Ok(out.into())
 }

@@ -11,7 +11,7 @@ A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyo
 | Python bindings, for scripting and tests | `crates/drevezak-py`, package `drevezak` | Done. |
 | Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, folded rear-loaded horn, split-path paraflex, X1, mirrored double X1, MTB, F1. The custom types match the prototypes; the horn and the paraflex have none. |
 | Enclosure language | `crates/drevezak-lang` | Every built-in type is written in it (`enclosures/*.dvz`) and checked against its Rust type; the app still runs the Rust types. Write your own in the app's editor. Design and status: [docs/enclosure-language.md](docs/enclosure-language.md). |
-| App | `app/` (Svelte + Vite), `app/src-tauri` (Tauri v2) | v1 built. Plan and decisions: [docs/gui-v1.md](docs/gui-v1.md). |
+| App | `app/` (Svelte + Vite), `app/src-tauri` (Tauri v2) | v1 built, plus a Stack tab (open field or a box room, filters and mute per cabinet). Plan and decisions: [docs/gui-v1.md](docs/gui-v1.md). |
 | Prototypes | `prototypes/` (numpy, PySide6) | Numerical reference: `tests/` checks the solver against them. |
 
 ## Run the app
@@ -45,6 +45,7 @@ In the app:
 - Hover a part of the section to light up the elements that simulate it in the acoustic diagram, and the part in 3D; hover a diagram element for the reverse.
 - Any chart opens full screen (its corner button, or a double-click) and stays live: drag a box to zoom, wheel to zoom the frequency (Shift: the level), right-drag to pan, double-click to fit, Esc to close.
 - Snapshots keep a design's curves on the charts while you change it. Help (toolbar) covers the rest.
+- The Stack tab places cabinets together, of the current design, of any built-in type's preset, or of copies of others. Drag them in the front view (faces snap together; arrows nudge, R rotates), set exact positions, setbacks, facings, rotations, gaps, filters and mutes on the left. The map below shows their sound field from above at one frequency, on a plane whose height you choose, over a rigid ground, in free field or in a closed box room; hover it for the level. Mics (double-click the map) chart the SPL, phase and group delay where they stand. Maps and mics are computed on background threads (Web Workers).
 - New enclosure… (toolbar) opens the enclosure editor: write a cabinet in the description language, starting from a template or from a built-in type ("Built-in: …"), with the section, 3D view and acoustic diagram updating as you type. The declaration under the cursor lights up in every view; hovering the preview marks a part's declaration, and a click jumps to it. The editor completes names, fields, units and arguments (Ctrl+Space), shows a function's arguments on `(` (Ctrl+Shift+Space to reopen), and shows docs and current values on hover. Save adds it to the Enclosure menu, under "Yours"; Edit enclosure… reopens it. A copy of a built-in type needs its own id before it can be saved.
 
 The browser version keeps user drivers and enclosures in local storage; the desktop app keeps them in `drivers.json` and `enclosures.json` in its data folder. Both import the prototypes' `drivers.json`. A project file carries the sources of the enclosures it uses, so it opens anywhere.
@@ -191,6 +192,27 @@ const ev = evaluate({ ...project, enclosure: schema.id, source, values: schema.p
 - A source with errors gives an empty build, null `charts`, and its first error in `error`.
 - `drag` works the same with a `source`.
 - Network elements, section shapes and mounts carry a `part`: the declaration that made them (`rear_chamber`, `port`, `woofer`), named the same in the built-in Rust types. `parts` gives each declaration's span, so an editor can link the text to the views.
+
+A stack is several cabinets, each a placement of one of a list of projects. Each project is solved alone, at one cabinet; its openings add up as point sources over the ground.
+
+```ts
+import { roomAcoustics, stackCabinets, stackField, stackResponse } from "drevezak-wasm";
+
+const designs = [project];                                    // built-in types run through their language ports
+const [box] = stackCabinets(designs);                         // outer size (m) and openings, in the cabinet's frame
+const placements = [{ design: 0, x: 0, y: 0, setback: 0, reversed: false },
+                    { design: 0, x: 0, y: 0, setback: 1, reversed: true }];   // a rear cabinet, turned round
+const map = stackField(designs, placements, { frequency: 63, height: 1.2, ground: "rigid",
+                                              x: [-20, 20], z: [-5, 30], nx: 200, nz: 175 });
+map.spl;                                                      // Float32Array of dB, nz rows of nx
+const mics = stackResponse(designs, placements, [[0, 1.2, 10], [5, 1.2, 10]], "rigid", project.frequencies);
+mics.points[0].spl;                                           // and .phase, .groupDelay, .flight
+```
+
+- Stack frame: X to the right seen from the front, Y up from the ground, Z forward, towards the audience. `x` and `y` place the bottom-left corner of a cabinet's box seen from the front; `setback` puts its frontmost face behind Z = 0. `reversed` turns it round; `rotation` (quarter turns clockwise seen from the front, optional) then lays it on its side or upside down. `highpass` and `lowpass` (optional) filter its drive: `{ kind: "linkwitz-riley" | "butterworth", order, frequency }`, order 1 to 8 (even for Linkwitz–Riley). `muted` (optional) leaves the cabinet out of the field and the responses; it keeps its footprint.
+- `ground` is `"rigid"` (an image source under the ground: a cabinet on the ground then matches the single-cabinet charts), `"none"` (free field), or a room: `{ x: [left, right], z: [front, back], height, rotation, absorption: { floor, ceiling, left, right, front, back } }`, coefficients 0 to 1. The walls lie along the room's own axes: the stack frame turned by `rotation` (°, clockwise seen from above, optional) about the vertical through its origin. Every opening and point must be inside the room. In a room, the map's grid (`x`, `z` of the plane) is in the room's frame, and cells outside it are NaN. `roomAcoustics(room)` gives its volume, Sabine reverberation time and Schroeder frequency.
+- `stackResponse` solves the designs once for all its points. Phase and group delay leave out each point's `flight`: the time (ms) sound takes from the nearest opening.
+- A design that does not build gets an `error` from `stackCabinets` and is left out of the field.
 
 ## From Python (scripting, tests)
 

@@ -15,7 +15,9 @@ use std::f64::consts::PI;
 use drevezak_core::Air;
 
 use crate::Enclosure;
-use crate::build::{Build, Drive, Handle, HandleAxis, Losses, Mount, Net, Readout, Section, Shape, ShapeKind, Text};
+use crate::build::{
+    Build, Drive, Front, Handle, HandleAxis, Losses, Mount, Net, Readout, Section, Shape, ShapeKind, Text,
+};
 use crate::build::{Vent, drive_readout, hz, litres, mm, readout, vent_length};
 use crate::driver::{DriverSpec, Mounting};
 use crate::geometry::{complement, driver_shapes, rect, shape, spread};
@@ -354,6 +356,7 @@ fn section(l: &Layout, names: &Names, d: &Dims, p: &Places, m: &Mounting, warn: 
         depth: d.w,
         bounds: [-0.05, -0.09, p.front + 0.08 + if single { 0.04 } else { 0.0 }, h + 0.04],
         plan: false,
+        front: Front::Right,
     }
 }
 

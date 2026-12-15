@@ -1,53 +1,24 @@
-<script lang="ts" module>
-  import type { Charts } from "../lib/solver";
-
-  export interface Overlay {
-    /** SPL of 1, 2, 4 and 8 cabinets. */
-    spl: Float64Array[];
-  }
-  export interface SnapshotCurves {
-    name: string;
-    /** Categorical slot index (0-based). */
-    slot: number;
-    charts: Charts;
-  }
-</script>
-
 <script lang="ts">
-  // The eight response charts, 2 rows × 4, one shared crosshair. Series colours follow
-  // the categorical slots: 1 the whole cabinet, 2–3 its outlets, 4–8 the snapshots (dashed);
-  // the 1/2/4/8 overlay is a gray ordinal ramp.
+  // A grid of response charts over one set of frequencies, one shared crosshair; what each
+  // shows comes from `specs` (lib/charts.ts), given the theme's colours.
   // Any chart opens full screen over the main area (the controls stay usable, the chart stays
   // live), with box, wheel and pan zoom. Its zoom lives here, read by its scale ranges, so
   // live updates keep it; it resets each time the chart opens.
   import { onMount } from "svelte";
   import uPlot from "uplot";
 
+  import type { Colors, Line, Spec } from "../lib/charts";
+
   interface Props {
-    charts: Charts | null;
-    xmax: number;
-    overlay: Overlay | null;
-    snapshots: SnapshotCurves[];
+    /** The frequencies (Hz); null draws empty panels. */
+    freqs: Float64Array | null;
+    /** The charts to draw, given the theme's colours. */
+    specs: (colors: Colors) => Spec[];
+    /** How many panels, and how many in a row. */
+    count: number;
+    columns: number;
   }
-  let { charts, xmax, overlay, snapshots }: Props = $props();
-
-  const PORT_VELOCITY_LIMIT = 17;
-  const OVERLAY_COUNTS = [1, 2, 4, 8];
-
-  interface Line {
-    label: string;
-    values: ArrayLike<number>;
-    color: string;
-    width?: number;
-    dash?: number[];
-  }
-  interface Spec {
-    title: string;
-    help: string;
-    lines: Line[];
-    range: (lines: Line[]) => [number, number];
-    limit?: { value: number; label: string };
-  }
+  let { freqs, specs, count, columns }: Props = $props();
 
   let colors = $state(readColors());
   let cells: HTMLDivElement[] = $state([]);
@@ -66,7 +37,7 @@
   /** The full-screen chart's zoom: frequencies in Hz, levels in the chart's unit. Null: everything. */
   const zoom: { x: [number, number] | null; y: [number, number] | null } = { x: null, y: null };
 
-  function readColors() {
+  function readColors(): Colors {
     const css = getComputedStyle(document.documentElement);
     const v = (name: string) => css.getPropertyValue(name).trim();
     return {
@@ -79,104 +50,6 @@
       critical: v("--critical"),
       surface: v("--surface"),
     };
-  }
-
-  const finite = (a: ArrayLike<number>) => Array.from(a).filter(Number.isFinite);
-
-  /** Returns [lo, hi] spanning `span` below the highest point, rounded up to 5. */
-  const fromTop = (span: number, pad: number) => (lines: Line[]): [number, number] => {
-    const top = Math.max(...lines.flatMap((l) => finite(l.values)), -Infinity);
-    const hi = Number.isFinite(top) ? Math.ceil((top + pad) / 5) * 5 : 100;
-    return [hi - span, hi];
-  };
-
-  /** Returns a range covering the 2nd–98th percentiles, padded: ignores spikes at nulls. */
-  const robust = (floor0: boolean) => (lines: Line[]): [number, number] => {
-    const all = lines.flatMap((l) => finite(l.values)).sort((a, b) => a - b);
-    if (!all.length) return [0, 1];
-    const lo = all[Math.floor(all.length * 0.02)];
-    const hi = all[Math.ceil(all.length * 0.98) - 1];
-    const pad = 0.1 * (hi - lo || Math.abs(hi) || 1);
-    return [floor0 ? Math.min(0, lo - pad) : lo - pad, hi + pad];
-  };
-
-  const upTo = (minTop: number) => (lines: Line[]): [number, number] => {
-    const top = Math.max(...lines.flatMap((l) => finite(l.values)), 0);
-    return [0, Math.max(minTop, top * 1.08)];
-  };
-
-  function specs(c: Charts): Spec[] {
-    const s = colors.series;
-    const outlets = c.outlets.length > 1 ? c.outlets : [];
-    const vents = c.outlets.filter((o) => o.name !== "cone");
-    const snap = (_: string, pick: (c: Charts) => ArrayLike<number>): Line[] =>
-      snapshots.map((x) => ({ label: `${x.name}`, values: pick(x.charts), color: s[x.slot], width: 1.5, dash: [6, 4] }));
-    const minLimit = (c: Charts) => c.xmaxLimit.map((v, i) => Math.min(v, c.thermalLimit[i]));
-    return [
-      {
-        title: "SPL at 1 m (dB)",
-        help: "Sound pressure at 1 m in half-space, all outlets summed as if at one point.",
-        lines: [
-          { label: "combined", values: c.spl, color: s[0] },
-          ...outlets.map((o, i) => ({ label: o.name, values: o.spl, color: s[i + 1], width: 1.5 })),
-          ...(overlay?.spl.map((v, i) => ({ label: `${OVERLAY_COUNTS[i]} cab.`, values: v, color: colors.ordinal[i], width: 1.25 })) ?? []),
-          ...snap("spl", (x) => x.spl),
-        ],
-        range: fromTop(60, 5),
-      },
-      {
-        title: "Acoustic power (dB, as SPL at 1 m)",
-        help: "Power radiated by each outlet, as the SPL it would give at 1 m in half-space.",
-        lines: [
-          { label: "combined", values: c.power, color: s[0] },
-          ...outlets.map((o, i) => ({ label: o.name, values: o.power, color: s[i + 1], width: 1.5 })),
-          ...snap("power", (x) => x.power),
-        ],
-        range: fromTop(60, 5),
-      },
-      {
-        title: "Phase (°)",
-        help: "Phase of the combined pressure.",
-        lines: [{ label: "phase", values: c.phase, color: s[0] }, ...snap("phase", (x) => x.phase)],
-        range: () => [-180, 180],
-      },
-      {
-        title: "Group delay (ms)",
-        help: "Group delay of the combined pressure. Spikes at deep nulls are clipped.",
-        lines: [{ label: "group delay", values: c.groupDelay, color: s[0] }, ...snap("gd", (x) => x.groupDelay)],
-        range: robust(true),
-      },
-      {
-        title: "Impedance per channel (Ω)",
-        help: "Electrical impedance one cabinet's amplifier channel sees.",
-        lines: [{ label: "|Z|", values: c.impedance, color: s[0] }, ...snap("z", (x) => x.impedance)],
-        range: upTo(10),
-      },
-      {
-        title: "Cone excursion (mm peak)",
-        help: "Peak cone excursion of one driver. The red line is Xmax.",
-        lines: [{ label: "excursion", values: c.excursion[0], color: s[0] }, ...snap("x", (x) => x.excursion[0])],
-        range: () => [0, Math.max(12, 2 * xmax)],
-        limit: { value: xmax, label: "Xmax" },
-      },
-      {
-        title: "Air velocity in the vents (m/s rms)",
-        help: "Mean air velocity in each vent. Above about 17 m/s, port noise and compression set in.",
-        lines: vents.map((o) => ({ label: o.name, values: o.airVelocity, color: s[outlets.length ? c.outlets.indexOf(o) + 1 : 0] })),
-        range: upTo(25),
-        limit: { value: PORT_VELOCITY_LIMIT, label: `${PORT_VELOCITY_LIMIT} m/s` },
-      },
-      {
-        title: "Max SPL (dB)",
-        help: "SPL at the excursion limit (Xmax) and at rated power (thermal). The lower one is the real limit.",
-        lines: [
-          { label: "Xmax limit", values: c.xmaxLimit, color: s[0] },
-          { label: "Thermal limit", values: c.thermalLimit, color: colors.ordinal[2], width: 1.5 },
-          ...snap("max", minLimit),
-        ],
-        range: ([xm, th]) => fromTop(50, 8)([{ ...xm, values: Array.from(xm.values, (v, k) => Math.min(v, th.values[k])) }]),
-      },
-    ];
   }
 
   /** Returns the frequency ticks from `min` to `max`: 1–9 × 10ⁿ, or round steps once zoomed in too far for 4 of those. */
@@ -207,6 +80,33 @@
 
   /** Sizes the level axis to its longest label. */
   const levelAxisSize = (_: uPlot, values: string[] | null) => 18 + 6.5 * Math.max(3, ...(values ?? []).map((v) => String(v).length));
+
+  /** Draws `mark`, a frequency, as a dashed vertical line with its label. */
+  function markPlugin(mark: Spec["mark"]): uPlot.Plugin {
+    return {
+      hooks: {
+        draw: (u) => {
+          if (!mark) return;
+          const x = u.valToPos(mark.value, "x", true);
+          if (x < u.bbox.left || x > u.bbox.left + u.bbox.width) return;
+          const ctx = u.ctx;
+          const dpr = devicePixelRatio;
+          ctx.save();
+          ctx.strokeStyle = colors.ink2;
+          ctx.lineWidth = 1 * dpr;
+          ctx.setLineDash([4 * dpr, 3 * dpr]);
+          ctx.beginPath();
+          ctx.moveTo(x, u.bbox.top);
+          ctx.lineTo(x, u.bbox.top + u.bbox.height);
+          ctx.stroke();
+          ctx.fillStyle = colors.ink2;
+          ctx.font = `${11 * dpr}px system-ui, sans-serif`;
+          ctx.fillText(mark.label, x + 4 * dpr, u.bbox.top + 12 * dpr);
+          ctx.restore();
+        },
+      },
+    };
+  }
 
   /** Draws `limit` as a dashed horizontal line with its label. */
   function limitPlugin(limit: Spec["limit"]): uPlot.Plugin {
@@ -276,7 +176,7 @@
           value: (_: uPlot, v: number | null) => (v == null ? "–" : v.toFixed(Math.abs(v) < 10 ? 2 : 1)),
         })),
       ],
-      plugins: [limitPlugin(spec.limit)],
+      plugins: [limitPlugin(spec.limit), markPlugin(spec.mark)],
     };
   }
 
@@ -287,7 +187,7 @@
 
   const legendHeight = (el: HTMLDivElement) => el.querySelector<HTMLElement>(".u-legend")?.offsetHeight ?? 20;
   const plotHeight = (el: HTMLDivElement) => Math.max(80, el.clientHeight - legendHeight(el) - 4);
-  const signature = (spec: Spec) => JSON.stringify([spec.title, spec.lines.map((l) => [l.label, l.color, l.dash, l.width]), colors]);
+  const signature = (spec: Spec) => JSON.stringify([spec.title, spec.lines.map((l) => [l.label, l.color, l.dash, l.width]), spec.mark, colors]);
 
   /** Sizes `u` to `el`, once its legend has been laid out at the cell's width. */
   const fit = (u: uPlot | null | undefined, el: HTMLDivElement | null) => el && u?.setSize({ width: el.clientWidth, height: plotHeight(el) });
@@ -300,9 +200,9 @@
   }
 
   function update() {
-    if (!charts || !cells.length) return;
-    const freqs = charts.freqs;
-    specs(charts).forEach((spec, i) => {
+    if (!freqs || !cells.length) return;
+    specs(colors).forEach((spec, i) => {
+      if (!cells[i]) return;
       current[i] = { spec, freqs };
       const sig = signature(spec);
       if (plots[i] && signatures[i] === sig) return plots[i]!.setData(data(spec, freqs));
@@ -326,9 +226,10 @@
 
   /** Draws the full-screen chart: anew when it opens or its lines change, else with the new data. */
   function updateBig() {
-    if (focus === null || !bigCell || !charts) return;
-    const spec = specs(charts)[focus];
-    shown = { spec, freqs: charts.freqs };
+    if (focus === null || !bigCell || !freqs) return;
+    const spec = specs(colors)[focus];
+    if (!spec) return;
+    shown = { spec, freqs };
     const sig = signature(spec);
     if (big && bigSignature === sig) return big.setData(data(spec, shown.freqs));
     big?.destroy();
@@ -442,13 +343,13 @@
     };
   });
 
-  const titles = $derived(charts ? specs(charts).map((s) => [s.title, s.help]) : []);
+  const titles = $derived(freqs ? specs(colors).map((s) => [s.title, s.help]) : []);
 </script>
 
 <svelte:window onkeydown={closeOnEscape} />
 
-<div class="grid">
-  {#each { length: 8 } as _, i (i)}
+<div class="grid" style:grid-template-columns="repeat({columns}, minmax(0, 1fr))" style:grid-template-rows="repeat({Math.ceil(count / columns)}, minmax(0, 1fr))">
+  {#each { length: count } as _, i (i)}
     <figure class="panel">
       <figcaption>
         <span class="title" title={titles[i]?.[1]}>{titles[i]?.[0] ?? ""}</span>
@@ -474,7 +375,7 @@
 {/if}
 
 <style>
-  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 8px; height: 100%; min-height: 0; }
+  .grid { display: grid; gap: 8px; height: 100%; min-height: 0; }
   figure { margin: 0; padding: 6px 8px 4px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   figcaption { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
   .title { cursor: help; }

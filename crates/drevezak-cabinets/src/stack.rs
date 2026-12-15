@@ -1,0 +1,366 @@
+//! Cabinets placed in a stack: each one's outer box and openings, from its build, and the
+//! point sources they give at each frequency.
+//!
+//! For the stack view and whoever changes it. Frames, SI:
+//! - **Cabinet:** x across from its left edge, seen from the front; y up from its bottom;
+//!   z forward from its front face, so the box spans −depth..0.
+//! - **Stack:** X to the right seen from the front, Y up from the ground, Z forward, towards
+//!   the audience.
+//!
+//! The section's [`Front`](crate::Front) says how it maps onto the cabinet. The outer box is the panels'
+//! outline in the section, and the extrusion plus one panel thickness at each end. Each
+//! cabinet is solved alone, its openings then summed as sources (decoupled superposition):
+//! exact while a cabinet's neighbours do not change its radiation load, as for direct
+//! radiators; approximate for horns and large mouths, whose loading the neighbours change.
+//! A cabinet's high- and low-pass scale its openings' flows: the network is linear.
+
+use drevezak_core::dsp::{Filter, Kind};
+use drevezak_core::field::Source;
+use drevezak_core::{Complex64 as C64, Network};
+use serde::{Deserialize, Deserializer};
+
+use crate::build::{Build, Section, ShapeKind};
+use crate::spec::ElementSpec;
+
+/// A cabinet as a stack places it, in its own frame (see the module docs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cabinet {
+    /// Outer width, height and depth (m).
+    pub size: [f64; 3],
+    pub openings: Vec<Opening>,
+}
+
+/// One opening of a radiator.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opening {
+    /// The radiator's index among the network's elements.
+    pub element: usize,
+    /// The radiator's name, as the charts give it.
+    pub name: String,
+    pub at: [f64; 3],
+    /// The fraction of the radiator's flow through this opening.
+    pub share: f64,
+    /// False when the build gives no position: the opening is put at the front face's centre.
+    pub placed: bool,
+}
+
+impl Cabinet {
+    /// Returns the cabinet `b` builds, which must be built for one cabinet.
+    pub fn of(b: &Build) -> Self {
+        let s = &b.section;
+        let (forward, up) = s.front.axes();
+        let across = cross(up, forward);
+        let (lo, hi) = outline(s);
+        // the box's extent along each of the cabinet's axes, all along a section axis
+        let extent = |v: [f64; 3]| {
+            let k = (0..3).find(|&k| v[k] != 0.0).expect("an axis");
+            if v[k] > 0.0 { [lo[k], hi[k]] } else { [-hi[k], -lo[k]] }
+        };
+        let [a, u, f] = [extent(across), extent(up), extent(forward)];
+        let size = [a[1] - a[0], u[1] - u[0], f[1] - f[0]];
+        let local = |p: &[f64; 3]| [dot(*p, across) - a[0], dot(*p, up) - u[0], dot(*p, forward) - f[1]];
+        let mut openings = Vec::new();
+        for (element, e) in b.network.elements.iter().enumerate() {
+            let ElementSpec::Radiator { name, at, .. } = e else { continue };
+            if at.is_empty() {
+                let at = [size[0] / 2.0, size[1] / 2.0, 0.0];
+                openings.push(Opening { element, name: name.clone(), at, share: 1.0, placed: false });
+                continue;
+            }
+            let share = 1.0 / at.len() as f64;
+            for p in at {
+                openings.push(Opening { element, name: name.clone(), at: local(p), share, placed: true });
+            }
+        }
+        Self { size, openings }
+    }
+}
+
+/// Returns the lowest and highest corner of `s`'s outer box, section coordinates: panels and
+/// walls drawn at their thickness, air shapes, and a panel at each end of the extrusion.
+fn outline(s: &Section) -> ([f64; 3], [f64; 3]) {
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    let mut add = |p: [f64; 2]| {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    };
+    let h = s.thickness / 2.0;
+    for sh in &s.shapes {
+        match sh.kind {
+            ShapeKind::Panel | ShapeKind::Wall => {
+                for w in sh.points.windows(2) {
+                    let (d, len) =
+                        ([w[1][0] - w[0][0], w[1][1] - w[0][1]], (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
+                    if len == 0.0 {
+                        continue;
+                    }
+                    let n = [-d[1] / len * h, d[0] / len * h];
+                    for p in [w[0], w[1]] {
+                        add([p[0] + n[0], p[1] + n[1]]);
+                        add([p[0] - n[0], p[1] - n[1]]);
+                    }
+                }
+            }
+            ShapeKind::Basket | ShapeKind::Magnet | ShapeKind::Cone => {}
+            _ => sh.points.iter().for_each(|p| add(*p)),
+        }
+    }
+    if !lo[0].is_finite() {
+        lo = [0.0; 2];
+        hi = [0.0; 2];
+    }
+    let z = if s.depth > 0.0 { [-s.thickness, s.depth + s.thickness] } else { [0.0; 2] };
+    ([lo[0], lo[1], z[0]], [hi[0], hi[1], z[1]])
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// A cabinet of a stack: which design, and where (stack frame, m).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+pub struct Placement {
+    /// Index of the cabinet's design.
+    pub design: usize,
+    /// Left edge, seen from the front.
+    pub x: f64,
+    /// Bottom, above the ground.
+    pub y: f64,
+    /// How far behind Z = 0 the cabinet's frontmost face sits.
+    pub setback: f64,
+    /// Turned round to face backwards, as a cardioid's rear cabinet.
+    pub reversed: bool,
+    /// Quarter turns clockwise as seen from the front, after turning round: 1 or 3 lay the
+    /// cabinet on its side, 2 stands it upside down.
+    #[serde(default)]
+    pub rotation: u8,
+    /// The high-pass before the cabinet's amplifier, if any.
+    #[serde(default, deserialize_with = "filter")]
+    pub highpass: Option<Filter>,
+    /// The low-pass, if any.
+    #[serde(default, deserialize_with = "filter")]
+    pub lowpass: Option<Filter>,
+    /// Silent, as with its amplifier channel muted: it stays in place but gives no sources.
+    #[serde(default)]
+    pub muted: bool,
+}
+
+/// A filter as the frontend sends it.
+#[derive(Deserialize)]
+struct FilterSpec {
+    kind: KindSpec,
+    order: u8,
+    frequency: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum KindSpec {
+    Butterworth,
+    LinkwitzRiley,
+}
+
+/// Reads an optional filter: null or `{ kind: "butterworth" | "linkwitz-riley", order,
+/// frequency }`, refused if [`Filter::new`] refuses it.
+fn filter<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Filter>, D::Error> {
+    let Some(s) = Option::<FilterSpec>::deserialize(d)? else { return Ok(None) };
+    let kind = match s.kind {
+        KindSpec::Butterworth => Kind::Butterworth,
+        KindSpec::LinkwitzRiley => Kind::LinkwitzRiley,
+    };
+    Filter::new(kind, s.order, s.frequency).map(Some).map_err(serde::de::Error::custom)
+}
+
+impl Placement {
+    /// Returns the outer size of a cabinet of size `size` as placed: on its side, its width
+    /// and height swap.
+    pub fn size(&self, size: [f64; 3]) -> [f64; 3] {
+        if self.rotation % 2 == 1 { [size[1], size[0], size[2]] } else { size }
+    }
+
+    /// Returns cabinet-frame point `p`, of a cabinet of outer size `size`, in the stack
+    /// frame. A reversed cabinet turns about its vertical centre line: its back panel then
+    /// sits at the setback. Then `rotation` turns it in the front view's plane, and its
+    /// box's bottom-left corner seen from the front sits at (`x`, `y`).
+    pub fn place(&self, size: [f64; 3], p: [f64; 3]) -> [f64; 3] {
+        let [w, h, d] = size;
+        let (u, v, z) = if self.reversed { (w - p[0], p[1], -d - p[2]) } else { (p[0], p[1], p[2]) };
+        let (u, v) = match self.rotation % 4 {
+            1 => (v, w - u),
+            2 => (w - u, h - v),
+            3 => (h - v, u),
+            _ => (u, v),
+        };
+        [self.x + u, self.y + v, -self.setback + z]
+    }
+
+    /// Returns the cabinet's footprint seen from above, stack frame: X0, Z0, X1, Z1.
+    pub fn footprint(&self, size: [f64; 3]) -> [f64; 4] {
+        let [w, _, d] = self.size(size);
+        [self.x, -self.setback - d, self.x + w, -self.setback]
+    }
+
+    /// Returns what the cabinet's filters do to its drive at `f` (Hz): 1 without any.
+    pub fn gain(&self, f: f64) -> C64 {
+        self.highpass.map_or(C64::ONE, |h| h.high(f)) * self.lowpass.map_or(C64::ONE, |l| l.low(f))
+    }
+}
+
+/// A design solved over a frequency list: its cabinet, and each opening's flow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Design {
+    pub cabinet: Cabinet,
+    /// The frequencies (Hz) it was solved over.
+    pub freqs: Vec<f64>,
+    /// Volume velocity (m³/s rms, out of the cabinet) of each opening, per frequency.
+    pub flows: Vec<Vec<C64>>,
+}
+
+impl Design {
+    /// Solves `b`, built for one cabinet, over `freqs` (Hz, increasing). Fails with the
+    /// solver's message if the network cannot be solved.
+    pub fn solve(b: &Build, freqs: &[f64]) -> Result<Self, String> {
+        let (net, _): (Network, _) = b.network.to_network()?;
+        let s = net.solve(freqs, b.voltage).map_err(|e| e.to_string())?;
+        let cabinet = Cabinet::of(b);
+        let flows = cabinet.openings.iter().map(|o| s.flow[o.element].iter().map(|u| u * o.share).collect()).collect();
+        Ok(Self { cabinet, freqs: freqs.to_vec(), flows })
+    }
+}
+
+/// Returns the sources of the cabinets `placed` at index `fi` of the frequencies `designs`
+/// were solved over, each through its cabinet's filters. A muted cabinet, or one whose
+/// design is `None` (it failed) or missing, gives none.
+pub fn sources(designs: &[Option<Design>], placed: &[Placement], fi: usize) -> Vec<Source> {
+    let mut out = Vec::new();
+    for p in placed.iter().filter(|p| !p.muted) {
+        let Some(Some(d)) = designs.get(p.design) else { continue };
+        let gain = p.gain(d.freqs[fi]);
+        for (o, flow) in d.cabinet.openings.iter().zip(&d.flows) {
+            out.push(Source { at: p.place(d.cabinet.size, o.at), u: flow[fi] * gain });
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Front;
+    use crate::{
+        Bandpass4, Bandpass6, Drive, DriveMode, Enclosure, Losses, Paraflex, Rlh, Sealed, Vented, builtin_drivers,
+    };
+
+    fn build(e: &dyn Enclosure) -> Build {
+        let v = e.schema().presets[0].values.clone();
+        let drive = Drive { mode: DriveMode::Volts, level: 2.83, cabinets: 1 };
+        e.build(&v, &builtin_drivers()[0], &drive, &Losses::default())
+    }
+
+    #[test]
+    fn the_outer_box_matches_the_outside_read_out() {
+        for e in [&Sealed as &dyn Enclosure, &Vented, &Bandpass4, &Bandpass6, &Rlh, &Paraflex] {
+            let b = build(e);
+            let r = b.readouts.iter().find(|r| r.label == "Cabinet (outside)").expect("an outside read-out");
+            // "W × H × D mm (…)"
+            let mm: Vec<f64> = r.value.split(['×', ' ']).filter_map(|w| w.parse().ok()).take(3).collect();
+            let size = Cabinet::of(&b).size.map(|x| (x * 1e3).round());
+            assert_eq!(size.to_vec(), mm, "{}: {}", e.schema().id, r.value);
+        }
+    }
+
+    #[test]
+    fn without_positions_every_opening_sits_at_the_front_centre() {
+        let c = Cabinet::of(&build(&Vented));
+        assert_eq!(c.openings.len(), 2);
+        assert!(c.openings.iter().all(|o| !o.placed && o.at == [c.size[0] / 2.0, c.size[1] / 2.0, 0.0]));
+    }
+
+    #[test]
+    fn placing_reversed_turns_the_cabinet_about_its_centre_line() {
+        let size = [0.6, 0.8, 0.5];
+        let p = Placement { design: 0, x: 1.0, y: 0.2, setback: 0.1, ..Placement::default() };
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-12);
+        assert!(near(p.place(size, [0.1, 0.3, 0.0]), [1.1, 0.5, -0.1]));
+        let r = Placement { reversed: true, ..p };
+        // the front face, now at the back; the left edge, now on the right
+        assert!(near(r.place(size, [0.1, 0.3, 0.0]), [1.5, 0.5, -0.6]));
+        assert!(near(r.place(size, [0.1, 0.3, -0.5]), [1.5, 0.5, -0.1]));
+        assert_eq!(p.footprint(size), r.footprint(size));
+    }
+
+    #[test]
+    fn rotation_turns_the_cabinet_clockwise_in_the_front_view() {
+        let size = [0.6, 0.8, 0.5];
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-12);
+        let at =
+            |rotation: u8, reversed: bool| Placement { x: 1.0, y: 0.2, rotation, reversed, ..Placement::default() };
+        // a quarter turn: the top-left corner goes top right, the box lies on its side
+        assert!(near(at(1, false).place(size, [0.0, 0.8, 0.0]), [1.8, 0.8, 0.0]));
+        assert!(near(at(1, false).place(size, [0.0, 0.0, -0.5]), [1.0, 0.8, -0.5]));
+        assert_eq!(at(1, false).size(size), [0.8, 0.6, 0.5]);
+        assert_eq!(at(1, false).footprint(size), [1.0, -0.5, 1.8, 0.0]);
+        // upside down: the bottom-left corner goes top right
+        assert!(near(at(2, false).place(size, [0.0, 0.0, 0.0]), [1.6, 1.0, 0.0]));
+        // every corner of every orientation lands in the placed box
+        for (rotation, reversed) in (0..4).flat_map(|r| [(r, false), (r, true)]) {
+            let p = at(rotation, reversed);
+            let [w, h, _] = p.size(size);
+            for c in [[0.0, 0.0, 0.0], [0.6, 0.0, -0.5], [0.0, 0.8, 0.0], [0.6, 0.8, -0.5]] {
+                let q = p.place(size, c);
+                assert!(
+                    q[0] >= 1.0 - 1e-12 && q[0] <= 1.0 + w + 1e-12 && q[1] >= 0.2 - 1e-12 && q[1] <= 0.2 + h + 1e-12
+                );
+                assert!(q[2] <= 1e-12 && q[2] >= -0.5 - 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn filters_scale_the_openings_flows() {
+        let d = Design::solve(&build(&Vented), &[80.0]).unwrap();
+        let plain = Placement::default();
+        let lr4 = Filter::new(Kind::LinkwitzRiley, 4, 80.0).unwrap();
+        let filtered = Placement { lowpass: Some(lr4), ..plain };
+        let (a, b) = (sources(&[Some(d.clone())], &[plain], 0), sources(&[Some(d)], &[filtered], 0));
+        // an LR4 at its corner: −6 dB and 180°
+        for (x, y) in a.iter().zip(&b) {
+            assert!((y.u + 0.5 * x.u).norm() < 1e-12 * x.u.norm());
+        }
+    }
+
+    #[test]
+    fn a_muted_cabinet_gives_no_sources() {
+        let d = Some(Design::solve(&build(&Vented), &[80.0]).unwrap());
+        let on = Placement::default();
+        let off = Placement { muted: true, x: 1.0, ..on };
+        let both = sources(std::slice::from_ref(&d), &[on, off], 0);
+        assert_eq!(both, sources(&[d], &[on], 0));
+    }
+
+    #[test]
+    fn filters_are_read_and_checked() {
+        let read = |json: &str| serde_json::from_str::<Placement>(json);
+        let p = read(r#"{"design":0,"x":0,"y":0,"setback":0,"reversed":false,"highpass":{"kind":"linkwitz-riley","order":4,"frequency":30},"lowpass":null}"#).unwrap();
+        assert_eq!(p.highpass, Some(Filter::new(Kind::LinkwitzRiley, 4, 30.0).unwrap()));
+        assert_eq!(p.lowpass, None);
+        assert!(read(r#"{"design":0,"x":0,"y":0,"setback":0,"reversed":false,"highpass":{"kind":"linkwitz-riley","order":3,"frequency":30}}"#).is_err());
+    }
+
+    #[test]
+    fn front_axes_are_right_handed() {
+        for f in [Front::Right, Front::Left, Front::Up, Front::Down, Front::Out] {
+            let (fw, up) = f.axes();
+            let a = cross(up, fw);
+            assert_eq!(dot(a, a), 1.0);
+            assert_eq!(dot(a, fw), 0.0);
+        }
+    }
+}

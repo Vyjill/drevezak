@@ -1,7 +1,8 @@
 <script lang="ts">
-  // The window: toolbar; controls on the left; section, diagram or 3D, read-outs and charts
-  // on the right. Everything shown derives from `app.project` through one `evaluate` call.
-  import Charts, { type Overlay, type SnapshotCurves } from "./components/Charts.svelte";
+  // The window: toolbar, then one of two tabs. Cabinet: controls on the left; section, diagram
+  // or 3D, read-outs and charts on the right, all from one `evaluate` call. Stack: cabinets
+  // placed together and their sound field (StackView). Everything derives from `app.project`.
+  import Charts from "./components/Charts.svelte";
   import Diagram from "./components/Diagram.svelte";
   import DrivePanel from "./components/DrivePanel.svelte";
   import DriverPanel from "./components/DriverPanel.svelte";
@@ -11,8 +12,10 @@
   import Readouts from "./components/Readouts.svelte";
   import Section from "./components/Section.svelte";
   import Snapshots from "./components/Snapshots.svelte";
+  import StackView from "./components/StackView.svelte";
   import Toolbar from "./components/Toolbar.svelte";
   import View3D from "./components/View3D.svelte";
+  import { cabinetSpecs, type Overlay, type SnapshotCurves } from "./lib/charts";
   import { solverInput } from "./lib/project";
   import { evaluate, schemaOf } from "./lib/solver";
   import { app } from "./lib/state.svelte";
@@ -22,6 +25,7 @@
   /** The enclosure editor: closed (undefined), on a new type (null), or on a user type. */
   let editing = $state<string | null | undefined>(undefined);
   let view = $state<"diagram" | "3d">("diagram");
+  let tab = $state<"cabinet" | "stack">("cabinet");
   /** The part of the cabinet under the pointer, in the section or the diagram: both show it. */
   let hovered = $state<string | null>(null);
   const hover = (part: string | null) => (hovered = part);
@@ -72,36 +76,40 @@
 <svelte:window onkeydown={keys} onbeforeunload={(e) => app.dirty && e.preventDefault()} />
 
 <div class="shell">
-  <Toolbar bind:this={toolbar} onhelp={() => (help = true)} onedit={(id) => (editing = id)} />
-  <aside>
-    <p class="description">{schema.description}</p>
-    <DriverPanel />
-    <ParamControls />
-    <DrivePanel />
-    <Snapshots />
-  </aside>
-  <main>
-    <div class="views">
-      <div class="panel section"><Section {ev} highlight={hovered} onhover={hover} /></div>
-      <div class="panel right">
-        <div class="tabs" role="tablist">
-          <button role="tab" aria-selected={view === "diagram"} class:on={view === "diagram"} onclick={() => (view = "diagram")}>Acoustic diagram</button>
-          <button role="tab" aria-selected={view === "3d"} class:on={view === "3d"} onclick={() => (view = "3d")}>3D</button>
-        </div>
-        <div class="tab">
-          {#if view === "diagram"}
-            <Diagram network={ev.network} highlight={hovered} onhover={hover} />
-          {:else}
-            <View3D section={ev.section} kind={app.project.enclosure} highlight={hovered} />
-          {/if}
+  <Toolbar bind:this={toolbar} bind:tab onhelp={() => (help = true)} onedit={(id) => (editing = id)} />
+  {#if tab === "stack"}
+    <StackView />
+  {:else}
+    <aside>
+      <p class="description">{schema.description}</p>
+      <DriverPanel />
+      <ParamControls />
+      <DrivePanel />
+      <Snapshots />
+    </aside>
+    <main>
+      <div class="views">
+        <div class="panel section"><Section {ev} highlight={hovered} onhover={hover} /></div>
+        <div class="panel right">
+          <div class="tabs" role="tablist">
+            <button role="tab" aria-selected={view === "diagram"} class:on={view === "diagram"} onclick={() => (view = "diagram")}>Acoustic diagram</button>
+            <button role="tab" aria-selected={view === "3d"} class:on={view === "3d"} onclick={() => (view = "3d")}>3D</button>
+          </div>
+          <div class="tab">
+            {#if view === "diagram"}
+              <Diagram network={ev.network} highlight={hovered} onhover={hover} />
+            {:else}
+              <View3D section={ev.section} kind={app.project.enclosure} highlight={hovered} />
+            {/if}
+          </div>
         </div>
       </div>
-    </div>
-    <Readouts {ev} />
-    <div class="charts">
-      <Charts charts={ev.charts} xmax={app.project.driver.Xmax} {overlay} {snapshots} />
-    </div>
-  </main>
+      <Readouts {ev} />
+      <div class="charts">
+        <Charts freqs={ev.charts?.freqs ?? null} specs={cabinetSpecs(ev.charts, app.project.driver.Xmax, overlay, snapshots)} count={8} columns={4} />
+      </div>
+    </main>
+  {/if}
 </div>
 
 {#if help}<Help onclose={() => (help = false)} />{/if}

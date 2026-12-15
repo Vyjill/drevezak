@@ -19,7 +19,7 @@ use drevezak_core::acoustics::par;
 use crate::ast::{ElemKind, Element, End};
 use crate::eval::{Eval, R};
 use crate::units::Dim;
-use crate::value::{Geom, Seg, Value};
+use crate::value::{Geom, P, Seg, Value};
 
 /// A segment as the acoustics see it: areas of the whole array, length with end corrections.
 #[derive(Clone, Copy, Debug)]
@@ -33,11 +33,13 @@ pub struct Piece {
 const MIN_AREA: f64 = 1e-5;
 const MIN_LENGTH: f64 = 1e-4;
 
-/// A line's own segments, per cabinet and floored, and the outlines its segments draw.
+/// A line's own segments, per cabinet and floored, the outlines its segments draw, and where
+/// its last segment ends in the section, if it is drawn.
 #[derive(Clone, Debug)]
 pub struct LineInfo {
     pub segs: Vec<Seg>,
     pub outlines: Vec<Geom>,
+    pub end: Option<P>,
     /// Added to the first segment: the inner end correction, if on.
     pub inner_end: f64,
 }
@@ -49,17 +51,20 @@ impl Eval<'_> {
         let path = el.path.as_ref().expect("the parser gives every line a path");
         let mut segs = Vec::new();
         let mut outlines = Vec::new();
+        let mut end = None;
         for e in &path.segs {
             match self.expr(e, None)? {
                 Value::Segs(s) => {
                     segs.extend(s.segs.iter().cloned());
                     outlines.extend(s.outlines.iter().cloned());
+                    end = s.end;
                 }
                 Value::List(items) if items.iter().all(|x| matches!(x, Value::Segs(_))) => {
                     for x in items.iter() {
                         let Value::Segs(s) = x else { unreachable!() };
                         segs.extend(s.segs.iter().cloned());
                         outlines.extend(s.outlines.iter().cloned());
+                        end = s.end;
                     }
                 }
                 other => {
@@ -83,7 +88,7 @@ impl Eval<'_> {
         } else {
             0.0
         };
-        Ok(LineInfo { segs, outlines, inner_end })
+        Ok(LineInfo { segs, outlines, end, inner_end })
     }
 
     /// Returns the chamber line `i` starts from, if it starts from one.

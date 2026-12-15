@@ -11,7 +11,7 @@ use std::f64::consts::PI;
 
 use crate::Enclosure;
 use crate::build::{
-    Build, Drive, Handle, HandleAxis, INNER_END, Losses, Mount, Net, OUTER_END, Section, ShapeKind, Text,
+    Build, Drive, Front, Handle, HandleAxis, INNER_END, Losses, Mount, Net, OUTER_END, Section, ShapeKind, Text,
 };
 use crate::build::{cm2, drive_readout, hz, line_tuning, litres, readout};
 use crate::driver::{DriverSpec, Mounting};
@@ -178,6 +178,7 @@ fn section(g: &Geometry, m: &Mounting, warn: bool) -> Section {
         depth: g.width,
         bounds: [-0.05, -0.09, d + 0.08, h + 0.04],
         plan: false,
+        front: Front::Right,
     }
 }
 

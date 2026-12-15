@@ -5,7 +5,7 @@ drevezak 1
 ## chambers take the rest and vent through slots against the outer walls.
 enclosure mtb "MTB (converging baffles, centre slot)"
 
-view "Plan section: back panel at the top, front face at the bottom"
+view "Plan section: back panel at the top, front face at the bottom" front down
 
 group "Box (internal)"
 ## Internal width.

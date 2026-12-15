@@ -38,7 +38,12 @@ fn same_network(got: &[ElementSpec], want: &[ElementSpec]) {
             _ => a == b,
         }
     }
-    let json = |e: &ElementSpec| serde_json::to_value(e).unwrap();
+    // without positions, which the Rust types do not give: `openings_sit_where_the_section_draws_them` checks them
+    let json = |e: &ElementSpec| {
+        let mut v = serde_json::to_value(e).unwrap();
+        v.as_object_mut().unwrap().remove("at");
+        v
+    };
     assert_eq!(got.len(), want.len(), "{got:#?}\n{want:#?}");
     for w in want {
         assert!(got.iter().any(|g| close(&json(g), &json(w))), "missing {w:#?}\nin {got:#?}");
@@ -539,4 +544,72 @@ fn hover_shows_docs_and_values() {
     let src = file("let b = segment((0, 0), (d, 0))\nlet p = b.a|t(50 %)");
     assert_eq!(hover_at(&src).title, "b.at");
     assert!(hover_at(&TEMPLATES[0].1.replacen("  at baffle", "  |at baffle", 1)).title.starts_with("at POINT"));
+}
+
+#[test]
+fn openings_sit_where_the_section_draws_them() {
+    use drevezak_cabinets::stack::Cabinet;
+    for (id, src) in ENCLOSURES {
+        let s = schema(src).unwrap();
+        for driver in &builtin_drivers() {
+            let b = build(src, &s.presets[0].values, driver, &volts(1), &Losses::default()).unwrap();
+            for e in &b.network.elements {
+                if let ElementSpec::Radiator { name, count, at, .. } = e {
+                    assert_eq!(at.len(), *count as usize, "{id}: {name} has one position per opening");
+                }
+            }
+            let c = Cabinet::of(&b);
+            for o in &c.openings {
+                let inside = (0..3).all(|k| {
+                    let (lo, hi) = if k == 2 { (-c.size[2], 0.0) } else { (0.0, c.size[k]) };
+                    (lo - 1e-9..=hi + 1e-9).contains(&o.at[k])
+                });
+                assert!(o.placed && inside, "{id}: {} at {:?} in {:?}", o.name, o.at, c.size);
+            }
+            let at = |name: &str| c.openings.iter().filter(|o| o.name == name).map(|o| o.at).collect::<Vec<_>>();
+            match id {
+                // on the front face, or the back
+                "vented" => assert!(at("port").iter().chain(&at("cone")).all(|p| p[2] == 0.0)),
+                "bandpass6" => assert!(at("rear port").iter().all(|p| (p[2] + c.size[2]).abs() < 1e-12)),
+                // on the floor, under the cabinet
+                "mirrored" => assert!(at("mouth").iter().chain(&at("rear ports")).all(|p| p[1] < 0.03)),
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn a_view_says_where_the_front_is() {
+    use drevezak_cabinets::Front;
+    let front = |view: &str| {
+        let src = file("").replace("enclosure t \"T\"\n", &format!("enclosure t \"T\"\nview \"V\" {view}\n"));
+        build(&src, &Values::new(), &builtin_drivers()[0], &volts(1), &Losses::NONE).map(|b| b.section.front)
+    };
+    assert_eq!(front("").unwrap(), Front::Right);
+    assert_eq!(front("plan front down").unwrap(), Front::Down);
+    assert_eq!(front("front out").unwrap(), Front::Out);
+    let src = file("").replace("enclosure t \"T\"\n", "enclosure t \"T\"\nview \"V\" front sideways\n");
+    assert!(errors(&src).iter().any(|(s, m)| s == "sideways" && m.contains("where the front is")));
+    assert_eq!(labels(&src.replace("front sideways", "front |"))[..2], ["right", "left"]);
+}
+
+#[test]
+fn an_open_end_takes_its_position() {
+    let at = |body: &str| {
+        let b = build(&file(body), &Values::new(), &builtin_drivers()[0], &volts(1), &Losses::NONE).unwrap();
+        b.network.elements.iter().find_map(|e| match e {
+            ElementSpec::Radiator { name, at, .. } if name == "m" => Some(at.clone()),
+            _ => None,
+        })
+    };
+    let channel = "line l = cavity -> channel([(50 mm, 400 mm), (300 mm, 50 mm)], heights=[100 mm]) -> open \"m\"";
+    // a channel's last point, at mid extrusion; an `at` wins
+    assert_eq!(at(channel).unwrap(), [[0.3, 0.05, 0.25]]);
+    assert_eq!(at(&format!("{channel}\n  at (0, 10 mm)")).unwrap(), [[0.0, 0.01, 0.25]]);
+    // a duct has no geometry to take it from
+    assert!(at("line l = cavity -> duct(10 cm2, 1 m) -> open \"m\"").unwrap().is_empty());
+    let radiator = "node n\nduct neck from cavity to n = rect((0, 0), (10 mm, 10 mm))\nradiator m at n area 1 cm2 count 2\n  \
+                    at [(0, 0), (0, 1 m)]";
+    assert_eq!(at(radiator).unwrap(), [[0.0, 0.0, 0.25], [0.0, 1.0, 0.25]]);
 }

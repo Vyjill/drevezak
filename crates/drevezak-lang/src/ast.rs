@@ -1,5 +1,7 @@
 //! The syntax tree. Every node keeps the span it came from, for diagnostics.
 
+use drevezak_cabinets::Front;
+
 use crate::Span;
 use crate::units::{Format, Unit};
 
@@ -98,9 +100,13 @@ pub enum DeclKind {
         id: Name,
         name: String,
     },
-    /// The view's caption, and whether it looks from above (`plan`): the 3D view then stands
-    /// the extrusion up.
-    View(String, bool),
+    /// The view's caption; whether the 3D view stands the extrusion up (`plan`); where the
+    /// cabinet's front is in the section (`front`, default right).
+    View {
+        caption: String,
+        plan: bool,
+        front: Front,
+    },
     Group(String),
     Param {
         name: Name,
@@ -202,13 +208,13 @@ impl ElemKind {
         match self {
             Self::Node => &["label"],
             Self::Chamber => &["volume", "label", "fill"],
-            Self::Duct => &["area", "length", "label", "fill"],
-            Self::Par => &["area_from", "area_to", "length", "label"],
+            Self::Duct => &["area", "length", "at", "label", "fill"],
+            Self::Par => &["area_from", "area_to", "length", "at", "label"],
             Self::Branch => &["resistance", "mass", "compliance", "label"],
-            Self::Radiator => &["area", "count", "joined", "label"],
+            Self::Radiator => &["area", "count", "joined", "at", "label"],
             Self::Driver => &["at", "normal", "along", "count", "label"],
             Self::Vent => &["tuned", "length", "volume", "label"],
-            Self::Line => &["tuned", "inner_end", "joined", "shape", "fill", "label"],
+            Self::Line => &["tuned", "inner_end", "joined", "at", "shape", "fill", "label"],
         }
     }
 

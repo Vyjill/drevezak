@@ -8,7 +8,9 @@
 //! slot end corrections stay those of one cabinet's slots.
 
 use crate::Enclosure;
-use crate::build::{Build, Drive, Handle, HandleAxis, Losses, Mount, Net, Readout, Section, ShapeKind, Text, Vent};
+use crate::build::{
+    Build, Drive, Front, Handle, HandleAxis, Losses, Mount, Net, Readout, Section, ShapeKind, Text, Vent,
+};
 use crate::build::{cm2, drive_readout, hz, litres, readout};
 use crate::driver::{DriverSpec, Mounting};
 use crate::geometry::{P, add, body_points, driver_shapes, mul, norm, rect, shape, sub};
@@ -224,6 +226,7 @@ fn mirrored_section(g: &Mg, m: &Mounting, warn: bool) -> Section {
         depth: g.depth,
         bounds: [-w2 - 0.05, -0.08, w2 + 0.05, h + 0.05],
         plan: false,
+        front: Front::Out,
     }
 }
 
@@ -454,6 +457,7 @@ impl Wedge {
             depth: self.depth,
             bounds: [-w2 - 0.05, -0.1, w2 + 0.05, self.back + 0.08],
             plan: false,
+            front: Front::Down,
         }
     }
 }

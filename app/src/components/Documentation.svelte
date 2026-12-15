@@ -6,14 +6,19 @@
 <script lang="ts">
   // The manual (docs/sphinx, built into public/docs by `make docs`) in a frame, same-origin in
   // the browser and in the desktop app. Esc closes it, with the focus in the frame too.
+  import { untrack } from "svelte";
+
   import { isTauri } from "../lib/storage";
 
-  let { onclose }: { onclose: () => void } = $props();
+  /** `at`: the page to open, relative to the manual's root; else the one shown last. */
+  let { at, onclose }: { at?: string; onclose: () => void } = $props();
   let dialog: HTMLDialogElement;
   let frame: HTMLIFrameElement;
   const home = `${import.meta.env.BASE_URL}docs/index.html`;
-  const src = last;
-  let shown = $state(last);
+  // read once: the frame then follows its own links
+  const start = untrack(() => at);
+  const src = start ? `${import.meta.env.BASE_URL}docs/${start}` : last;
+  let shown = $state(src);
   $effect(() => dialog.showModal());
 
   /** Closes the documentation on Esc in page `doc`, unless the Esc closes one of the manual's own

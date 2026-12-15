@@ -10,10 +10,11 @@ The editor on the slot-vented template, the cursor in the vent's declaration: th
 
 ## Opening it
 
-| From the toolbar | Opens |
+| In the Enclosure panel | Opens |
 |---|---|
-| **New enclosure…** | A new type, starting from the sealed-box template |
-| **Edit enclosure…** | The current type, if it is one of yours. Built-in types cannot be edited in place: start a new enclosure from their copy |
+| **New…** | A new type, starting from the sealed-box template |
+| **Edit…** | The current type, when it is one of yours |
+| **Edit a copy…** | On a built-in type: a new type of yours, the built-in type written in the language, with the current values. Its id and name get "copy" (`vented_copy`, "Copy of Vented (bass reflex)"): change them before saving if you like |
 
 A new enclosure can start from any of these, with **Start from…**:
 - three templates: **Sealed box**, **Vented box, round ports**, **Slot-vented box**;
@@ -62,7 +63,7 @@ The editor stays open, so you can save, look at the charts behind, and go on.
 
 - **In the project**: a project file carries the source of every type it uses, so it opens on another machine, or after you delete the type from your library.
 - **In your library**: local storage in the web version, `enclosures.json` in the app's data folder on the desktop.
-- When you choose a library type in the **Enclosure** menu, its source is copied into the project. From then on the project's copy wins: edit it with **Edit enclosure…**.
+- When you choose a library type in the **Enclosure** panel, its source is copied into the project. From then on the project's copy wins: edit it with **Edit…**.
 
 See [Files and libraries](../reference/files.md).
 

@@ -28,7 +28,7 @@ The ten built-in enclosure types: what each is, and how to choose. For anyone pi
 
 ## Your own types
 
-Every built-in type is also written in the [enclosure language](../editor/language.md): open **New enclosure…**, then **Start from… → Built-in: …**, change it, give it an id of its own and save it. It then appears under **Yours**. See [The enclosure editor](../editor/index.md).
+Every built-in type is also written in the [enclosure language](../editor/language.md): choose it, press **Edit a copy…** in the Enclosure panel, change it and save it. It then appears under **Yours**. A new enclosure can also start from one, with **Start from… → Built-in: …**. See [The enclosure editor](../editor/index.md).
 
 The built-in types the Cabinet tab runs are written in Rust; their language versions are checked against them, so both give the same results.
 

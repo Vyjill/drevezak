@@ -31,7 +31,7 @@ async function choose(select, text) {
 
 /** Cabinet tab: the Vented box; then the views of a horn, its mouth hovered. */
 async function cabinet(page) {
-  const enclosure = page.locator("label", { hasText: "Enclosure" }).locator("select");
+  const enclosure = page.getByLabel("Enclosure type");
   await choose(enclosure, "Vented");
   await page.waitForTimeout(SETTLE);
   await page.screenshot({ path: join(out, "cabinet.png") });
@@ -48,8 +48,7 @@ async function cabinet(page) {
 
 /** Stack tab: four Vented cabinets and two mics; then filters on all four; then a room. */
 async function stack(page) {
-  const enclosure = page.locator("label", { hasText: "Enclosure" }).locator("select");
-  await choose(enclosure, "Vented");
+  await choose(page.getByLabel("Enclosure type"), "Vented");
   await page.getByRole("tab", { name: "Stack" }).click();
   await page.waitForTimeout(800);
   for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Place" }).first().click();
@@ -80,7 +79,7 @@ async function stack(page) {
 
 /** Enclosure editor: the slot-vented template, the cursor on its vent. */
 async function editor(page) {
-  await page.getByRole("button", { name: "New enclosure…" }).click();
+  await page.getByRole("region", { name: "Enclosure" }).getByRole("button", { name: "New…" }).click();
   await page.locator(".cm-editor").waitFor();
   await page.getByLabel("Start from a template").selectOption({ label: "Slot-vented box" });
   await page.waitForTimeout(SETTLE);

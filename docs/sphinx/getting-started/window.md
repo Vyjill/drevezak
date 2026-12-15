@@ -3,7 +3,7 @@
 What each part of the window is called and what it does, with links to the pages that cover it. For finding your way around.
 
 ```{figure} ../_static/screenshots/cabinet.png
-:alt: The Cabinet tab: toolbar at the top, controls on the left, section and acoustic diagram, read-outs, then eight charts.
+:alt: The Cabinet tab: toolbar at the top, the enclosure and its controls on the left, section and acoustic diagram, read-outs, then eight charts.
 
 The Cabinet tab, on a vented box.
 ```
@@ -15,23 +15,17 @@ From left to right:
 | Control | Does | More |
 |---|---|---|
 | **Cabinet** / **Stack** | Switches between designing one cabinet and placing several together | [Stack tab](../stack/index.md) |
-| **Enclosure** | The enclosure type: built-in types, then yours under "Yours" | [Enclosure types](../enclosures/index.md) |
-| **New enclosure…** | Opens the editor on a new type, from a template | [Enclosure editor](../editor/index.md) |
-| **Edit enclosure…** | Opens the editor on the current type, if it is one of yours | |
-| **Load preset…** | Sets every parameter of the type to a named preset | [Parameters and presets](../cabinet/enclosure.md#parameters-and-presets) |
-| **New**, **Open…**, **Save**, **Save as…** | Project files | [Files and libraries](../reference/files.md) |
-| **Private designs…** | Only in builds that have a private folder | [Private designs](../reference/files.md#private-designs) |
+| **File** | **New**, **Open…**, **Save**, **Save as…**; then **Private designs**, in builds that have a private folder | [Files and libraries](../reference/files.md), [Private designs](../reference/files.md#private-designs) |
 | **Undo**, **Redo** | Every change, up to 200 steps back | [Keyboard and mouse](../reference/shortcuts.md) |
 | File name | The project's file, "Untitled" before the first save; • marks unsaved changes | |
-| **Documentation** | Opens this manual inside the app | |
-| **Help** | A one-page summary, and the licences | |
+| **Help** | **Manual** ({kbd}`F1`): this manual, inside the app. **Keyboard and mouse**: its shortcuts page. **About drevezak**: a one-page summary, and the licences | |
 
-The enclosure controls only show on the Cabinet tab.
+The toolbar is the same on both tabs.
 
 ## Cabinet tab
 
 **Left panel**, top to bottom:
-- the enclosure type's description;
+- **Enclosure**: the type, its description, its preset, and the enclosure editor ([Enclosure types](../enclosures/index.md), [Parameters and presets](../cabinet/enclosure.md#parameters-and-presets), [Enclosure editor](../editor/index.md));
 - **Driver**: the driver in every cabinet ([Drivers](../cabinet/driver.md));
 - the type's parameters, by group ([Parameters](../cabinet/enclosure.md));
 - **Drive** and **Losses**: how hard it is driven, how many cabinets, the frequency range, Small's losses ([Drive, range and losses](../cabinet/drive.md));
@@ -59,7 +53,7 @@ The Stack tab: four cabinets in a row, their sound field at 63 Hz, and two mics.
 
 - **The enclosure editor** covers most of the window: code on the left, a live preview on the right ([Enclosure editor](../editor/index.md)).
 - **The driver editor** opens from **Edit…** or **New…** in the Driver panel ([Drivers](../cabinet/driver.md#editing-a-driver)).
-- **Documentation** and **Help** close with {kbd}`Esc` or their **Close** button.
+- **The manual** and **About drevezak** close with {kbd}`Esc` or their **Close** button.
 
 ## Light and dark
 

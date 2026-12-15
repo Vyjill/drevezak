@@ -32,13 +32,17 @@
   import Section from "./Section.svelte";
   import View3D from "./View3D.svelte";
 
-  /** `id`: the user type to edit, or null for a new one. */
-  let { id, onclose }: { id: string | null; onclose: () => void } = $props();
+  /**
+   * `id`: the user type to edit, or null for a new one. A new one starts from the first template,
+   * or from `copy`: a source, and the values it starts with until the project has its own.
+   */
+  let { id, copy, onclose }: { id: string | null; copy?: { source: string; values: Values }; onclose: () => void } = $props();
 
   const templates = enclosureTemplates();
   // read once: the dialog opens on one type, then keeps its own state
   const opened = untrack(() => id);
-  const start = (opened && (app.project.sources[opened] ?? library.source(opened))) || templates[0].source;
+  const seed = untrack(() => copy);
+  const start = (opened && (app.project.sources[opened] ?? library.source(opened))) || seed?.source || templates[0].source;
   /** The type as last saved, null before the first save. */
   let current = $state(opened);
   let text = $state(start);
@@ -101,6 +105,10 @@
     hover: (src, pos) => hoverDoc(input(src), pos),
   };
 
+  /** Returns the copy's starting values of parameters `params`. */
+  const seeded = (params: { key: string }[]): Values =>
+    Object.fromEntries(params.filter(({ key }) => seed?.values[key] !== undefined).map(({ key }) => [key, seed!.values[key]]));
+
   /** Analyses `src`, shows its diagnostics, and rebuilds the preview if it has no errors. */
   function refresh(src: string) {
     analysis = analyze(src);
@@ -110,7 +118,7 @@
       stale = preview !== null;
       return;
     }
-    values = { ...s.presets[0].values, ...app.project.params[s.id] };
+    values = { ...s.presets[0].values, ...seeded(s.params), ...app.project.params[s.id] };
     enclosure = s.id;
     const ev = evaluate(input(src));
     if (ev.section.shapes.length === 0 && ev.error) {
@@ -139,9 +147,11 @@
     try {
       const entry = await library.save(text);
       const src = text;
+      const start = schema ? seeded(schema.params) : {};
       app.change((p) => {
         p.sources[entry.id] = src;
         p.enclosure = entry.id;
+        if (p.params[entry.id] === undefined && Object.keys(start).length) p.params[entry.id] = start;
       });
       current = entry.id;
       clean = src;

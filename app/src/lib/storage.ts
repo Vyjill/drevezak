@@ -108,11 +108,14 @@ export function parseDrivers(text: string): DriverSpec[] {
     .map((d) => ({ name: d.name, ...Object.fromEntries(NUMBER_KEYS.map((k) => [k, d[k]])), note: d.note ?? "" }) as DriverSpec);
 }
 
-/** Asks `text`, a question whose yes discards unsaved changes. */
-export async function confirmDiscard(text = "Discard the unsaved changes to this project?"): Promise<boolean> {
+/** Asks `text`, a question whose yes, labelled `ok` in the desktop app, loses something. */
+export async function confirmLoss(text: string, ok: string): Promise<boolean> {
   if (isTauri) {
     const { ask } = await import("@tauri-apps/plugin-dialog");
-    return ask(text, { title: "drevezak", kind: "warning", okLabel: "Discard", cancelLabel: "Cancel" });
+    return ask(text, { title: "drevezak", kind: "warning", okLabel: ok, cancelLabel: "Cancel" });
   }
   return confirm(text);
 }
+
+/** Asks `text`, a question whose yes discards unsaved changes. */
+export const confirmDiscard = (text = "Discard the unsaved changes to this project?"): Promise<boolean> => confirmLoss(text, "Discard");

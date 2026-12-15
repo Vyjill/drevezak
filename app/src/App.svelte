@@ -8,6 +8,7 @@
   import DrivePanel from "./components/DrivePanel.svelte";
   import DriverPanel from "./components/DriverPanel.svelte";
   import EnclosureEditor from "./components/EnclosureEditor.svelte";
+  import EnclosurePanel from "./components/EnclosurePanel.svelte";
   import Help from "./components/Help.svelte";
   import ParamControls from "./components/ParamControls.svelte";
   import Readouts from "./components/Readouts.svelte";
@@ -18,14 +19,15 @@
   import View3D from "./components/View3D.svelte";
   import { cabinetSpecs, type Overlay, type SnapshotCurves } from "./lib/charts";
   import { solverInput } from "./lib/project";
-  import { evaluate, schemaOf } from "./lib/solver";
+  import { evaluate, type Values } from "./lib/solver";
   import { app } from "./lib/state.svelte";
 
   let toolbar: Toolbar;
   let help = $state(false);
-  let docs = $state(false);
-  /** The enclosure editor: closed (undefined), on a new type (null), or on a user type. */
-  let editing = $state<string | null | undefined>(undefined);
+  /** The manual: closed (false), open where it was (true), or open at a page. */
+  let docs = $state<boolean | string>(false);
+  /** The enclosure editor: closed (null), on a user type (`id`), or on a new type (`id` null), maybe from a copy. */
+  let editing = $state<{ id: string | null; copy?: { source: string; values: Values } } | null>(null);
   let view = $state<"diagram" | "3d">("diagram");
   let tab = $state<"cabinet" | "stack">("cabinet");
   /** The part of the cabinet under the pointer, in the section or the diagram: both show it. */
@@ -34,7 +36,6 @@
 
   const input = $derived(solverInput($state.snapshot(app.project)));
   const ev = $derived(evaluate(input));
-  const schema = $derived(schemaOf(app.project.enclosure, app.project.sources));
 
   const overlay = $derived.by((): Overlay | null => {
     if (!app.project.overlay) return null;
@@ -60,6 +61,11 @@
   function keys(e: KeyboardEvent) {
     // a dialog (help, the documentation, the enclosure editor) handles its own keys
     if (document.querySelector("dialog[open]")) return;
+    if (e.key === "F1") {
+      e.preventDefault();
+      docs = true;
+      return;
+    }
     const typing = e.target instanceof HTMLInputElement && e.target.type !== "range" && e.target.type !== "checkbox";
     if (!(e.ctrlKey || e.metaKey)) return;
     const k = e.key.toLowerCase();
@@ -78,12 +84,12 @@
 <svelte:window onkeydown={keys} onbeforeunload={(e) => app.dirty && e.preventDefault()} />
 
 <div class="shell">
-  <Toolbar bind:this={toolbar} bind:tab onhelp={() => (help = true)} ondocs={() => (docs = true)} onedit={(id) => (editing = id)} />
+  <Toolbar bind:this={toolbar} bind:tab onhelp={() => (help = true)} ondocs={(page) => (docs = page ?? true)} />
   {#if tab === "stack"}
     <StackView />
   {:else}
     <aside>
-      <p class="description">{schema.description}</p>
+      <EnclosurePanel onedit={(id, copy) => (editing = { id, copy })} />
       <DriverPanel />
       <ParamControls />
       <DrivePanel />
@@ -115,8 +121,8 @@
 </div>
 
 {#if help}<Help onclose={() => (help = false)} />{/if}
-{#if docs}<Documentation onclose={() => (docs = false)} />{/if}
-{#if editing !== undefined}<EnclosureEditor id={editing} onclose={() => (editing = undefined)} />{/if}
+{#if docs !== false}<Documentation at={typeof docs === "string" ? docs : undefined} onclose={() => (docs = false)} />{/if}
+{#if editing}<EnclosureEditor id={editing.id} copy={editing.copy} onclose={() => (editing = null)} />{/if}
 
 <style>
   .shell {
@@ -126,7 +132,6 @@
   }
   .shell > :global(header) { grid-column: 1 / -1; }
   aside { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--border); }
-  .description { margin: 0 2px; color: var(--ink-2); font-size: 12px; line-height: 1.4; }
   /* Positioned: a chart opened full screen covers it. */
   main { position: relative; display: grid; grid-template-rows: minmax(220px, 36%) auto minmax(0, 1fr); gap: 8px; padding: 10px; min-height: 0; }
   .views { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 8px; min-height: 0; }

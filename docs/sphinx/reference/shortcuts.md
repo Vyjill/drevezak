@@ -12,6 +12,7 @@ Every shortcut and gesture, by place. For quick lookup. On macOS, {kbd}`Cmd` wor
 | {kbd}`Ctrl+Shift+S` | Save as |
 | {kbd}`Ctrl+O` | Open a project |
 | {kbd}`Ctrl+N` | New project |
+| {kbd}`F1` | The manual |
 
 Undo and redo leave a text field alone while you type in it. A slider drag, a handle drag or a cabinet drag is one undo step; up to 200 steps are kept.
 
@@ -83,8 +84,19 @@ The Stack tab's keys work when the focus is not in a field.
 | Click an error's line number | Jump to it |
 | Click a part in the preview | Jump to its declaration |
 
+## Menus
+
+The **File** and **Help** menus, in the toolbar.
+
+| Keys | Does |
+|---|---|
+| {kbd}`↓` or {kbd}`↑` on the menu's button | Opens it |
+| {kbd}`↓`, {kbd}`↑`, {kbd}`Home`, {kbd}`End` | Move between its items |
+| {kbd}`Enter` | Chooses the item |
+| {kbd}`Esc` | Closes it |
+
 ## Dialogs
 
-{kbd}`Esc` closes the documentation, the help, the driver editor and the enclosure editor (which asks first if the text changed).
+{kbd}`Esc` closes the documentation, About drevezak, the driver editor and the enclosure editor (which asks first if the text changed).
 
 In the documentation, {kbd}`Ctrl+K` opens its search; {kbd}`Esc` then closes the search first.

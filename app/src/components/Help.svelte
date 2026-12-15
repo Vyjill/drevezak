@@ -11,19 +11,19 @@
   <article>
     <h2>drevezak</h2>
     <p>A loudspeaker-cabinet simulator in the spirit of Hornresp: pick an enclosure type and a driver, shape the cabinet, and read the response.</p>
-    <p>This is a summary: <b>Documentation</b>, in the toolbar, is the full manual.</p>
+    <p>This is a summary: <b>Help → Manual</b> (F1) is the full manual.</p>
 
     <h3>Using it</h3>
     <ul>
-      <li><b>Enclosure type and preset</b> in the toolbar. Classic types (sealed, vented, bandpass) take net volumes and tunings; the others take dimensions.</li>
+      <li><b>Enclosure type and preset</b> in the Enclosure panel, top left. Classic types (sealed, vented, bandpass) take net volumes and tunings; the others take dimensions.</li>
       <li><b>Parameters</b> on the left: drag a slider or type a value. Hover a label for what it does.</li>
       <li><b>Section</b>: drag the red handles. Every change updates the read-outs, warnings, diagram, 3D view and charts at once.</li>
       <li><b>Linked views</b>: hover a part of the section (a chamber, a vent, a driver) to light up the elements that simulate it in the diagram, and the part in 3D; hover a diagram element for the reverse.</li>
       <li><b>Snapshots</b> keep a design's curves, dashed, while you change it. <b>Overlay</b> shows 1, 2, 4 and 8 cabinets.</li>
       <li><b>Charts</b>: the corner button or a double-click opens one full screen, still live as you change the design. Drag a box to zoom, wheel to zoom the frequency (Shift: the level), right-drag to pan, double-click to fit, Esc to close.</li>
-      <li><b>Undo</b> Ctrl+Z, <b>redo</b> Ctrl+Shift+Z or Ctrl+Y, <b>save</b> Ctrl+S, <b>open</b> Ctrl+O. A project file stores the driver's values too.</li>
+      <li><b>File</b> menu: new, open, save, and private designs in builds that have them. <b>Undo</b> Ctrl+Z, <b>redo</b> Ctrl+Shift+Z or Ctrl+Y, <b>save</b> Ctrl+S, <b>open</b> Ctrl+O. A project file stores the driver's values too.</li>
       <li><b>Drivers</b>: edit one, save it to your drivers, or import a <code>drivers.json</code> list.</li>
-      <li><b>Your own enclosures</b>: New enclosure… writes one in drevezak's description language, from a template, with the section, 3D view and diagram following as you type. The declaration under the cursor lights up in every view; hover the preview to mark a part's declaration, click to jump to it. Errors show in the text and under it. Completions come as you type (Ctrl+Space anywhere); typing <code>(</code> shows the function's arguments (Ctrl+Shift+Space to reopen, Esc to close); hover a name, keyword or unit for its docs and current value. Save adds it to the Enclosure menu; Edit enclosure… reopens it. A project file carries the enclosures it uses.</li>
+      <li><b>Your own enclosures</b>: New… in the Enclosure panel writes one in drevezak's description language, from a template, with the section, 3D view and diagram following as you type. The declaration under the cursor lights up in every view; hover the preview to mark a part's declaration, click to jump to it. Errors show in the text and under it. Completions come as you type (Ctrl+Space anywhere); typing <code>(</code> shows the function's arguments (Ctrl+Shift+Space to reopen, Esc to close); hover a name, keyword or unit for its docs and current value. Save adds it to the Enclosure panel's menu; Edit… reopens it, Remove takes it out of your enclosures. On a built-in type, Edit a copy… opens it in the language as a new type of yours, with the current values. A project file carries the enclosures it uses.</li>
     </ul>
 
     <h3>What is simulated</h3>

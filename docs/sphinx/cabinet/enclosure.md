@@ -4,7 +4,7 @@ How to choose an enclosure type, set its parameters, shape it by its handles, an
 
 ## Enclosure type
 
-Pick it in the toolbar's **Enclosure** menu. The built-in types come in two families:
+Pick it in the **Enclosure** panel, at the top of the left panel; its description shows under it. The built-in types come in two families:
 
 | Family | Types | You set |
 |---|---|---|
@@ -24,7 +24,7 @@ The left panel lists the type's parameters, in groups. Each has:
 
 A slider drag, a typed value or a handle drag is one step for **Undo**.
 
-**Load preset…** in the toolbar sets every parameter of the type at once. Each type has at least one preset, its defaults.
+**Preset**, in the Enclosure panel, sets every parameter of the type at once. Each type has at least one preset, its defaults. The menu shows the preset the values match, or "Custom values" once you change one.
 
 ## The section and its handles
 

@@ -4,7 +4,7 @@ The slot-vented template, read declaration by declaration, then changed three wa
 
 ## 1. Open the template
 
-1. Press **New enclosure…** in the toolbar.
+1. Press **New…** in the Enclosure panel, top left.
 2. In **Start from…**, choose **Slot-vented box**.
 
 The whole file:

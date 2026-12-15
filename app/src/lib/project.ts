@@ -1,5 +1,5 @@
 // The project: everything the user set, saved as JSON. Everything on screen derives from it.
-import type { Drive, DriverSpec, FrequencyRange, Losses, Project, Values } from "./solver";
+import type { Drive, DriverSpec, FrequencyRange, Losses, Project, Schema, Values } from "./solver";
 
 /** A solver input with every field given but the source, which only user types have. */
 export type SolverInput = Required<Omit<Project, "source">> & Pick<Project, "source">;
@@ -77,6 +77,37 @@ export function newProject(): ProjectState {
 /** Returns the values of `p`'s current enclosure type: its edits over the first preset. */
 export function currentValues(p: ProjectState): Values {
   return { ...schemaOf(p.enclosure, p.sources).presets[0].values, ...p.params[p.enclosure] };
+}
+
+/** Returns whether `a` and `b` agree to 1e-9, relatively. */
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b), 1e-12);
+
+/**
+ * Returns the index of the first preset of `schema` whose values, over the first preset's (the
+ * defaults), are `values` to 1e-9; -1 if none is.
+ */
+export function presetIndex(schema: Schema, values: Values): number {
+  const base = schema.presets[0]?.values ?? {};
+  return schema.presets.findIndex((p) => {
+    const v = { ...base, ...p.values };
+    return schema.params.every(({ key }) => near(values[key], v[key]));
+  });
+}
+
+/**
+ * Returns `values`, of type `from`, as type `to` takes them: each parameter both types have keeps
+ * the value it shows (value × scale), so an angle shown in degrees stays the same angle where `to`
+ * keeps radians. Parameters `to` lacks are left out.
+ */
+export function carryValues(from: Schema, values: Values, to: Schema): Values {
+  const scales = new Map(from.params.map((p) => [p.key, p.scale]));
+  const out: Values = {};
+  for (const { key, scale } of to.params) {
+    const s = scales.get(key);
+    const v = values[key];
+    if (s !== undefined && v !== undefined) out[key] = s === scale ? v : (v * s) / scale;
+  }
+  return out;
 }
 
 /** Returns what the solver needs from `p`. */

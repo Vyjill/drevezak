@@ -12,7 +12,7 @@ A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyo
 | Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, folded rear-loaded horn, split-path paraflex, X1, mirrored double X1, MTB, F1. The custom types match the prototypes; the horn and the paraflex have none. |
 | Enclosure language | `crates/drevezak-lang` | Every built-in type is written in it (`enclosures/*.dvz`) and checked against its Rust type; the app still runs the Rust types. Write your own in the app's editor. Design and status: [docs/enclosure-language.md](docs/enclosure-language.md). |
 | App | `app/` (Svelte + Vite), `app/src-tauri` (Tauri v2) | v1 built, plus a Stack tab (open field or a box room, filters and mute per cabinet). Plan and decisions: [docs/gui-v1.md](docs/gui-v1.md). |
-| Documentation | `docs/sphinx` (Sphinx, MyST, PyData theme) | The user manual, shipped in the app: Documentation, in the toolbar. Reference pages generated from the code. |
+| Documentation | `docs/sphinx` (Sphinx, MyST, PyData theme) | The user manual, shipped in the app: Help → Manual (F1). Reference pages generated from the code. |
 | Prototypes | `prototypes/` (numpy, PySide6) | Numerical reference: `tests/` checks the solver against them. |
 
 ## Run the app
@@ -44,14 +44,14 @@ npm run tauri build            # installers, into app/src-tauri/target/release/b
 ```
 
 In the app:
-- Pick an enclosure type and a preset in the toolbar, and a driver on the left.
+- Pick an enclosure type and a preset in the Enclosure panel, and a driver under it, on the left.
 - Shape the cabinet with the sliders, typed values or the red handles on the section. Read-outs, warnings, acoustic diagram, 3D view and charts follow live.
 - Hover a part of the section to light up the elements that simulate it in the acoustic diagram, and the part in 3D; hover a diagram element for the reverse.
 - Any chart opens full screen (its corner button, or a double-click) and stays live: drag a box to zoom, wheel to zoom the frequency (Shift: the level), right-drag to pan, double-click to fit, Esc to close.
 - Snapshots keep a design's curves on the charts while you change it.
-- Documentation (toolbar) opens the manual: every panel, the charts, the Stack tab, the enclosure language, the model and its limits. Help is a one-page summary.
+- Help → Manual (F1) opens the manual: every panel, the charts, the Stack tab, the enclosure language, the model and its limits. Help → About drevezak is a one-page summary.
 - The Stack tab places cabinets together, of the current design, of any built-in type's preset, or of copies of others. Drag them in the front view (faces snap together; arrows nudge, R rotates), set exact positions, setbacks, facings, rotations, gaps, filters and mutes on the left. The map below shows their sound field from above at one frequency, on a plane whose height you choose, over a rigid ground, in free field or in a closed box room; hover it for the level. Mics (double-click the map) chart the SPL, phase and group delay where they stand. Maps and mics are computed on background threads (Web Workers).
-- New enclosure… (toolbar) opens the enclosure editor: write a cabinet in the description language, starting from a template or from a built-in type ("Built-in: …"), with the section, 3D view and acoustic diagram updating as you type. The declaration under the cursor lights up in every view; hovering the preview marks a part's declaration, and a click jumps to it. The editor completes names, fields, units and arguments (Ctrl+Space), shows a function's arguments on `(` (Ctrl+Shift+Space to reopen), and shows docs and current values on hover. Save adds it to the Enclosure menu, under "Yours"; Edit enclosure… reopens it. A copy of a built-in type needs its own id before it can be saved.
+- New… in the Enclosure panel opens the enclosure editor: write a cabinet in the description language, starting from a template or from a built-in type ("Built-in: …"), with the section, 3D view and acoustic diagram updating as you type. The declaration under the cursor lights up in every view; hovering the preview marks a part's declaration, and a click jumps to it. The editor completes names, fields, units and arguments (Ctrl+Space), shows a function's arguments on `(` (Ctrl+Shift+Space to reopen), and shows docs and current values on hover. Save adds it to the Enclosure panel's menu, under "Yours"; Edit… reopens it, Remove deletes it from your library. On a built-in type, Edit a copy… opens it in the language under a new id, with the current values.
 
 The browser version keeps user drivers and enclosures in local storage; the desktop app keeps them in `drivers.json` and `enclosures.json` in its data folder. Both import the prototypes' `drivers.json`. A project file carries the sources of the enclosures it uses, so it opens anywhere.
 
@@ -60,7 +60,7 @@ The browser version keeps user drivers and enclosures in local storage; the desk
 For project files built from plans you may not publish. They stay out of the repo, and only your local builds show them.
 
 - Put the project files (`*.json`, saved by the app) in a folder named `drevezak-private` next to the repo, or set `DREVEZAK_PRIVATE` to another folder.
-- `make web` and `make gui` list them in the toolbar, under "Private designs…". A design opens as an untitled project.
+- `make web` and `make gui` list them in the File menu, under "Private designs". A design opens as an untitled project.
 - The files are built into that copy of the app: don't share a build made with them. CI has no such folder, so release builds have none.
 - `make web` reloads when a listed file changes. A new file needs a restart.
 

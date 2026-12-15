@@ -46,7 +46,7 @@ Each type adds its own: see its page under [Enclosure types](../enclosures/index
 
 **"Project file version … is newer than this app".** The file was saved by a newer drevezak. Update the app.
 
-**A type shows as "… (has errors)".** The project's copy of your enclosure's source has errors, perhaps from an older language. Open **Edit enclosure…** and fix them.
+**A type shows as "… (has errors)".** The project's copy of your enclosure's source has errors, perhaps from an older language. Open **Edit…** in the Enclosure panel and fix them.
 
 **My drivers or enclosure types are gone.** In a browser, they live in the site's storage: clearing site data, a private window, or another browser profile shows none. On the desktop, check the data folder: see [Libraries](files.md#libraries).
 

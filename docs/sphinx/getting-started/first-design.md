@@ -6,7 +6,7 @@ A ten-minute walk through a vented subwoofer: choose the type and the driver, tu
 
 A new project opens on a sealed box with the first built-in driver.
 
-1. In the toolbar, set **Enclosure** to **Vented (bass reflex)**.
+1. In the **Enclosure** panel, top left, choose **Vented (bass reflex)**.
 2. Look at the left panel: the description of the type, then the **Driver**, then the parameters by group (**Box**, **Ports**, **Proportions**, **Construction**), then **Drive**, **Losses** and **Comparison**.
 
 The defaults are a 150 L box tuned to 32 Hz with two 120 mm ports. The read-outs under the views give the box's size, its net volume and tuning, and the port length the tuning needs (351 mm here).

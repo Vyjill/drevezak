@@ -1,35 +1,23 @@
 <script lang="ts">
-  // The tabs (one cabinet, or a stack of them); enclosure type and its editor, preset (Cabinet
-  // tab only); file, private designs, undo, help and the documentation.
+  // The tabs (one cabinet, or a stack of them), the File menu (project files and private
+  // designs), undo, the project's name, and the Help menu (manual, shortcuts, about).
   import privateDesigns from "virtual:private-designs";
 
-  import { library, userTypes } from "../lib/enclosures.svelte";
   import { newProject, parseProject, serializeProject } from "../lib/project";
-  import { enclosureTypes, isBuiltin, schemaOf } from "../lib/solver";
+  import { schemaOf } from "../lib/solver";
   import { app } from "../lib/state.svelte";
   import { baseName, confirmDiscard, openText, saveText } from "../lib/storage";
+  import Menu from "./Menu.svelte";
 
-  /** `onedit`: opens the enclosure editor on a user type, or on a new one for null. */
+  /** `ondocs`: opens the manual, at `page` (relative to its root) if given. */
   let {
     tab = $bindable(),
     onhelp,
     ondocs,
-    onedit,
-  }: { tab: "cabinet" | "stack"; onhelp: () => void; ondocs: () => void; onedit: (id: string | null) => void } = $props();
+  }: { tab: "cabinet" | "stack"; onhelp: () => void; ondocs: (page?: string) => void } = $props();
   let error = $state("");
 
   const schema = $derived(schemaOf(app.project.enclosure, app.project.sources));
-  const mine = $derived(userTypes(app.project));
-  const builtin = $derived(isBuiltin(app.project.enclosure));
-
-  /** Switches the project to type `id`, copying a library type's source into the project. */
-  function choose(id: string) {
-    app.change((q) => {
-      q.enclosure = id;
-      const src = library.source(id);
-      if (!isBuiltin(id) && q.sources[id] === undefined && src !== undefined) q.sources[id] = src;
-    });
-  }
   const title = $derived(`${app.file ? baseName(app.file) : "Untitled"}${app.dirty ? " •" : ""}`);
   $effect(() => {
     document.title = `${title} — drevezak`;
@@ -62,25 +50,16 @@
     }
   }
 
-  /** Opens the private design picked in `e`'s select, as an untitled project. */
-  async function openPrivate(e: Event) {
-    const select = e.target as HTMLSelectElement;
-    const d = privateDesigns[Number(select.value)];
-    select.value = "";
-    if (!d || (app.dirty && !(await confirmDiscard()))) return;
+  /** Opens private design `i` as an untitled project. */
+  async function openPrivate(i: number) {
+    const d = privateDesigns[i];
+    if (app.dirty && !(await confirmDiscard())) return;
     try {
       app.load(parseProject(d.text), null);
       error = "";
     } catch (err) {
       error = `Cannot open ${d.name}: ${err instanceof Error ? err.message : err}`;
     }
-  }
-
-  function preset(e: Event) {
-    const select = e.target as HTMLSelectElement;
-    const p = schema.presets[Number(select.value)];
-    if (p) app.change((q) => (q.params[q.enclosure] = { ...p.values }));
-    select.value = "";
   }
 </script>
 
@@ -91,57 +70,35 @@
     <button role="tab" aria-selected={tab === "stack"} class:on={tab === "stack"} onclick={() => (tab = "stack")} title="Place cabinets together and map their sound field">Stack</button>
   </div>
   <span class="sep"></span>
-  {#if tab === "cabinet"}
-    <label title={schema.description}>
-      <span class="muted">Enclosure</span>
-      <select class="enclosure" value={app.project.enclosure} onchange={(e) => choose((e.target as HTMLSelectElement).value)}>
-        {#if mine.length}
-          <optgroup label="Built-in">
-            {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-          </optgroup>
-          <optgroup label="Yours">
-            {#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-          </optgroup>
-        {:else}
-          {#each enclosureTypes() as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-        {/if}
-      </select>
-    </label>
-    <button onclick={() => onedit(null)} title="Write a new enclosure type in the description language">New enclosure…</button>
-    <button onclick={() => onedit(app.project.enclosure)} disabled={builtin} title={builtin ? "Built-in types cannot be edited yet: start a new enclosure from a template" : "Edit this enclosure's source"}>Edit enclosure…</button>
-    <select onchange={preset} value="" aria-label="Load a preset" disabled={schema.presets.length === 0}>
-      <option value="" disabled>Load preset…</option>
-      {#each schema.presets as p, i (p.name)}<option value={i}>{p.name}</option>{/each}
-    </select>
-    <span class="sep"></span>
-  {/if}
-  <button onclick={create} title="New project (Ctrl+N)">New</button>
-  <button onclick={open} title="Open a project (Ctrl+O)">Open…</button>
-  {#if privateDesigns.length}
-    <select onchange={openPrivate} value="" aria-label="Open a private design" title="Project files from your private folder, built into this copy of the app only">
-      <option value="" disabled>Private designs…</option>
-      {#each privateDesigns as d, i (d.name)}<option value={i}>{d.name}</option>{/each}
-    </select>
-  {/if}
-  <button onclick={() => save()} title="Save (Ctrl+S)">Save</button>
-  <button onclick={() => save(true)} title="Save as (Ctrl+Shift+S)">Save as…</button>
-  <span class="sep"></span>
+  <Menu label="File" title="Project files">
+    <button role="menuitem" onclick={create}>New <kbd>Ctrl+N</kbd></button>
+    <button role="menuitem" onclick={open}>Open… <kbd>Ctrl+O</kbd></button>
+    <button role="menuitem" onclick={() => save()}>Save <kbd>Ctrl+S</kbd></button>
+    <button role="menuitem" onclick={() => save(true)}>Save as… <kbd>Ctrl+Shift+S</kbd></button>
+    {#if privateDesigns.length}
+      <hr />
+      <p class="heading" title="Project files from your private folder, built into this copy of the app only">Private designs</p>
+      {#each privateDesigns as d, i (d.name)}<button role="menuitem" onclick={() => openPrivate(i)}>{d.name}</button>{/each}
+    {/if}
+  </Menu>
   <button onclick={() => app.undo()} disabled={!app.canUndo} title="Undo (Ctrl+Z)">Undo</button>
   <button onclick={() => app.redo()} disabled={!app.canRedo} title="Redo (Ctrl+Shift+Z)">Redo</button>
   <span class="file muted">{title}</span>
   {#if error}<span class="error">{error}</span>{/if}
   <span class="grow"></span>
-  <button onclick={ondocs} title="The manual: every panel, the charts, the Stack tab, the enclosure language">Documentation</button>
-  <button onclick={onhelp} title="How to use drevezak, what it simulates, licences">Help</button>
+  <Menu label="Help" align="end">
+    <button role="menuitem" onclick={() => ondocs()}>Manual <kbd>F1</kbd></button>
+    <button role="menuitem" onclick={() => ondocs("reference/shortcuts.html")}>Keyboard and mouse</button>
+    <hr />
+    <button role="menuitem" onclick={onhelp}>About drevezak</button>
+  </Menu>
 </header>
 
 <style>
   header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
   .brand { font-size: 15px; margin-right: 6px; }
-  label { display: flex; gap: 6px; align-items: center; }
   .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
   .grow { flex: 1; }
-  .enclosure { max-width: 230px; }
   .file { margin-left: 8px; }
   .error { color: var(--critical); }
   .tabs { display: flex; border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; }

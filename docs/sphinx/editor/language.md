@@ -255,7 +255,7 @@ preset "Small"
   depth = 400 mm, height = 540 mm, width = 540 mm
 ```
 
-The first preset is the defaults. A preset lists only what differs from them. **Load preset…** in the toolbar offers them.
+The first preset is the defaults. A preset lists only what differs from them. The Enclosure panel's **Preset** menu offers them.
 
 ## Openings in a stack
 

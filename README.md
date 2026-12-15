@@ -16,7 +16,9 @@ A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyo
 
 ## Run the app
 
-Needs Node 22, Rust and GNU make, plus the WASM setup below.
+The web version, built from `main` once CI passes: https://vyjill.github.io/drevezak/. It is the same app, with the browser in place of the desktop shell (see below for where it keeps your data).
+
+To build it yourself, you need Node 22, Rust and GNU make, plus the WASM setup below.
 - Linux: Tauri also needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-dev`).
 - Windows: Rust's MSVC toolchain (Visual Studio Build Tools). GNU make from Scoop (`scoop install make`) or Chocolatey (`choco install make`); it works from cmd, PowerShell or Git Bash.
 

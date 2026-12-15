@@ -1,5 +1,7 @@
 <script lang="ts">
   // What the app does, how to drive it, what is simulated, and the licences.
+  import { isTauri } from "../lib/storage";
+
   let { onclose }: { onclose: () => void } = $props();
   let dialog: HTMLDialogElement;
   $effect(() => dialog.showModal());
@@ -36,7 +38,7 @@
     <p>mm, L, cm², Hz. SPL is at 1 m in half-space; impedance is what one cabinet's amplifier channel sees.</p>
 
     <h3>Licence</h3>
-    <p>drevezak is released under MIT No Attribution (MIT-0). It bundles third-party software under permissive licences, listed with their notices in <code>THIRD-PARTY-NOTICES</code> next to the app.</p>
+    <p>drevezak is released under MIT No Attribution (MIT-0). It bundles third-party software under permissive licences, listed with their notices in {#if isTauri}<code>THIRD-PARTY-NOTICES</code> next to the app{:else}<a href="THIRD-PARTY-NOTICES.txt" target="_blank">THIRD-PARTY-NOTICES</a>{/if}.</p>
     <div class="buttons"><button class="primary" onclick={onclose}>Close</button></div>
   </article>
 </dialog>

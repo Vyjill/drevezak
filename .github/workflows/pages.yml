@@ -1,0 +1,73 @@
+# The web version on GitHub Pages: the frontend and the WASM solver as a static site, with the
+# browser in place of the desktop shell. Deploys main once ci has passed on it, or on demand.
+# Needs Settings > Pages > Source: GitHub Actions.
+name: pages
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# one deployment at a time: a newer one waits instead of cancelling one under way
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # a pull request from a fork can come from a branch named main: deploy pushes to this repo only
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # the commit ci checked, not whatever main points to now
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.130,cargo-about@0.9.3
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Solver
+        run: node scripts/build-wasm.mjs
+      - name: Frontend
+        working-directory: app
+        # relative asset paths: the site lives under /drevezak/, or at a custom domain's root
+        run: |
+          npm ci
+          npm run build -- --base=./
+      - name: Licence notices
+        run: |
+          sh scripts/notices.sh web
+          rm app/dist/bundled-packages.json
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: app/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

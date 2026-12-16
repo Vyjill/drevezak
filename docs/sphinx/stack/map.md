@@ -7,7 +7,9 @@ The sound field around the stack, seen from above, at one frequency and one heig
 The stack sits at the top of the map, firing down the screen, its front line dashed. X lines up with the front view above it.
 
 - **Colours** are bands of 3 dB, from red (loud) through gray to blue (quiet). The legend under the map gives each band's level.
-- **The top of the scale** is the loudest level found at least 1 m away from every source. Closer than that, a point source's level climbs without bound, so it is left off the scale.
+- **The scale holds still**: moving the frequency or the height does not move it, so a colour is the same level everywhere, and a quiet frequency shows as a bluer map. It changes when the stack does: cabinets, designs, filters, ground or room.
+- **The top of the scale**, red, is the loudest the stack gets at least 1 m away from every source, over every frequency from 10 Hz to 1 kHz (by sixths of an octave), on the ground and at the openings' heights. Closer than 1 m, a point source's level climbs without bound, so it is left off the scale. Twelve 3 dB bands go down to blue; anything quieter is the last blue, anything louder (a peak between the frequencies sampled) the first red.
+- **Right after a change**, the scale takes about a second to follow (it is computed in the background); until the first one comes, each map sets its own top.
 - **Hover** for the level at the pointer, and its position: metres across, and in front of or behind the front line.
 - **Footprints** show each cabinet from above, in its design's colour; dashed when muted. **Dots** are the openings. Click a footprint to select its cabinet.
 - **Double-click** to put a mic there. See [Mics](mics.md).
@@ -36,7 +38,7 @@ The 3D view of the same stack: the map's plane at 1.2 m, the mics on it.
 
 **3D**, at the right of the controls, shows the stack in space: the same field and controls, seen from any side.
 
-- **Cabinets** are their designs' models, as the Cabinet tab's 3D view draws them, but closed: vents and mouths are openings, and a driver facing out shows its cone. Each is outlined in its design's colour. A muted cabinet is see-through, its inside showing; the selected one glows, outlined in black (white in dark mode).
+- **Cabinets** are their designs' models, as the Cabinet tab's 3D view draws them, but closed: vents and mouths are openings, and each driver's front is a black disc. Each is outlined in its design's colour. A muted cabinet is see-through, its inside showing; the selected one glows, outlined in black (white in dark mode).
 - **The map's plane** carries the map's colours, at the **Height** set above. The cabinets and mics show through it.
 - **Mics** are balls on stems, at the plane's height.
 - **The ground** is a grid, and a floor over a rigid ground; in a room, its walls are drawn as edges.

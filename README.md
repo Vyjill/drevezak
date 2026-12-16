@@ -217,15 +217,16 @@ const ev = evaluate({ ...project, enclosure: schema.id, source, values: schema.p
 A stack is several cabinets, each a placement of one of a list of projects. Each project is solved alone, at one cabinet, and its openings add up as point sources over the ground; or, with `coupled`, every design is reduced to its radiators and all of them are solved together, each opening loading every other one (`drevezak_core::coupling`).
 
 ```ts
-import { roomAcoustics, stackCabinets, stackField, stackResponse } from "drevezak-wasm";
+import { roomAcoustics, stackCabinets, stackField, stackResponse, stackScale } from "drevezak-wasm";
 
 const designs = [project];                                    // built-in types run through their language ports
 const [box] = stackCabinets(designs);                         // outer size (m) and openings, in the cabinet's frame; its section, and the frame mapping it there
 const placements = [{ design: 0, x: 0, y: 0, setback: 0, reversed: false },
                     { design: 0, x: 0, y: 0, setback: 1, reversed: true }];   // a rear cabinet, turned round
-const map = stackField(designs, placements, { frequency: 63, height: 1.2, ground: "rigid",
-                                              x: [-20, 20], z: [-5, 30], nx: 200, nz: 175, coupled: true });
+const plane = { frequency: 63, height: 1.2, ground: "rigid", x: [-20, 20], z: [-5, 30], nx: 200, nz: 175, coupled: true };
+const map = stackField(designs, placements, plane);
 map.spl;                                                      // Float32Array of dB, nz rows of nx
+const top = stackScale(designs, placements, plane, Float64Array.of(20, 40, 80), Float64Array.of(0, 1.2));   // the highest map top over those frequencies and heights
 const mics = stackResponse(designs, placements, [[0, 1.2, 10], [5, 1.2, 10]], "rigid", project.frequencies, true);
 mics.points[0].spl;                                           // and .phase, .groupDelay, .flight
 ```

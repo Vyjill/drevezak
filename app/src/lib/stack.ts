@@ -329,6 +329,30 @@ export const BAND_COLOURS = ["#b40426", "#ca3c37", "#dd5f4c", "#ed8165", "#f6a38
 export const BAND_DB = 3;
 export const BANDS = BAND_COLOURS.length - 1;
 
+/** The frequencies the map's colour scale holds over: the map's range, by sixths of an octave. */
+export const SCALE_FREQUENCIES: number[] = (() => {
+  const [lo, hi] = FIELD_LIMITS.frequency;
+  return Array.from({ length: Math.ceil(6 * Math.log2(hi / lo)) + 1 }, (_, k) => Math.min(hi, lo * 2 ** (k / 6)));
+})();
+
+/**
+ * Returns the openings of cabinets `placed` of `shapes`, in the stack frame (m). Muted
+ * cabinets' too: coupled, they still move.
+ */
+export const openingsOf = (placed: Placement[], shapes: StackCabinet[]): [number, number, number][] =>
+  placed.flatMap((c) => shapes[c.design]?.openings.map((o) => place(c, shapes[c.design].size, o.at)) ?? []);
+
+/**
+ * Returns the heights (m) the map's colour scale is sampled at, for openings `at`: each
+ * opening's, by 5 cm, and the ground's unless `ground` is free field. At most `most`, spread
+ * from the lowest to the highest.
+ */
+export function scaleHeights(at: [number, number, number][], ground: FieldSettings["ground"], most = 6): number[] {
+  const hs = [...new Set([...at.map((p) => Math.round(p[1] * 20) / 20), ...(ground === "none" ? [] : [0])])].sort((a, b) => a - b);
+  if (hs.length <= most) return hs;
+  return Array.from({ length: most }, (_, k) => hs[Math.round((k * (hs.length - 1)) / (most - 1))]);
+}
+
 /** Returns the top of the colour scale for a map whose loudest far level is `top` dB. */
 export const scaleTop = (top: number): number => Math.ceil(top / BAND_DB) * BAND_DB;
 

@@ -12,7 +12,7 @@
   import { display, setMapView } from "../lib/display.svelte";
   import type { SolverInput } from "../lib/project";
   import type { FieldMap, FieldPlane, Placement, RoomBox, StackCabinet } from "../lib/solver";
-  import { BAND_COLOURS, BAND_DB, BANDS, FIELD_LIMITS, allMuted, type ShownMap, box, fromRoom, holds, inRoom, intoRoom, moveRoom, roomCorners, roomOf, surroundings, turnRoom, micName, micro, newMic, scaleTop, sourceCount, tickStep } from "../lib/stack";
+  import { BAND_COLOURS, BAND_DB, BANDS, FIELD_LIMITS, SCALE_FREQUENCIES, allMuted, openingsOf, scaleHeights, type ShownMap, box, fromRoom, holds, inRoom, intoRoom, moveRoom, roomCorners, roomOf, surroundings, turnRoom, micName, micro, newMic, scaleTop, sourceCount, tickStep } from "../lib/stack";
   import { app } from "../lib/state.svelte";
   import Stack3D from "./Stack3D.svelte";
 
@@ -67,14 +67,21 @@
    * room the room itself, in its own frame.
    */
   function plane(budget: number): FieldPlane {
+    const [x, z] = room ? [room.x, room.z] : [extent.x, extent.z];
+    const f = $state.snapshot(field);
+    return { frequency: f.frequency, height: f.height, ground: surroundings(f), x: [...x], z: [...z], ...grid(x, z, budget, (width * height) / 4), coupled: !debug.noCoupling };
+  }
+
+  /**
+   * Returns the cell counts of a grid over `x` × `z` (m) for `budget` source terms × cells, at
+   * least 1500 cells and at most `most`.
+   */
+  function grid(x: readonly number[], z: readonly number[], budget: number, most: number): { nx: number; nz: number } {
     // a room's cost per cell is about its x modes, some 4 per metre across
     const terms = room ? 4 * (room.x[1] - room.x[0]) : Math.max(1, sourceCount(placements, shapes)) * (field.ground === "rigid" ? 2 : 1);
-    const [x, z] = room ? [room.x, room.z] : [extent.x, extent.z];
     const [xw, zw] = [x[1] - x[0], z[1] - z[0]];
-    const cells = Math.min(Math.max(budget / terms, 1500), (width * height) / 4);
-    const cell = Math.sqrt((xw * zw) / cells);
-    const f = $state.snapshot(field);
-    return { frequency: f.frequency, height: f.height, ground: surroundings(f), x: [...x], z: [...z], nx: Math.max(2, Math.round(xw / cell)), nz: Math.max(2, Math.round(zw / cell)), coupled: !debug.noCoupling };
+    const cell = Math.sqrt((xw * zw) / Math.min(Math.max(budget / terms, 1500), most));
+    return { nx: Math.max(2, Math.round(xw / cell)), nz: Math.max(2, Math.round(zw / cell)) };
   }
 
   const lane = new Lane("stackField");
@@ -103,9 +110,41 @@
     const t = setTimeout(() => ask(plane(FINE), "Map, fine"), 180);
     return () => clearTimeout(t);
   });
+  /**
+   * The top of the colour scale (dB): the loudest the stack gets farther than 1 m from every
+   * opening, over the map's frequencies (SCALE_FREQUENCIES), on the ground and at the openings'
+   * heights. Taken again 300 ms after the stack, its ground or the coupling changes, and not
+   * when the frequency or the height does: a colour is then the same level at every frequency
+   * and height. Outdoors on a grid 2.5 m around the openings, by 15 cm; in a room, over the
+   * room. Null until it comes: each map's own top stands in. Levels above it take its colour.
+   */
+  const scaleLane = new Lane("stackScale");
+  $effect(() => () => scaleLane.stop());
+  let scale = $state<number | null>(null);
+  $effect(() => {
+    const [ds, placed, r] = [$state.snapshot(designs), $state.snapshot(placements), $state.snapshot(room)];
+    const ground = field.ground;
+    const coupled = !debug.noCoupling;
+    if (!placed.length || allMuted(placed)) return;
+    const at = openingsOf(placed, shapes);
+    if (!at.length) return;
+    let [x, z]: [number, number][] = r ? [r.x, r.z] : [[Math.min(...at.map((p) => p[0])), Math.max(...at.map((p) => p[0]))], [Math.min(...at.map((p) => p[2])), Math.max(...at.map((p) => p[2]))]];
+    if (!r) [x, z] = [x, z].map(([a, b]): [number, number] => [a - 2.5, b + 2.5]);
+    const cells = r ? grid(x, z, 1e5, 1e4) : { nx: Math.ceil((x[1] - x[0]) / 0.15), nz: Math.ceil((z[1] - z[0]) / 0.15) };
+    const p: FieldPlane = { frequency: SCALE_FREQUENCIES[0], height: 0, ground: r ?? (ground as "rigid" | "none"), x, z, ...cells, coupled };
+    const heights = Float64Array.from(scaleHeights(at, ground));
+    const t = setTimeout(async () => {
+      const got = await scaleLane.run(ds, placed, p, Float64Array.from(SCALE_FREQUENCIES), heights);
+      if (!got || "error" in got) return;
+      record("Map scale", got.ms);
+      scale = Number.isFinite(got.ok) ? got.ok : null;
+    }, 300);
+    return () => clearTimeout(t);
+  });
+
   /** Whether the map shown has no sources: every cabinet muted. */
   const silent = $derived(shown !== null && !shown.map.sources.length);
-  const top = $derived(shown && !silent ? scaleTop(shown.map.top) : 0);
+  const top = $derived(shown && !silent ? scaleTop(scale ?? shown.map.top) : 0);
 
   const colours = BAND_COLOURS;
 
@@ -457,7 +496,7 @@
         <span class="band" style:background={c}><span class="edge">{!silent && k % 2 === 0 && k < BANDS ? top - k * BAND_DB : ""}</span></span>
       {/each}
     </div>
-    <span class="muted">dB, {BAND_DB} dB per band; levels within 1 m of a source are off the scale</span>
+    <span class="muted">dB, {BAND_DB} dB per band, the same at every frequency and height; levels within 1 m of a source are off the scale</span>
   </div>
 </figure>
 

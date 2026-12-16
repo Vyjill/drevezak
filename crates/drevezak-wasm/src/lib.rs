@@ -929,42 +929,12 @@ pub fn stack_field(
     let Solved { cabinets, owners, sources: mut by_f } =
         solve_stack(&ds, &placed, &[pl.frequency], &space, pl.coupled)?;
     let srcs = by_f.pop().unwrap_or_default();
-    let cells = |r: [f64; 2], n: usize| -> Vec<f64> {
-        (0..n).map(|i| r[0] + (r[1] - r[0]) * (i as f64 + 0.5) / n as f64).collect()
-    };
     let (xs, zs) = (cells(pl.x, pl.nx), cells(pl.z, pl.nz));
     // the sources in the grid's frame: the room's in a room
     let local = space.localised(&srcs);
     space.check(&local, &owners)?;
-    let air = core::Air::default();
-    let spl: Vec<f32> = match &space {
-        Space::Open(g) => field::plane(&air, pl.frequency, &srcs, *g, pl.height, &xs, &zs)
-            .iter()
-            .map(|&p| core::charts::db(p) as f32)
-            .collect(),
-        Space::Room(room, _) => {
-            if !(room.min()[1]..=room.max()[1]).contains(&pl.height) {
-                return Err(JsError::new("the plane is above the ceiling"));
-            }
-            let p = room.plane(&air, pl.frequency, &local, pl.height, &xs, &zs);
-            let inside = |i: usize| room.contains([xs[i % pl.nx], pl.height, zs[i / pl.nx]]);
-            p.iter().enumerate().map(|(i, &p)| if inside(i) { core::charts::db(p) as f32 } else { f32::NAN }).collect()
-        }
-    };
-    let mut top = f64::NEG_INFINITY;
-    for (j, z) in zs.iter().enumerate() {
-        for (i, x) in xs.iter().enumerate() {
-            let near = local
-                .iter()
-                .any(|s| (s.at[0] - x).powi(2) + (s.at[1] - pl.height).powi(2) + (s.at[2] - z).powi(2) < 1.0);
-            if !near {
-                top = top.max(f64::from(spl[j * pl.nx + i]));
-            }
-        }
-    }
-    if !top.is_finite() {
-        top = spl.iter().copied().fold(f32::NEG_INFINITY, f32::max).into();
-    }
+    let spl = plane_levels(&space, pl.frequency, &srcs, &local, pl.height, &xs, &zs)?;
+    let top = far_top(&spl, &local, pl.height, &xs, &zs);
 
     let footprints = Array::new();
     for q in &placed {
@@ -984,6 +954,99 @@ pub fn stack_field(
     set(&out, "sources", list);
     set(&out, "footprints", footprints);
     Ok(out.into())
+}
+
+/// Returns the centres of `n` equal cells over range `r`.
+fn cells(r: [f64; 2], n: usize) -> Vec<f64> {
+    (0..n).map(|i| r[0] + (r[1] - r[0]) * (i as f64 + 0.5) / n as f64).collect()
+}
+
+/// Returns the levels (dB) of sources `srcs` at `frequency` on the horizontal plane at
+/// `height`, over the cells `xs` × `zs` (rows of `zs`), in `space`. In a room the grid is in
+/// the room's frame, `local` the sources in it, and cells outside the room are NaN.
+fn plane_levels(
+    space: &Space,
+    frequency: f64,
+    srcs: &[Source],
+    local: &[Source],
+    height: f64,
+    xs: &[f64],
+    zs: &[f64],
+) -> Result<Vec<f32>, JsError> {
+    let air = core::Air::default();
+    Ok(match space {
+        Space::Open(g) => field::plane(&air, frequency, srcs, *g, height, xs, zs)
+            .iter()
+            .map(|&p| core::charts::db(p) as f32)
+            .collect(),
+        Space::Room(room, _) => {
+            if !(room.min()[1]..=room.max()[1]).contains(&height) {
+                return Err(JsError::new("the plane is above the ceiling"));
+            }
+            let p = room.plane(&air, frequency, local, height, xs, zs);
+            let inside = |i: usize| room.contains([xs[i % xs.len()], height, zs[i / xs.len()]]);
+            p.iter().enumerate().map(|(i, &p)| if inside(i) { core::charts::db(p) as f32 } else { f32::NAN }).collect()
+        }
+    })
+}
+
+/// Returns the highest of levels `spl` (over `xs` × `zs` at `height`, as [`plane_levels`]
+/// gives them) farther than 1 m from every source of `local`; the highest of all if no cell
+/// is that far.
+fn far_top(spl: &[f32], local: &[Source], height: f64, xs: &[f64], zs: &[f64]) -> f64 {
+    let mut top = f64::NEG_INFINITY;
+    for (j, z) in zs.iter().enumerate() {
+        for (i, x) in xs.iter().enumerate() {
+            let near =
+                local.iter().any(|s| (s.at[0] - x).powi(2) + (s.at[1] - height).powi(2) + (s.at[2] - z).powi(2) < 1.0);
+            if !near {
+                top = top.max(f64::from(spl[j * xs.len() + i]));
+            }
+        }
+    }
+    if top.is_finite() { top } else { spl.iter().copied().fold(f32::NEG_INFINITY, f32::max).into() }
+}
+
+/// Returns the top of a colour scale that holds at every frequency of `frequencies` (Hz) and
+/// every height of `heights` (m): the highest level farther than 1 m from every source, on
+/// `plane`'s grid (its own frequency and height are not used). The designs are solved once
+/// for all frequencies. Heights outside a room are skipped. NaN when nothing sounds.
+#[wasm_bindgen(js_name = stackScale)]
+pub fn stack_scale(
+    #[wasm_bindgen(unchecked_param_type = "Project[]")] designs_js: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "Placement[]")] placements: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "FieldPlane")] plane: JsValue,
+    frequencies: &[f64],
+    heights: &[f64],
+) -> Result<f64, JsError> {
+    let ds = designs(designs_js)?;
+    let placed: Vec<Placement> = serde_wasm_bindgen::from_value(placements).map_err(js_error)?;
+    let pl: Plane = serde_wasm_bindgen::from_value(plane).map_err(js_error)?;
+    if frequencies.iter().any(|&f| f.is_nan() || f <= 0.0) || pl.nx == 0 || pl.nz == 0 {
+        return Err(JsError::new("the scale needs frequencies above 0 and at least one cell"));
+    }
+    let space = pl.ground.space()?;
+    let Solved { owners, sources, .. } = solve_stack(&ds, &placed, frequencies, &space, pl.coupled)?;
+    let (xs, zs) = (cells(pl.x, pl.nx), cells(pl.z, pl.nz));
+    let heights: Vec<f64> = match &space {
+        Space::Room(room, _) => {
+            heights.iter().copied().filter(|h| (room.min()[1]..=room.max()[1]).contains(h)).collect()
+        }
+        Space::Open(_) => heights.to_vec(),
+    };
+    let mut top = f64::NAN;
+    for (&f, srcs) in frequencies.iter().zip(&sources) {
+        if srcs.is_empty() {
+            continue;
+        }
+        let local = space.localised(srcs);
+        space.check(&local, &owners)?;
+        for &h in &heights {
+            let spl = plane_levels(&space, f, srcs, &local, h, &xs, &zs)?;
+            top = top.max(far_top(&spl, &local, h, &xs, &zs));
+        }
+    }
+    Ok(top)
 }
 
 /// Returns what `placements` of `designs` give at each of `points` (stack frame, m) over

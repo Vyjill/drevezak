@@ -30,7 +30,7 @@ A network that is not a tree from the driver (a user type with a loop) lists the
 The rear-loaded horn: hovering its chamber in the section lights it in the 3D view too.
 ```
 
-The **3D** tab extrudes the section along the cabinet's width: panels and walls become slabs of their real thickness, ports translucent volumes, drivers a basket and a magnet. The near side panel is left off, so the inside shows. A section drawn from above, as the paraflex's, is stood up.
+The **3D** tab extrudes the section along the cabinet's width: panels and walls become slabs of their real thickness, ports translucent volumes, drivers a basket and a magnet behind a black disc, their front. The near side panel is left off, so the inside shows. A section drawn from above, as the paraflex's, is stood up.
 
 | Mouse | Does |
 |---|---|

@@ -1,7 +1,7 @@
 // A cabinet's 3D model, from its section: the section extruded along z. Panels and walls
 // become slabs of their real thickness, vents translucent volumes, drivers a basket and a
-// magnet. Shared by the Cabinet tab's view (View3D: open on the near side, so the inside
-// shows) and the stack's (Stack3D: closed, the drivers' cones showing).
+// magnet behind a black disc, their front. Shared by the Cabinet tab's view (View3D: open on
+// the near side, so the inside shows) and the stack's (Stack3D: closed).
 import * as THREE from "three";
 
 import type { Section, Shape } from "./solver";
@@ -35,11 +35,11 @@ export function themeColour(color: string): THREE.Color {
 
 /**
  * Returns the theme's palette. `fade` multiplies every opacity: below 1, solid parts turn
- * see-through and stop hiding what is behind them. `glow`, if given, lights every part in
- * that colour, a little.
+ * see-through and stop hiding what is behind them. `glow`, if given, lights every part but
+ * the drivers' fronts in that colour, a little.
  */
 export function palette(fade = 1, glow: THREE.Color | null = null): Palette {
-  const material = (color: string, opacity = 1) => {
+  const material = (color: string, opacity = 1, lights = true) => {
     const o = opacity * fade;
     return new THREE.MeshStandardMaterial({
       color: themeColour(color),
@@ -48,8 +48,8 @@ export function palette(fade = 1, glow: THREE.Color | null = null): Palette {
       roughness: 0.8,
       metalness: 0.05,
       depthWrite: o === 1,
-      emissive: glow ?? 0x000000,
-      emissiveIntensity: glow ? 0.35 : 0,
+      emissive: (lights && glow) || 0x000000,
+      emissiveIntensity: lights && glow ? 0.35 : 0,
     });
   };
   return {
@@ -59,7 +59,8 @@ export function palette(fade = 1, glow: THREE.Color | null = null): Palette {
     port: material("--air-port", 0.45),
     basket: material("--basket", 0.9),
     magnet: material("--magnet"),
-    cone: material("--cone"),
+    // black in both themes, even lit: where each driver's front is
+    cone: material("#111111", 1, false),
     lit: material("--accent"),
     litAir: material("--accent", 0.5),
   };
@@ -99,9 +100,10 @@ function side(s: Section, z0: number, mat: THREE.Material): THREE.Mesh {
 
 /**
  * Returns the model of section `s`, in section coordinates (z along the extrusion), in the
- * materials of `mats`: the panels and walls, the far side panel, and each driver's basket and
- * magnet. If `closed`, also the near side panel and each driver's cone, and no air; else the
- * vents' air. Part `highlight` is drawn in `lit`, its air in `litAir`.
+ * materials of `mats`: the panels and walls, the far side panel, and each driver's basket,
+ * magnet and front (a disc of its cutout on the mount's face). If `closed`, also the near
+ * side panel, and no air; else the vents' air. Part `highlight` is drawn in `lit`, its air
+ * in `litAir`.
  */
 export function cabinetModel(s: Section, mats: Palette, closed = false, highlight: string | null = null): THREE.Group {
   const g = new THREE.Group();
@@ -132,14 +134,11 @@ export function cabinetModel(s: Section, mats: Palette, closed = false, highligh
       const magnet = new THREE.Mesh(new THREE.CylinderGeometry(0.47 * r, 0.47 * r, 0.4 * m.depth, 32), lit ? mats.lit : mats.magnet);
       magnet.quaternion.copy(q);
       magnet.position.copy(base.clone().addScaledVector(n, 0.8 * m.depth));
-      g.add(basket, magnet);
-      if (closed) {
-        // the cone's front, on the baffle's face (the mount's centre), facing away from the magnet
-        const cone = new THREE.Mesh(new THREE.CircleGeometry(r, 40), mats.cone);
-        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n.clone().negate());
-        cone.position.copy(base.clone().addScaledVector(n, -0.001));
-        g.add(cone);
-      }
+      // the driver's front, on the baffle's face (the mount's centre), facing away from the magnet
+      const front = new THREE.Mesh(new THREE.CircleGeometry(r, 40), lit ? mats.lit : mats.cone);
+      front.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n.clone().negate());
+      front.position.copy(base.clone().addScaledVector(n, -0.001));
+      g.add(basket, magnet, front);
     }
   }
   return g;

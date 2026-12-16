@@ -11,6 +11,7 @@ import type { Call } from "./stack.worker";
 
 interface Calls {
   stackField: { args: [designs: Project[], placements: Placement[], plane: FieldPlane]; result: FieldMap };
+  stackScale: { args: [designs: Project[], placements: Placement[], plane: FieldPlane, frequencies: Float64Array, heights: Float64Array]; result: number };
   stackResponse: {
     args: [designs: Project[], placements: Placement[], points: [number, number, number][], ground: Ground, frequencies: FrequencyRange, coupled: boolean];
     result: StackResponse;

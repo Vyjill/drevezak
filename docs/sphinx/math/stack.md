@@ -306,7 +306,7 @@ def open_air(f, U, points, ground):
 
 ### The map
 
-The map is a horizontal plane at the chosen height, divided into cells; each cell gets the pressure at its centre, $x_i = x_0 + (x_1 - x_0)(i + \tfrac12)/n_x$. Its colours are 3 dB bands below a top: the loudest cell more than 1 m from every source, rounded up to a multiple of 3 dB. Closer cells are off the scale.
+The map is a horizontal plane at the chosen height, divided into cells; each cell gets the pressure at its centre, $x_i = x_0 + (x_1 - x_0)(i + \tfrac12)/n_x$. Its colours are 3 dB bands below a top: the loudest cell more than 1 m from every source, rounded up to a multiple of 3 dB. Closer cells are off the scale. The app holds one top for every frequency and height (`stackScale`): the highest of these tops from 10 Hz to 1 kHz by sixths of an octave, on the ground and at the openings' heights, on cells of 15 cm within 2.5 m of the openings (the whole room in a room).
 
 ```{code-cell} ipython3
 def cells(lo_hi, n):

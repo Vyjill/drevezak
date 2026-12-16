@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { builtinDrivers, enclosureTypes, evaluate, initSync, roomAcoustics, stackCabinets, stackField, stackResponse } from "../pkg/drevezak_wasm.js";
+import { builtinDrivers, enclosureTypes, evaluate, initSync, roomAcoustics, stackCabinets, stackField, stackResponse, stackScale } from "../pkg/drevezak_wasm.js";
 
 initSync({ module: readFileSync(new URL("../pkg/drevezak_wasm_bg.wasm", import.meta.url)) });
 const types = enclosureTypes();
@@ -25,6 +25,18 @@ test("every built-in type places all its openings", () => {
     assert.ok(c.size.every((x) => x > 0.2 && x < 2), types[i].id);
     assert.ok(c.openings.length > 0 && c.openings.every((o) => o.placed), types[i].id);
     assert.ok(c.section.shapes.length > 0 && c.frame.length === 12, types[i].id);
+  }
+});
+
+test("the scale's top is the loudest of the maps it sweeps", () => {
+  const ds = [design("vented")];
+  const placed = [at(0), at(0, 0.8)];
+  const [freqs, heights] = [[30, 60, 120], [0, 0.5]];
+  for (const ground of ["rigid", "none"]) {
+    const plane = { frequency: 1, height: 0, ground, x: [-3, 4], z: [-3, 4], nx: 35, nz: 35, coupled: true };
+    const top = stackScale(ds, placed, plane, Float64Array.from(freqs), Float64Array.from(heights));
+    const tops = freqs.flatMap((f) => heights.map((h) => stackField(ds, placed, { ...plane, frequency: f, height: h }).top));
+    assert.equal(top, Math.max(...tops), ground);
   }
 });
 

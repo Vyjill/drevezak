@@ -1,8 +1,9 @@
-// The stack's heavy calls (the map, the mics' responses), run off the main thread so that drags
-// and sliders stay smooth. One call per message, answered by one message; see `background.ts`.
-import init, { stackField, stackResponse } from "drevezak-wasm";
+// The stack's heavy calls (the map, its colour scale, the mics' responses), run off the main
+// thread so that drags and sliders stay smooth. One call per message, answered by one
+// message; see `background.ts`.
+import init, { stackField, stackResponse, stackScale } from "drevezak-wasm";
 
-const calls = { stackField, stackResponse };
+const calls = { stackField, stackResponse, stackScale };
 /** The calls a worker runs. */
 export type Call = keyof typeof calls;
 const ready = init();

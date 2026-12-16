@@ -50,3 +50,9 @@ The section, the diagram and the 3D view name the cabinet's parts the same way: 
 A vent's leakage belongs to its chamber; its vent loss, duct and radiator to the vent.
 
 In the [enclosure editor](../editor/index.md), the declaration under the cursor lights up the same way, and a click on a part jumps to its declaration.
+
+## Full screen and images
+
+The button in a view's top-right corner opens it over the main area, as for the [charts](charts.md#full-screen); the controls on the left stay usable. There:
+- **Save PNG** saves what the view shows, its title on top, at twice the screen's resolution. In 3D, the angle you left it at.
+- **Close**, or {kbd}`Esc`, goes back.

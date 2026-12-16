@@ -31,6 +31,8 @@ Undo and redo leave a text field alone while you type in it. A slider drag, a ha
 |---|---|
 | Drag a red handle | Reshapes the cabinet |
 | Hover a part | Lights it up in the diagram and the 3D view |
+| The corner button | Full screen, with **Save PNG** |
+| {kbd}`Esc` | Leave full screen |
 
 ## Charts
 

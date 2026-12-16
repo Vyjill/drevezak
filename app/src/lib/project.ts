@@ -4,7 +4,7 @@ import type { Drive, DriverSpec, FrequencyRange, Losses, Project, Schema, Values
 /** A solver input with every field given but the source, which only user types have. */
 export type SolverInput = Required<Omit<Project, "source">> & Pick<Project, "source">;
 import { builtinDrivers, enclosureTypes, isBuiltin, schemaOf } from "./solver";
-import { newStack, type Stack, type StackItem } from "./stack";
+import { newStack, type Mic, type Stack, type StackItem } from "./stack";
 
 /** 2 added `sources`, 3 the stack. */
 export const PROJECT_VERSION = 3;
@@ -141,6 +141,8 @@ export function parseProject(text: string): ProjectState {
   field.room = { ...base.stack.field.room, ...field.room, absorption: { ...base.stack.field.room.absorption, ...field.room?.absorption } };
   const stack = { ...base.stack, ...raw.stack, field };
   stack.cabinets = stack.cabinets.map((c: StackItem) => ({ rotation: 0, ...c }));
+  // mics had their own height until 2026-12-16; they follow the map's plane now
+  stack.mics = stack.mics.map(({ height: _, ...m }: Mic & { height?: number }) => m);
   return { ...base, ...raw, version: PROJECT_VERSION, drive: { ...base.drive, ...raw.drive }, losses: { ...base.losses, ...raw.losses }, stack };
 }
 

@@ -183,8 +183,15 @@
   </g>
 {/snippet}
 
+<!-- What takes the pointer over an element whose strokes cover little: from its symbol to its labels.
+     Series elements reach down to their wire + 14, shunts start there: neighbours do not overlap. -->
+{#snippet hit(x: number, y: number, width: number, height: number)}
+  <rect x={x - width / 2} {y} {width} {height} class="hit" />
+{/snippet}
+
 {#snippet shunt(e: Element, x: number, y: number)}
   {#snippet body()}
+    {@render hit(x, y + 14, 56, e.type === "chamber" ? 50 : e.type === "radiator" ? 62 : 74)}
     <line x1={x} y1={y + 8} x2={x} y2={y + 16} class="wire" />
     {#if e.type === "chamber"}
       <rect x={x - 22} y={y + 16} width="44" height="28" rx="3" class="box" />
@@ -214,6 +221,7 @@
     {@const cy = nodeY(c.node)}
     <path d="M {x} {y} H {x + side * 22} V {cy} H {cx}" class="wire" fill="none" />
     {#snippet body()}
+      {@render hit((x + cx) / 2, cy - 38, 60, 52)}
       {@render symbol(c.el, (x + cx) / 2, cy, false)}
       <text x={(x + cx) / 2} y={cy - 26} class="name">{label(c.el)}</text>
       <text x={(x + cx) / 2} y={cy - 13} class="val">{value(c.el)}</text>
@@ -284,6 +292,7 @@
   .end { text-anchor: end; }
   .start { text-anchor: start; }
   .el { cursor: help; transition: opacity 0.12s; }
+  .hit { fill: transparent; pointer-events: all; }
   .el.linked { cursor: pointer; }
   .lighting .el:not(.lit) { opacity: 0.35; }
   .lit .tube, .lit .box, .lit .driver { stroke: var(--accent); stroke-width: 2.5; }

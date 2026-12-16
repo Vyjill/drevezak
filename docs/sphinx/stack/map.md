@@ -21,7 +21,7 @@ Above the map:
 | Control | Sets |
 |---|---|
 | **Frequency** | The frequency shown, 10 Hz to 1 kHz. The slider moves by semitones; ◀ and ▶ step by a third of an octave; or type a value. |
-| **Height** | The height of the map's plane above the ground, 0 to 10 m, and under the ceiling in a room. Drag its line in the front view too. Ears are at about 1.2 m seated, 1.7 m standing. |
+| **Height** | The height of the map's plane above the ground, 0 to 10 m, and under the ceiling in a room; the mics sit on it. Drag its line in the front view too. Ears are at about 1.2 m seated, 1.7 m standing. |
 | **Range** | How far in front of the stack the map reaches, 5 to 200 m; it shows a quarter of that behind. Not in a room: the map then shows the room. |
 | Ground menu | What surrounds the stack, below |
 

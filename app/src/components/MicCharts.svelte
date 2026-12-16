@@ -5,6 +5,7 @@
   import { Lane } from "../lib/background";
   import { micSpecs } from "../lib/charts";
   import { debug, record } from "../lib/debug.svelte";
+  import { display, smoother } from "../lib/display.svelte";
   import type { SolverInput } from "../lib/project";
   import type { Placement, StackResponse } from "../lib/solver";
   import { allMuted, holds, micName, roomOf, surroundings } from "../lib/stack";
@@ -23,12 +24,12 @@
   /** The mics outside the room, which nothing is computed for. */
   const outside = $derived.by(() => {
     const room = roomOf(app.project.stack.field);
-    return app.project.stack.mics.filter((m) => !holds(room, m.x, m.height, m.z)).map(micName);
+    return app.project.stack.mics.filter((m) => !holds(room, m.x, app.project.stack.field.height, m.z)).map(micName);
   });
 
   $effect(() => {
     const field = $state.snapshot(app.project.stack.field);
-    const mics = $state.snapshot(app.project.stack.mics).filter((m) => holds(roomOf(field), m.x, m.height, m.z));
+    const mics = $state.snapshot(app.project.stack.mics).filter((m) => holds(roomOf(field), m.x, field.height, m.z));
     const ground = surroundings(field);
     const args = [$state.snapshot(designs), $state.snapshot(placements), $state.snapshot(app.project.frequencies)] as const;
     if (!mics.length || !placements.length || allMuted(placements)) {
@@ -36,7 +37,7 @@
       return;
     }
     const names = mics.map((m) => ({ name: micName(m), slot: m.slot }));
-    lane.run(args[0], args[1], mics.map((m) => [m.x, m.height, m.z]), ground, args[2], !debug.noCoupling).then((got) => {
+    lane.run(args[0], args[1], mics.map((m) => [m.x, field.height, m.z]), ground, args[2], !debug.noCoupling).then((got) => {
       if (!got) return;
       if ("error" in got) error = got.error;
       else {
@@ -55,7 +56,7 @@
   {:else}
     {#if error}<p class="problem">The mics failed: {error}</p>{/if}
     {#if outside.length}<p class="problem">{outside.join(", ")} {outside.length > 1 ? "are" : "is"} outside the room: move {outside.length > 1 ? "them" : "it"} in to hear the stack there.</p>{/if}
-    <Charts freqs={shown?.r.freqs ?? null} specs={micSpecs(shown?.r ?? null, shown?.mics ?? [], app.project.stack.field.frequency)} count={3} columns={1} />
+    <Charts freqs={shown?.r.freqs ?? null} specs={micSpecs(shown?.r ?? null, shown?.mics ?? [], app.project.stack.field.frequency, smoother(shown?.r.freqs, display.smoothing))} count={3} columns={1} />
   {/if}
 </div>
 

@@ -129,14 +129,13 @@ export function frontLine(room: RoomBox): [number, number] | null {
 }
 
 /**
- * A measuring point, in the stack's frame (m): `x` across, `z` forward of the front line,
- * `height` above the ground. `slot` (1–8) is its colour and its name, M1 to M8.
+ * A measuring point, in the stack's frame (m): `x` across, `z` forward of the front line, at
+ * the map's plane height. `slot` (1–8) is its colour and its name, M1 to M8.
  */
 export interface Mic {
   slot: number;
   x: number;
   z: number;
-  height: number;
 }
 
 export interface Stack {
@@ -196,9 +195,9 @@ export const filtersNote = (c: Placement): string =>
 export const micName = (m: Mic): string => `M${m.slot}`;
 
 /**
- * Returns a new mic for stack `s`, around the centre `cx` (m) of the cabinets: at the map's
- * plane height, 10 m away (less if the map's range is short), 30° further round for each
- * colour slot, so M1 is on axis and M7 behind.
+ * Returns a new mic for stack `s`, around the centre `cx` (m) of the cabinets: 10 m away (less
+ * if the map's range is short), 30° further round for each colour slot, so M1 is on axis and
+ * M7 behind.
  */
 export function newMic(s: Stack, cx: number): Mic {
   const slot = freeSlot(s.mics);
@@ -206,7 +205,7 @@ export function newMic(s: Stack, cx: number): Mic {
   const r = Math.min(10, room ? (room.z[1] - room.z[0]) / 2 : s.field.range / 2);
   const a = ((slot - 1) * Math.PI) / 6;
   const [x, z] = intoRoom(room, cx + r * Math.sin(a), r * Math.cos(a), 0.5);
-  return { slot, x: micro(Math.round(x * 10) / 10), z: micro(Math.round(z * 10) / 10), height: s.field.height };
+  return { slot, x: micro(Math.round(x * 10) / 10), z: micro(Math.round(z * 10) / 10) };
 }
 
 /** Returns the solver input of each of `designs`, the live one taken from `current`. */

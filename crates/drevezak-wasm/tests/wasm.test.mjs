@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { charts, driverFromThieleSmall, initSync, logFrequencies, solve } from "../pkg/drevezak_wasm.js";
+import { charts, driverFromThieleSmall, initSync, logFrequencies, smooth, solve } from "../pkg/drevezak_wasm.js";
 
 const wasm = initSync({ module: readFileSync(new URL("../pkg/drevezak_wasm_bg.wasm", import.meta.url)) });
 const fixture = JSON.parse(readFileSync(new URL("./fixture.json", import.meta.url), "utf8"));
@@ -49,6 +49,15 @@ test("logFrequencies spans both ends", () => {
   const f = logFrequencies(10, 500, 5);
   assert.equal(f.length, 5);
   assertClose(Array.from(f), [10, 26.591479484724942, 70.71067811865476, 188.03015465431966, 500], 1e-14);
+});
+
+test("smooth keeps a flat curve and refuses unknown smoothings", () => {
+  const f = logFrequencies(10, 500, 200);
+  for (const how of [3, 48, "psychoacoustic", "erb"]) {
+    const out = smooth(f, new Float64Array(200).fill(90), how);
+    assert.ok(out instanceof Float64Array && out.every((v) => Math.abs(v - 90) < 1e-9), String(how));
+  }
+  for (const bad of [0, -3, "loud", null]) assert.throws(() => smooth(f, f, bad), /1\/N octave/, String(bad));
 });
 
 test("invalid specs throw readable errors", () => {

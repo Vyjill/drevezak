@@ -8,6 +8,8 @@
   import uPlot from "uplot";
 
   import type { Colors, Line, Spec } from "../lib/charts";
+  import { display, setSmoothing, SMOOTHINGS } from "../lib/display.svelte";
+  import { savePng } from "../lib/image";
 
   interface Props {
     /** The frequencies (Hz); null draws empty panels. */
@@ -224,6 +226,16 @@
   /** Its level range: the zoom, or the chart's own range over the frequencies on screen. */
   const bigY = (): [number, number] => zoom.y ?? shown!.spec.range(within(shown!.spec.lines, shown!.freqs, bigX()));
 
+  /** Saves the full-screen chart, as zoomed, as a PNG with its title and legend. */
+  async function saveBig() {
+    if (!big || !shown) return;
+    try {
+      await savePng(shown.spec.title, big.ctx.canvas, shown.spec.lines);
+    } catch (err) {
+      alert(`The image failed: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
   /** Draws the full-screen chart: anew when it opens or its lines change, else with the new data. */
   function updateBig() {
     if (focus === null || !bigCell || !freqs) return;
@@ -344,15 +356,24 @@
   });
 
   const titles = $derived(freqs ? specs(colors).map((s) => [s.title, s.help]) : []);
+  const smoothable = $derived(freqs ? specs(colors).map((s) => s.smoothable ?? false) : []);
 </script>
 
 <svelte:window onkeydown={closeOnEscape} />
+
+<!-- The display's smoothing, shared by every chart that offers it. -->
+{#snippet smoothing()}
+  <select class="smoothing" value={display.smoothing} onchange={(e) => setSmoothing(e.currentTarget.value)} aria-label="Smoothing" title="Smoothing of the SPL and power curves, on every chart that offers it: a mean of the power over a window in log frequency">
+    {#each SMOOTHINGS as s (s.key)}<option value={s.key} title={s.help}>{s.label}</option>{/each}
+  </select>
+{/snippet}
 
 <div class="grid" style:--columns={columns}>
   {#each { length: count } as _, i (i)}
     <figure class="panel">
       <figcaption>
         <span class="title" title={titles[i]?.[1]}>{titles[i]?.[0] ?? ""}</span>
+        {#if smoothable[i]}{@render smoothing()}{/if}
         <button class="icon" onclick={() => open(i)} title="Full screen, to zoom and pan (or double-click the chart)" aria-label="Full screen">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg>
         </button>
@@ -366,8 +387,10 @@
   <figure class="panel full">
     <figcaption>
       <span class="title" title={titles[focus]?.[1]}>{titles[focus]?.[0] ?? ""}</span>
+      {#if smoothable[focus]}{@render smoothing()}{/if}
       <span class="hint">Drag: zoom to a box · Wheel: zoom the frequency · Shift+wheel: zoom the level · Right-drag: pan · Double-click: fit</span>
       <button onclick={fitAll} title="Show everything (double-click)">Fit</button>
+      <button onclick={saveBig} title="Save this chart, as zoomed, as a PNG image">Save PNG</button>
       <button onclick={() => (focus = null)} title="Back to all charts (Esc)">Close</button>
     </figcaption>
     <div class="cell" bind:this={bigCell}><div class="plot"></div></div>
@@ -383,12 +406,13 @@
   }
   figure { margin: 0; padding: 6px 8px 4px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   figcaption { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
-  .title { cursor: help; }
-  .icon { margin: -2px -4px -2px auto; padding: 2px; border-color: transparent; background: none; color: var(--ink-2); display: grid; }
+  .title { cursor: help; margin-right: auto; }
+  .smoothing { font-size: 11px; font-weight: 400; padding: 0 2px; max-width: 110px; }
+  .icon { margin: -2px -4px -2px 0; padding: 2px; border-color: transparent; background: none; color: var(--ink-2); display: grid; }
   .icon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; }
   .full { position: absolute; inset: 10px; z-index: 10; padding: 10px 12px; background: var(--surface); box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18); }
   .full figcaption { font-size: 13px; margin-bottom: 6px; }
-  .hint { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--ink-2); }
+  .hint { font-size: 11px; font-weight: 400; color: var(--ink-2); }
   .cell { flex: 1; min-height: 0; position: relative; }
   .plot { position: absolute; inset: 0; overflow: hidden; }
   .plot :global(.uplot) { width: 100%; }

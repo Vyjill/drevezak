@@ -40,7 +40,7 @@ async function cabinet(page) {
   await page.getByRole("tab", { name: "3D" }).click();
   await page.waitForTimeout(SETTLE);
   const views = page.locator(".views");
-  const box = await views.locator(".section svg").boundingBox();
+  const box = await views.locator(".section svg[role='img']").boundingBox();
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await page.waitForTimeout(500);
   await views.screenshot({ path: join(out, "views.png") });

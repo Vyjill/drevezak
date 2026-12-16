@@ -28,6 +28,9 @@ const TS_TYPES: &str = r#"
 /** Node name. "ground" is the ambient air (pressure 0). */
 export type NodeName = string;
 
+/** How `smooth` averages a curve: N for 1/N octave, or REW's psychoacoustic or ERB smoothing. */
+export type Smoothing = number | "psychoacoustic" | "erb";
+
 /** Air density (kg/m³) and speed of sound (m/s). Default: 1.205, 343. */
 export interface Air { rho: number; c: number }
 
@@ -350,6 +353,23 @@ pub fn driver_from_thiele_small(
 #[wasm_bindgen(js_name = logFrequencies)]
 pub fn log_frequencies(lo: f64, hi: f64, n: usize) -> Vec<f64> {
     core::acoustics::log_frequencies(lo, hi, n)
+}
+
+/// Returns curve `db` (dB of a pressure or a power, over `freqs`: Hz, increasing) smoothed by
+/// `smoothing`: N for 1/N octave (N > 0), "psychoacoustic" or "erb". See `charts::smooth`.
+#[wasm_bindgen]
+pub fn smooth(
+    freqs: &[f64],
+    db: &[f64],
+    #[wasm_bindgen(unchecked_param_type = "Smoothing")] smoothing: JsValue,
+) -> Result<Vec<f64>, JsError> {
+    let how = match (smoothing.as_f64(), smoothing.as_string().as_deref()) {
+        (Some(n), _) if n > 0.0 => core::charts::Smoothing::Octaves(1.0 / n),
+        (_, Some("psychoacoustic")) => core::charts::Smoothing::Psychoacoustic,
+        (_, Some("erb")) => core::charts::Smoothing::Erb,
+        _ => return Err(JsError::new("smoothing is N > 0 (1/N octave), \"psychoacoustic\" or \"erb\"")),
+    };
+    Ok(core::charts::smooth(freqs, db, how))
 }
 
 /// Solves `spec` over `freqs` (Hz, > 0, strictly increasing) with every driver at `eg`

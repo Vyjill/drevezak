@@ -3,7 +3,7 @@
 //! Units: dB (SPL re 20 µPa at 1 m, half-space), degrees, ms, Ω, mm peak, m/s rms.
 //! Outlets add as if they were at the same point: path differences are ignored.
 
-use std::f64::consts::PI;
+use std::f64::consts::{LN_2, PI};
 
 use num_complex::Complex64 as C64;
 
@@ -148,4 +148,153 @@ pub fn gradient(y: &[f64], x: &[f64]) -> Vec<f64> {
         g[i] = -h2 / (h1 * (h1 + h2)) * y[i - 1] + (h2 - h1) / (h1 * h2) * y[i] + h1 / (h2 * (h1 + h2)) * y[i + 1];
     }
     g
+}
+
+/// How [`smooth`] averages a curve over frequency, as REW's smoothing options do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Smoothing {
+    /// A fixed width, in octaves: 1/3 for third-octave smoothing.
+    Octaves(f64),
+    /// 1/3 octave below 100 Hz, 1/6 above 1 kHz, between them in proportion to log f; a cubic
+    /// mean of the pressure, which weights the peaks, as the ear hears them.
+    Psychoacoustic,
+    /// The ear's equivalent rectangular bandwidth, 107.77·f + 24.673 Hz (f in kHz), centred on f
+    /// in log frequency: about 0.9 octave at 50 Hz, 1/3 at 200 Hz, 1/5 at 1 kHz.
+    Erb,
+}
+
+impl Smoothing {
+    /// Returns its width (octaves) at `f` (Hz).
+    pub fn width(self, f: f64) -> f64 {
+        match self {
+            Self::Octaves(w) => w,
+            Self::Psychoacoustic => {
+                let t = (f / 100.0).log10().clamp(0.0, 1.0);
+                (1.0 - t) / 3.0 + t / 6.0
+            }
+            Self::Erb => {
+                let b = 107.77 * f / 1000.0 + 24.673;
+                2.0 * (b / (2.0 * f)).asinh() / LN_2
+            }
+        }
+    }
+
+    /// Returns the power of the pressure it averages: 3 for the cubic mean, 2 (energy) otherwise.
+    fn exponent(self) -> f64 {
+        if self == Self::Psychoacoustic { 3.0 } else { 2.0 }
+    }
+}
+
+/// Returns curve `db` (dB, of a pressure or of a power, over `freqs`: Hz, increasing) smoothed
+/// by `smoothing`. At each frequency: the mean of the pressure squared (cubed for
+/// [`Smoothing::Psychoacoustic`]) under a Gaussian window in log frequency, its area that of
+/// a rectangle `smoothing`'s width wide, truncated at ±4σ (where points entering it weigh 0.03 %:
+/// no visible steps on steep slopes). Near the ends the window is cut short and the mean taken
+/// over what is left. NaN values are left out; a point with nothing left to
+/// average is NaN. Phase-free: complex smoothing would cancel what differs in phase.
+pub fn smooth(freqs: &[f64], db: &[f64], smoothing: Smoothing) -> Vec<f64> {
+    let n = freqs.len().min(db.len());
+    if n < 2 {
+        return db[..n].to_vec();
+    }
+    let x: Vec<f64> = freqs[..n].iter().map(|f| f.log2()).collect();
+    // each point's share of the axis: half the gaps on either side
+    let dx: Vec<f64> = (0..n).map(|i| (x[(i + 1).min(n - 1)] - x[i.saturating_sub(1)]) / 2.0).collect();
+    let q = smoothing.exponent();
+    (0..n)
+        .map(|i| {
+            let sigma = smoothing.width(freqs[i]) / (2.0 * PI).sqrt();
+            if sigma.is_nan() || sigma <= 0.0 {
+                return db[i];
+            }
+            let (mut sum, mut weight) = (0.0, 0.0);
+            let from = x.partition_point(|&v| v < x[i] - 4.0 * sigma);
+            for j in from..n {
+                let d = (x[j] - x[i]) / sigma;
+                if d > 4.0 {
+                    break;
+                }
+                if db[j].is_nan() {
+                    continue;
+                }
+                let g = (-0.5 * d * d).exp() * dx[j];
+                sum += g * 10f64.powf(q * db[j] / 20.0);
+                weight += g;
+            }
+            if weight > 0.0 { 20.0 / q * (sum / weight).log10() } else { f64::NAN }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [Smoothing; 4] =
+        [Smoothing::Octaves(1.0 / 48.0), Smoothing::Octaves(1.0 / 3.0), Smoothing::Psychoacoustic, Smoothing::Erb];
+
+    #[test]
+    fn a_flat_curve_stays_flat_to_its_ends() {
+        let f = acoustics::log_frequencies(10.0, 500.0, 400);
+        for s in ALL {
+            assert!(smooth(&f, &vec![93.0; f.len()], s).iter().all(|v| (v - 93.0).abs() < 1e-9), "{s:?}");
+        }
+    }
+
+    /// A single point of power p spreads as the window: at its own frequency, p·dx/width.
+    #[test]
+    fn a_spike_spreads_over_the_width() {
+        let f = acoustics::log_frequencies(10.0, 1000.0, 1201);
+        let dx = (f[1] / f[0]).log2();
+        let mut db = vec![f64::NEG_INFINITY; f.len()];
+        db[600] = 0.0;
+        for w in [1.0, 1.0 / 3.0, 1.0 / 12.0] {
+            let out = smooth(&f, &db, Smoothing::Octaves(w));
+            assert!((out[600] - 10.0 * (dx / w).log10()).abs() < 0.001, "1/{} octave: {}", 1.0 / w, out[600]);
+            // about half a width away: the Gaussian of the same area, exp(−π/4) of the peak there
+            let k = (w / 2.0 / dx).round() as usize;
+            let d = k as f64 * dx / (w / (2.0 * PI).sqrt());
+            assert!(
+                (out[600 + k] - out[600] + 10.0 * 0.5 * d * d * std::f64::consts::LOG10_E).abs() < 1e-6,
+                "{}",
+                out[600 + k]
+            );
+        }
+    }
+
+    #[test]
+    fn the_widths_follow_rew() {
+        let psy = |f: f64| Smoothing::Psychoacoustic.width(f);
+        assert_eq!([psy(50.0), psy(2000.0)], [1.0 / 3.0, 1.0 / 6.0]);
+        assert!((psy(10f64.powf(2.5)) - 0.25).abs() < 1e-12);
+        let erb = |f: f64| Smoothing::Erb.width(f);
+        assert!(
+            (erb(50.0) - 0.86).abs() < 0.01
+                && (erb(200.0) - 1.0 / 3.0).abs() < 0.01
+                && (erb(1000.0) - 0.19).abs() < 0.01
+        );
+    }
+
+    /// Two levels side by side: the cubic mean lies above the energy mean, which lies above
+    /// the mean of the dB.
+    #[test]
+    fn the_cubic_mean_weights_the_peaks() {
+        let f = acoustics::log_frequencies(100.0, 400.0, 200);
+        let db: Vec<f64> = (0..f.len()).map(|i| if i % 2 == 0 { 90.0 } else { 70.0 }).collect();
+        let mid = f.len() / 2;
+        let energy = smooth(&f, &db, Smoothing::Octaves(1.0 / 3.0))[mid];
+        let cubic = smooth(&f, &db, Smoothing::Psychoacoustic)[mid];
+        assert!((energy - 10.0 * ((1e9 + 1e7) / 2.0f64).log10()).abs() < 0.01, "{energy}");
+        assert!(cubic > energy + 0.5 && energy > 80.0 + 5.0, "{cubic} {energy}");
+    }
+
+    #[test]
+    fn missing_values_are_left_out() {
+        let f = acoustics::log_frequencies(20.0, 200.0, 100);
+        let mut db = vec![80.0; f.len()];
+        db[50] = f64::NAN;
+        let out = smooth(&f, &db, Smoothing::Octaves(1.0 / 6.0));
+        assert!(out.iter().all(|v| (v - 80.0).abs() < 1e-9));
+        assert!(smooth(&f, &vec![f64::NAN; f.len()], Smoothing::Erb).iter().all(|v| v.is_nan()));
+    }
 }

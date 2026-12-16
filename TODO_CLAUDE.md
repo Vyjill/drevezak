@@ -7,13 +7,10 @@ Open work, as work items: the goal, what exists today, the steps, the decisions 
 | # | Item | Rough size | Depends on |
 |---|---|---|---|
 | 1 | Smaller app download | Hours | — |
-| 2 | Full-screen section, diagram and 3D; PNG export | Hours | — |
 | 3 | Paraflex: other layouts, and the diagram's loops | Days | — |
 | 5 | Enclosure language: switch the app to it | Days | your decision on the Rust types |
 | 7 | Stacks: DSP, grounds, open rooms, coupling's leftovers, views, people, 3D | Weeks | — |
-| 8 | Acoustic diagram: hover only on the strokes (bug) | Minutes | — |
 | 9 | Neovim: a language server (later), `.dvz` files in the app | A day | — |
-| 10 | Smoothing: 1/N octave and psychoacoustic | Hours | — |
 | 11 | Later: a music video of the field; 3D standing waves | Days to weeks | 7's 3D view |
 
 ---
@@ -48,14 +45,6 @@ Open work, as work items: the goal, what exists today, the steps, the decisions 
 3. Run `wasm-opt -Oz` (binaryen) in `scripts/build-wasm.mjs`. Typical gain: 10–30 %. CI needs binaryen too.
 4. Optionally `opt-level = "s"` for the WASM build, through a custom profile. Check that a 500-frequency solve stays around 1 ms: size-optimised numeric code can be slower.
 5. Lazy-load `View3D` (three.js, most of the JS bundle) with `import()`, as the editor already is. It is imported statically by `App.svelte` and `EnclosureEditor.svelte`.
-
----
-
-## 2. Full-screen section, diagram and 3D; PNG export
-
-Full-screen charts are done (`Charts.svelte`). Left over:
-- The same full-screen view for the section, the diagram and the 3D view: the mechanism is the same.
-- PNG export (planned for v1.1). It fits naturally in the full-screen view.
 
 ---
 
@@ -172,7 +161,6 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 
 ### Views
 
-- **Mics at the map plane's height.** Today a new mic takes the plane's height and keeps its own afterwards (`newMic`, `lib/stack.ts`). Decided (2026-12-16): they follow the plane. Drop the per-mic Height column, and ignore the stored height when loading (the stack format keeps it, unused).
 - **A 3D view of the stack:** the cabinets as boxes with their openings, the mics, the room's walls, the map plane coloured by the field. three.js and `View3D.svelte` already draw the single cabinet.
 - **The phase on the map:** a cyclic colour map of the phase at the map's frequency, relative to the stack's first sounding opening (as the mics leave out time of flight); or, more readable, the field's real part animated over one period, Re(p·e^(jωt)), which shows the waves travelling and standing.
 - **Facing sideways** (a turn about the vertical): left out until an array needs it.
@@ -206,16 +194,6 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 
 ---
 
-## 8. Acoustic diagram: hover only on the strokes (bug)
-
-**The bug:** hovering a resistor (a loss or leakage branch) highlights it only when the pointer is on its lines; it should react anywhere over the element.
-
-**Why:** each element is an SVG `<g>` (`Diagram.svelte`, the `element` snippet) whose pointer events fire only on painted pixels. A zigzag paints almost nothing.
-
-**Fix:** draw a transparent rectangle over each element's symbol, the first child of its `<g>` (`fill: transparent; pointer-events: all`). Not `pointer-events: bounding-box`: WebKitGTK, the Linux shell's engine, may not support it. Check the ducts and Par segments, whose shapes are filled already, and that labels stay outside the boxes so neighbours do not overlap.
-
----
-
 ## 9. Neovim support for `.dvz`: what is left
 
 **Done 2026-12-16:** `editors/nvim/` (file type, highlighting from generated word lists, icon; README there).
@@ -223,17 +201,6 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 - **Later (decided 2026-12-16): a language server.** `drevezak-lang` already has diagnostics (`analyze`), completion, signature help and hover (`assist`). A small `drevezak-lsp` binary (the `lsp-server` crate, MIT/Apache) gives all four in Neovim, Helix and VS Code alike. Pitfall: LSP positions are UTF-16 by default, the assist functions take byte offsets (the WASM layer converts already).
 - **Optional: tree-sitter.** A grammar gives better highlighting and folding; it duplicates the parser, so only if the regex syntax falls short.
 - **Opening `.dvz` files in the app** (import and export in the editor): today a type written in Neovim is pasted in.
-
----
-
-## 10. Smoothing: 1/N octave and psychoacoustic
-
-**Goal:** REW-like smoothing of the curves: 1/1, 1/3, 1/6, 1/12, 1/24, 1/48 octave, and psychoacoustic.
-
-- **What it smooths:** SPL and power, by averaging |p|², not the complex pressure (complex smoothing cancels the parts that differ in phase, a different meaning). Phase, group delay, excursion and impedance stay unsmoothed.
-- **Psychoacoustic:** a width that varies with frequency. REW's is about 1/3 octave below 100 Hz, narrowing to 1/6 above 1 kHz, with a mean that weights the peaks; read REW's help for the exact definition before copying it.
-- **Where:** a pure function over (frequencies, values, width) in core `charts`, exposed by the WASM layer, since the frontend computes nothing acoustic. A selector in the chart's header, applied to the Cabinet tab's SPL and power, the mics' SPL, and the snapshot overlays alike.
-- **Pitfalls:** at the range's ends the window is cut short: average over what exists. At 72 points per octave, 1/48 octave spans 1.5 points, so it barely changes anything.
 
 ---
 
@@ -250,7 +217,7 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 
 ## Questions for you
 
-1. Item 2: the zoom resets when a chart opens full screen (my default). Keep it per chart instead?
+1. Charts: the zoom resets when a chart opens full screen (my default). Keep it per chart instead?
 2. Item 3: is there a Hornresp file or a set of measurements for one paraflex to validate against? Which of PH1 to PH4 do you want?
 3. Item 5: keep the Rust enclosure types after the switch, or delete them?
 4. Item 7: the three decisions left at the end of its section (DSP granularity, cabinet count, room kinds).

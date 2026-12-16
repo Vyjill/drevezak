@@ -4,12 +4,12 @@ A mic charts the whole response at one spot: SPL, phase and group delay over the
 
 ## Placing mics
 
-- **Double-click the map** to put a mic there, at the map's plane height.
+- **Double-click the map** to put a mic there.
 - **Add a mic** in the **Mics** panel puts one 10 m from the stack (less if the map is smaller): M1 on axis, each next one 30° further round.
 - **Drag a mic** on the map to move it.
-- **The Mics panel** sets each one exactly: **Across**, **In front** and **Height**, in metres from the centre of the stack's front line. **✕** removes it.
+- **The Mics panel** sets each one exactly: **Across** and **In front**, in metres from the centre of the stack's front line. **✕** removes it.
 
-Up to eight mics, named M1 to M8; each keeps its colour.
+Mics sit on the map's plane: changing its **Height** moves them all, so the map and the mics always show the same level. Up to eight mics, named M1 to M8; each keeps its colour.
 
 ## The charts
 
@@ -21,7 +21,7 @@ Once there is a mic, three charts appear beside the map, one line per mic, over 
 | **Phase (°)** | The phase at each mic, less the time sound takes from the nearest opening |
 | **Group delay (ms)** | The group delay at each mic, less that same time of flight. Spikes at deep nulls are clipped. |
 
-They open full screen and zoom like the Cabinet tab's charts. See [Full screen](../cabinet/charts.md#full-screen).
+They open full screen and zoom like the Cabinet tab's charts, and the SPL takes the same [smoothing](../cabinet/charts.md#smoothing). See [Full screen](../cabinet/charts.md#full-screen).
 
 ## Why the time of flight is left out
 

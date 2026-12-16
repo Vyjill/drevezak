@@ -168,7 +168,8 @@
 
   onMount(() => {
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      // the drawing stays readable between frames, for its PNG export
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     } catch {
       failed = true;
       return;

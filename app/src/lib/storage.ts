@@ -57,6 +57,27 @@ export async function saveText(text: string, path: string | null, suggested: str
   return suggested;
 }
 
+/**
+ * Saves `blob` as a file: in Tauri, where the user picks (`suggested` first, `filter` its
+ * kind); in a browser, as a download named `suggested`. Returns false if cancelled.
+ */
+export async function saveBlob(blob: Blob, suggested: string, filter: { name: string; extensions: string[] }): Promise<boolean> {
+  if (isTauri) {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const { writeFile } = await import("@tauri-apps/plugin-fs");
+    const target = await save({ title: `Save ${filter.name}`, defaultPath: suggested, filters: [filter] });
+    if (!target) return false;
+    await writeFile(target, new Uint8Array(await blob.arrayBuffer()));
+    return true;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = suggested;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  return true;
+}
+
 /** Returns the base name of `path`. */
 export const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 

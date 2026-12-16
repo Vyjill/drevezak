@@ -414,11 +414,11 @@
       {#if left >= 0 && left <= 100 && top >= 0 && top <= 100}
         <button
           class="mic"
-          class:outside={!holds(room, m.x, m.height, m.z)}
+          class:outside={!holds(room, m.x, field.height, m.z)}
           style:left="{left}%"
           style:top="{top}%"
           style:--colour="var(--series-{m.slot})"
-          title="{micName(m)}: {m.x.toFixed(2)} m across, {m.z.toFixed(2)} m {m.z < 0 ? 'behind' : 'in front'}, {m.height.toFixed(2)} m high. Drag to move."
+          title="{micName(m)}: {m.x.toFixed(2)} m across, {m.z.toFixed(2)} m {m.z < 0 ? 'behind' : 'in front'}. Drag to move."
           onpointerdown={(e) => dragMic(e, i)}
           onpointermove={(e) => (hover = at(e))}
         >

@@ -211,15 +211,14 @@
 
   const centre = $derived(boxes.length ? (Math.min(...boxes.map((b) => b.x0)) + Math.max(...boxes.map((b) => b.x1))) / 2 : 0);
 
-  /** Sets coordinate `k` of mic `i` to the typed value, in metres; a height stays at or above 0. */
-  function setMic(i: number, k: "x" | "z" | "height", e: Event) {
+  /** Sets coordinate `k` of mic `i` to the typed value, in metres. */
+  function setMic(i: number, k: "x" | "z", e: Event) {
     const v = Number((e.target as HTMLInputElement).value);
-    if (Number.isFinite(v)) app.change((q) => (q.stack.mics[i][k] = micro(k === "height" ? Math.max(0, v) : v)));
+    if (Number.isFinite(v)) app.change((q) => (q.stack.mics[i][k] = micro(v)));
   }
-  const MIC_FIELDS: [keyof Mic & ("x" | "z" | "height"), string][] = [
+  const MIC_FIELDS: [keyof Mic & ("x" | "z"), string][] = [
     ["x", "across"],
     ["z", "in front"],
-    ["height", "height"],
   ];
 
   const shownMm = (v: number | null) => (v === null ? "" : String(Math.round(v * 1000)));
@@ -332,20 +331,20 @@
   <h2>Mics</h2>
   {#if stack.mics.length}
     <table class="mics">
-      <thead><tr><th></th><th>Across</th><th>In front</th><th>Height</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Across</th><th>In front</th><th></th></tr></thead>
       <tbody>
         {#each stack.mics as m, i (m.slot)}
           <tr>
             <th><span class="swatch" style:background="var(--series-{m.slot})"></span>{micName(m)}</th>
             {#each MIC_FIELDS as [k, label] (k)}
-              <td><input type="number" step="0.1" min={k === "height" ? 0 : undefined} value={m[k]} onchange={(e) => setMic(i, k, e)} aria-label="{micName(m)} {label} (m)" /></td>
+              <td><input type="number" step="0.1" value={m[k]} onchange={(e) => setMic(i, k, e)} aria-label="{micName(m)} {label} (m)" /></td>
             {/each}
             <td><button onclick={() => app.change((q) => q.stack.mics.splice(i, 1))} aria-label="Remove {micName(m)}" title="Remove {micName(m)}">✕</button></td>
           </tr>
         {/each}
       </tbody>
     </table>
-    <p class="muted small">Metres, from the centre of the stack's front line. Drag a mic on the map to move it.</p>
+    <p class="muted small">Metres, from the centre of the stack's front line, at the map's plane height. Drag a mic on the map to move it.</p>
   {:else}
     <p class="muted small">A mic shows the SPL, phase and group delay at its spot, over the whole frequency range. Double-click the map to put one there.</p>
   {/if}

@@ -24,6 +24,24 @@ Notes:
 - **Phase and group delay** are those of the combined pressure, at 1 m, with no time of flight.
 - **A type with one opening** (a sealed box) has a single SPL curve. **A type without vents** has an empty air-velocity chart.
 
+## Smoothing
+
+The SPL and power charts, and the Stack tab's SPL at the mics, have a smoothing menu in their header. One choice applies to all of them, and the app remembers it.
+
+| Choice | Width | Use |
+|---|---|---|
+| **Unsmoothed** | — | The model's exact curves |
+| **1/48 to 1/1 oct** | That fraction of an octave, at every frequency | 1/3 or 1/6 to compare with a smoothed measurement |
+| **Psychoacoustic** | 1/3 octave below 100 Hz, narrowing to 1/6 above 1 kHz; peaks weigh more | Close to how the response sounds |
+| **ERB** | The ear's bandwidth: about an octave at 50 Hz, 1/3 at 200 Hz | Heavy smoothing in the bass, as the ear resolves it |
+
+These are REW's choices. What drevezak does where REW's documentation says nothing:
+- **The window** is a Gaussian in log frequency, with the area of a rectangle of the chosen width.
+- **The mean** is of the power (pressure squared), so a narrow dip fills in and a peak stays. Psychoacoustic takes a cubic mean of the pressure instead.
+- **At the ends** of the frequency range the window is cut short: the mean is over what is left.
+
+Phase, group delay and the other charts are never smoothed.
+
 ## Full screen
 
 Any chart opens over the main area: press the button in its corner, or double-click it. The controls on the left stay usable and the chart follows them live.
@@ -35,6 +53,7 @@ Any chart opens over the main area: press the button in its corner, or double-cl
 | {kbd}`Shift` + wheel | Zooms the level |
 | Right drag | Pans |
 | Double-click, or **Fit** | Shows everything |
+| **Save PNG** | Saves the chart as zoomed, with its title and legend |
 | {kbd}`Esc`, or **Close** | Back to the eight charts |
 
 A frequency zoom refits the level to the curves on screen. The zoom resets each time a chart opens.

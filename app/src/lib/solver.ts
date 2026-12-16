@@ -15,6 +15,7 @@ import type {
   RoomBox,
   Schema,
   SignatureHelp,
+  Smoothing,
   StackCabinet,
   Template,
   Values,
@@ -72,6 +73,9 @@ export function schemaOf(id: string, sources: Record<string, string> = {}): Sche
 }
 
 export const analyze = (source: string): Analysis => wasm.analyze(source);
+/** Returns curve `db` over `freqs` smoothed as `how` says (core `charts::smooth`). */
+export const smooth = (freqs: ArrayLike<number>, db: ArrayLike<number>, how: Smoothing): Float64Array =>
+  wasm.smooth(freqs as Float64Array, db as Float64Array, how);
 export const evaluate = (p: Project): Evaluation => wasm.evaluate(p);
 export const drag = (p: Project, handle: string, x: number, y: number): Values => wasm.drag(p, handle, x, y);
 export const driverInfo = (d: DriverSpec): DriverInfo => wasm.driverInfo(d);

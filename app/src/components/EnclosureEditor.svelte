@@ -30,7 +30,6 @@
   import Diagram from "./Diagram.svelte";
   import Readouts from "./Readouts.svelte";
   import Section from "./Section.svelte";
-  import View3D from "./View3D.svelte";
 
   /**
    * `id`: the user type to edit, or null for a new one. A new one starts from the first template,
@@ -245,7 +244,15 @@
           <div class="panel">
             <Section ev={preview} interactive={false} {highlight} onhover={(p) => (hovered = p)} onpick={pick} />
           </div>
-          <div class="panel"><View3D section={preview.section} kind={schema?.id ?? current ?? ""} {highlight} /></div>
+          <div class="panel">
+            {#await import("./View3D.svelte")}
+              <span class="muted">Loading 3D…</span>
+            {:then { default: View3D } }
+              <View3D section={preview.section} kind={schema?.id ?? current ?? ""} {highlight} />
+            {:catch error}
+              <span class="error">Could not load 3D. {String(error)}</span>
+            {/await}
+          </div>
           <div class="panel"><Diagram network={preview.network} {highlight} onhover={(p) => (hovered = p)} onpick={pick} /></div>
           <Readouts ev={preview} />
         {:else}

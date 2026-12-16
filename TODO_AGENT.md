@@ -1,6 +1,6 @@
 # TODO, reshaped
 
-Open work, as work items: the goal, what exists today, the steps, the decisions still open, and the pitfalls. Done work is removed (last pass 2026-12-16); what it decided lives in `docs/gui-v1.md` (decision log) and `docs/enclosure-language.md`. Item and step numbers are kept from the first version, so older references still hold.
+Open work and unresolved decisions. Completed work and settled decisions are recorded in `docs/gui-v1.md` and `docs/enclosure-language.md`.
 
 ## Overview
 
@@ -44,7 +44,6 @@ Open work, as work items: the goal, what exists today, the steps, the decisions 
    ```
 3. Run `wasm-opt -Oz` (binaryen) in `scripts/build-wasm.mjs`. Typical gain: 10–30 %. CI needs binaryen too.
 4. Optionally `opt-level = "s"` for the WASM build, through a custom profile. Check that a 500-frequency solve stays around 1 ms: size-optimised numeric code can be slower.
-5. Lazy-load `View3D` and `Stack3D` (three.js, most of the JS bundle) with `import()`, as the editor already is. They are imported statically by `App.svelte`, `EnclosureEditor.svelte` and `FieldMap.svelte`.
 
 ---
 
@@ -52,33 +51,11 @@ Open work, as work items: the goal, what exists today, the steps, the decisions 
 
 **Today:** `paraflex.rs` (and `enclosures/paraflex.dvz`) is a split-path paraflex, drawn as a top view.
 
-### What a paraflex is
+### Remaining work
 
-- Two quarter-wave resonator paths, one on each face of the cone, which join before one shared mouth. Typically the front feeds a short, high-tuned path; the rear, a long, folded, low-tuned one.
-- No chambers: only duct segments, usually modelled as cylindrical.
-- Hornresp models four variants, PH1 to PH4. PH1, as the 00 Simulator docs describe it:
-  - main path: H1 to H4, closed at the start of H1, radiating at the end of H4;
-  - auxiliary path: H5 to H7, closed at the start of H5;
-  - driver between S2 on the main path and S7 on the auxiliary path;
-  - H7 rejoins the main path at S4.
-
-  PH2 to PH4 move these connection points.
-
-### No Y matrix needed
-
-- The junctions are nodes where three ducts meet. MNA takes any number of elements per node.
-- A closed end is a node with one duct only: its continuity equation forces zero flow.
-- **Checked:** a PH1 network built from today's `Duct`, `Driver` and `Radiator` elements solves over 10 Hz–1 kHz, every value finite, exact half-wave frequencies included. The dimensions were invented, and nothing was compared with Hornresp yet.
-
-A Y or N-port element inside the network would only matter for other cases. Keep it out until one comes up:
-- mutual radiation between mouths in the Cabinet tab (two mouths on one cabinet). The stack has it since 2026-12-16, outside the network (core `coupling`);
-- an element measured or computed by FEM.
-
-### Steps
-
-- **Other layouts:** PH1 to PH4, now most simply as `.dvz` files.
-- **The diagram:** its tree layout lists loop-closing elements in an "Also connected: …" line (`Diagram.svelte`). In a paraflex the front and rear paths merge, a loop through the driver. That merge is the design's main feature, so it needs a real drawing.
-- **Conical or exponential segments,** if a design needs them (planned for v2). `Par` covers linear area tapers.
+- Add PH1–PH4 as `.dvz` designs. PH1's topology has been prototyped with the existing network elements, but its invented dimensions have not been validated against Hornresp or measurements.
+- Draw loop-closing connections as part of the circuit diagram; the current tree view only lists them as “Also connected”.
+- Add conical or exponential segments if a design requires them; `Par` currently covers linear area tapers.
 
 ---
 
@@ -95,11 +72,7 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 
 ---
 
-## 7. Stacks: what is left
-
-**Done** (2026-12-15 and 16; the Stack entries of `docs/gui-v1.md`): radiator positions (step 1), the Stack tab with placement, map and mics on Web Workers (step 2), a high- and a low-pass per cabinet, mute, a closed shoebox room, coupling outdoors (step 4) and in a room, a debug popup (run times, Disable coupling).
-
-**Still as before:** the Cabinet tab's charts sum outlets as if at one point (`charts.rs`), as flanged pistons in half-space. Its cabinet count packs N cabinets into one network, joined mouths merged.
+## 7. Stacks: remaining work
 
 ### DSP (step 3)
 
@@ -182,21 +155,12 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 ### Validation still to do
 
 - A cardioid end to end, once delay exists: λ/4 spacing with a λ/4 delay through the DSP. The field test builds the delayed sources directly.
-- Packed identical cabinets: done 2026-12-16 (`docs/sphinx/math/packing.md`; the 12 dB of the X1 came from its joined slot radiating as a circle). Now within 2.6 dB below 120 Hz; what is left is under Coupling: leftovers.
 - Rooms against pyroomacoustics (MIT; Python, image sources for shoebox rooms), in `tests/` like the prototypes. Today `room` is checked against its own image sum.
 - Arrays against a free closed-source tool such as AFMG's EASE Focus. I know of no open-source array simulator coupled to a box model; worth a search before building.
 
-### Decisions for you
-
-2. DSP per cabinet or per channel (a group of cabinets)? Per cabinet for now (2026-12-15), with a button that copies a cabinet's filters to the others of its design.
-3. Now that coupling works: keep the cabinet count in the single-cabinet view, or replace it with stacks?
-4. Which rooms beyond the shoebox: tents, a half-open stage with a back wall? "A few infinite walls" covers most cases without visibility checks.
-
 ---
 
-## 9. Neovim support for `.dvz`: what is left
-
-**Done 2026-12-16:** `editors/nvim/` (file type, highlighting from generated word lists, icon; README there).
+## 9. Neovim and `.dvz` support
 
 - **Later (decided 2026-12-16): a language server.** `drevezak-lang` already has diagnostics (`analyze`), completion, signature help and hover (`assist`). A small `drevezak-lsp` binary (the `lsp-server` crate, MIT/Apache) gives all four in Neovim, Helix and VS Code alike. Pitfall: LSP positions are UTF-16 by default, the assist functions take byte offsets (the WASM layer converts already).
 - **Optional: tree-sitter.** A grammar gives better highlighting and folding; it duplicates the parser, so only if the regex syntax falls short.
@@ -215,9 +179,8 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 
 ---
 
-## Questions for you
+## Open decisions
 
-1. Charts: the zoom resets when a chart opens full screen (my default). Keep it per chart instead?
-2. Item 3: is there a Hornresp file or a set of measurements for one paraflex to validate against? Which of PH1 to PH4 do you want?
-3. Item 5: keep the Rust enclosure types after the switch, or delete them?
-4. Item 7: the three decisions left at the end of its section (DSP granularity, cabinet count, room kinds).
+- **Paraflex:** which variant should be implemented first, and is there a Hornresp file or measurement set for validation?
+- **Enclosure language:** retain the Rust enclosure types after the app switches to `.dvz`, or delete them?
+- **Stack:** keep the cabinet count in the single-cabinet view or replace it with stacks? Which room types beyond a shoebox matter first?

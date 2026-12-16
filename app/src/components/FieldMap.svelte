@@ -14,7 +14,6 @@
   import type { FieldMap, FieldPlane, Placement, RoomBox, StackCabinet } from "../lib/solver";
   import { BAND_COLOURS, BAND_DB, BANDS, FIELD_LIMITS, SCALE_FREQUENCIES, allMuted, openingsOf, scaleHeights, type ShownMap, box, fromRoom, holds, inRoom, intoRoom, moveRoom, roomCorners, roomOf, surroundings, turnRoom, micName, micro, newMic, scaleTop, sourceCount, tickStep } from "../lib/stack";
   import { app } from "../lib/state.svelte";
-  import Stack3D from "./Stack3D.svelte";
 
   let {
     designs,
@@ -388,7 +387,13 @@
 
   <div class="area" bind:this={area} bind:clientWidth={width} bind:clientHeight={height}>
     {#if mode === "3d"}
-      <Stack3D {shapes} {shown} top={silent ? NaN : top} bind:selected />
+      {#await import("./Stack3D.svelte")}
+        <span class="muted">Loading 3D…</span>
+      {:then { default: Stack3D } }
+        <Stack3D {shapes} {shown} top={silent ? NaN : top} bind:selected />
+      {:catch error}
+        <span class="error">Could not load 3D. {String(error)}</span>
+      {/await}
     {:else}
       <canvas bind:this={canvas}></canvas>
       <svg

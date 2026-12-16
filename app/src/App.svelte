@@ -19,7 +19,6 @@
   import Snapshots from "./components/Snapshots.svelte";
   import StackView from "./components/StackView.svelte";
   import Toolbar from "./components/Toolbar.svelte";
-  import View3D from "./components/View3D.svelte";
   import { cabinetSpecs, type Overlay, type SnapshotCurves } from "./lib/charts";
   import { browser } from "./lib/designs.svelte";
   import { display, smoother } from "./lib/display.svelte";
@@ -178,7 +177,13 @@
             {#if view === "diagram"}
               <Diagram network={ev.network} highlight={hovered} onhover={hover} />
             {:else}
-              <View3D section={ev.section} kind={app.project.enclosure} highlight={hovered} />
+              {#await import("./components/View3D.svelte")}
+                <span class="muted">Loading 3D…</span>
+              {:then { default: View3D } }
+                <View3D section={ev.section} kind={app.project.enclosure} highlight={hovered} />
+              {:catch error}
+                <span class="error">Could not load 3D. {String(error)}</span>
+              {/await}
             {/if}
           </div>
         </div>

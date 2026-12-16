@@ -8,13 +8,13 @@ All eight share the frequency axis, on a log scale, over the [frequency range](d
 
 | Chart | Shows | Read it for |
 |---|---|---|
-| **SPL at 1 m (dB)** | Sound pressure at 1 m in half-space, for the drive level set: **combined**, then each opening alone (cone, port, mouth…) | The response's shape and level. The openings add up as if they sat at one point. |
+| **SPL at 1 m (dB)** | Centred ground mic 10 m ahead, normalized to 1 m (+20 dB). **combined**, then each opening alone (cone, port, mouth…) | The response's shape and level. Path differences follow the actual opening positions. |
 | **Acoustic power (dB, as SPL at 1 m)** | Power radiated by each opening, as the SPL it would give at 1 m in half-space | Where each opening does the work. **combined** is the sum of their powers: it ignores how their pressures add or cancel, which the SPL chart shows. |
-| **Phase (°)** | Phase of the combined pressure, wrapped to ±180° | Phase turns: one full turn per resonance a signal passes through |
+| **Phase (°)** | Phase after removing travel time from the closest opening, wrapped to ±180° | Phase turns: one full turn per resonance a signal passes through |
 | **Group delay (ms)** | How late each frequency arrives, from the combined pressure | Bass that lags. Spikes at deep nulls are clipped. |
-| **Impedance per channel (Ω)** | The impedance one cabinet's amplifier channel sees | Tunings (the dips between peaks of a vented box), the minimum the amplifier must drive |
-| **Cone excursion (mm peak)** | Peak excursion of one driver's cone; the red line is the driver's Xmax | Where the cone runs out of travel, usually below the tuning |
-| **Air velocity in the vents (m/s rms)** | Mean air speed in each vent; the line marks 17 m/s | Port noise and compression set in above about 17 m/s |
+| **First cabinet impedance (Ω)** | The first cabinet's amplifier load | Tunings (the dips between peaks of a vented box), the minimum the amplifier must drive |
+| **Cone excursion (mm peak)** | Largest cone excursion across cabinets; the red line is the driver's Xmax | Where the cone runs out of travel, usually below the tuning |
+| **Air velocity in the vents (m/s rms)** | Highest mean vent speed across cabinets; the line marks 17 m/s | Port noise and compression set in above about 17 m/s |
 | **Max SPL (dB)** | The SPL at which the cone reaches Xmax (**Xmax limit**), and the SPL at the driver's rated power (**Thermal limit**) | The lower curve is what the cabinet can play, frequency by frequency |
 
 Curves follow a fixed colour order: the combined curve first, then each opening, then [snapshots](compare.md) dashed in their own colours, and the 1 / 2 / 4 / 8-cabinet overlay in grays.

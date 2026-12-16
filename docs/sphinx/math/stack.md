@@ -275,7 +275,7 @@ $$
 p = \frac{j\omega\rho}{4\pi}\,U\,\frac{e^{-jkr}}{r}
 $$
 
-A **rigid ground**, the plane $Y = 0$, reflects every source without loss: each source gets its mirror image at $(X, -Y, Z)$. A source on the ground and its image coincide, doubling the pressure: the half-space pressure of the Cabinet tab's charts. **Free field** leaves the images out.
+A **rigid ground**, the plane $Y = 0$, reflects every source without loss: each source gets its mirror image at $(X, -Y, Z)$. A source on the ground and its image coincide, doubling the pressure: the half-space pressure of a point source. **Free field** leaves the images out.
 
 Summing over the openings $o$, each with its cabinet's filter gain $G_o$:
 

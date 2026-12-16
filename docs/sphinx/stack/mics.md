@@ -28,7 +28,7 @@ They open full screen and zoom like the Cabinet tab's charts, and take the same 
 At 15 m, sound takes about 44 ms to arrive: the raw phase would wrap dozens of times, and the group delay would be mostly travel. drevezak removes the time from the nearest opening still sounding, as a measurement system's delay compensation does.
 
 - The phase between cabinets at one mic is untouched: two cabinets arriving apart still show it.
-- Far away and on axis, one cabinet's group delay then equals its Cabinet tab chart.
+- For the same layout on rigid ground, a centred ground mic 10 m ahead matches Cabinet's group delay.
 - In a room, the reflections arrive later than the direct sound and stay in.
 
 ## Phase in a room

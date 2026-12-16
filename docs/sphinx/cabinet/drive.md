@@ -12,10 +12,10 @@ How hard the cabinets are driven, how many there are, which frequencies are char
 
 The read-outs show both forms: "Drive per cabinet: 2.83 V, 1.7 W into Re".
 
-**Several cabinets** are simulated as one big cabinet with n times the drivers, volumes and openings, so each cabinet's air loads the others, as when they are packed together.
-- The charts show the whole array: SPL rises by 6 dB per doubling at low frequencies, where the cabinets couple.
-- The impedance chart is one cabinet's, as one amplifier channel per cabinet sees it.
-- Slots and mouths that span a cabinet's whole width join with their neighbours into one larger opening. Their tuning drops a little as the array grows: the read-outs give the array's tunings.
+**Cabinets** packs a row along the extrusion, vertically for plan views. The boxes sit on rigid ground. Every opening loads the others, including separate ports and ground images.
+
+- The charts show the array response and the first cabinet's impedance.
+- The diagram and tuning read-outs describe one cabinet. Packing can shift the peaks.
 
 See [Arrays of cabinets](../reference/model.md#arrays-of-cabinets) for how the array is built.
 

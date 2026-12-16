@@ -55,7 +55,7 @@
         <option value="watts">W into Re</option>
       </select>
     </span>
-    <label for="cabinets" title="Identical cabinets packed together, each driven at this level. Charts show the whole array; impedance is per cabinet.">Cabinets</label>
+    <label for="cabinets" title="Identical cabinets packed along the extrusion on rigid ground, each driven at this level. Impedance is for the first cabinet.">Cabinets</label>
     <select
       id="cabinets"
       value={p.drive.cabinets}

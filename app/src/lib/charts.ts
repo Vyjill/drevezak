@@ -106,7 +106,7 @@ export const cabinetSpecs =
     return [
       {
         title: "SPL at 1 m (dB)",
-        help: "Sound pressure at 1 m in half-space, all outlets summed as if at one point.",
+        help: "Coupled array on rigid ground. The centred ground mic 10 m ahead is normalized to 1 m (+20 dB).",
         lines: [
           { label: "combined", values: smoothed.level(c.spl), color: s[0] },
           ...outlets.map((o, i) => ({ label: o.name, values: smoothed.level(o.spl), color: s[i + 1], width: 1.5 })),
@@ -142,21 +142,21 @@ export const cabinetSpecs =
         smoothable: true,
       },
       {
-        title: "Impedance per channel (Ω)",
-        help: "Electrical impedance one cabinet's amplifier channel sees.",
+        title: "First cabinet impedance (Ω)",
+        help: "Load seen by the first cabinet’s amplifier. Other cabinets can differ under coupling.",
         lines: [{ label: "|Z|", values: c.impedance, color: s[0] }, ...snap((x) => x.impedance)],
         range: upTo(10),
       },
       {
         title: "Cone excursion (mm peak)",
-        help: "Peak cone excursion of one driver. The red line is Xmax.",
+        help: "Largest excursion across the packed cabinets. The red line is Xmax.",
         lines: [{ label: "excursion", values: c.excursion[0], color: s[0] }, ...snap((x) => x.excursion[0])],
         range: () => [0, Math.max(12, 2 * xmax)],
         limit: { value: xmax, label: "Xmax" },
       },
       {
         title: "Air velocity in the vents (m/s rms)",
-        help: "Mean air velocity in each vent. Above about 17 m/s, port noise and compression set in.",
+        help: "Highest mean velocity for each vent across the array. Above about 17 m/s, port noise and compression set in.",
         lines: vents.map((o) => ({ label: o.name, values: o.airVelocity, color: s[outlets.length ? c.outlets.indexOf(o) + 1 : 0] })),
         range: upTo(25),
         limit: { value: PORT_VELOCITY_LIMIT, label: `${PORT_VELOCITY_LIMIT} m/s` },

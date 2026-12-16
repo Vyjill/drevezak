@@ -57,7 +57,7 @@ The view keeps its angle while you change the stack; it frames everything again 
 
 | Choice | Simulates | Use for |
 |---|---|---|
-| **Rigid ground** | A hard, flat ground: each source gets its mirror image under it | Outdoors on concrete, asphalt or packed earth. A cabinet on the ground then gives, 1 m in front, the Cabinet tab's SPL. |
+| **Rigid ground** | A hard, flat ground: each source gets its mirror image under it | Outdoors on concrete, asphalt or packed earth. A centred ground mic 10 m ahead gives the same layout’s Cabinet SPL minus 20 dB. |
 | **Free field** | Nothing reflects | The field of the cabinets alone, without the ground's interference |
 | **Room (a box)** | A closed room, its walls set in the **Room** panel | Indoors. See [Rooms](room.md). |
 
@@ -69,11 +69,11 @@ Over a rigid ground, a plane above the ground sees a dip where the direct sound 
 
 The cabinets are solved together: the air in front of each opening is pushed by every other opening, and pushes back on its flow. This holds for the map and the mics, outdoors and in a room.
 
-To see what the neighbours do, check **Disable coupling** in the [debug options](../reference/troubleshooting.md#debug-options) (the **debug** link at the toolbar's right end). Each cabinet is then solved alone, as in the Cabinet tab.
+To see what the neighbours do, check **Disable coupling** in the [debug options](../reference/troubleshooting.md#debug-options) (the **debug** link at the toolbar's right end). Each cabinet is then solved alone with isolated piston loads.
 
 | | Coupled (the default) | Disable coupling checked |
 |---|---|---|
-| Each opening's load | Its own, plus every other opening's (same cabinet or not), every image in the ground, and in a room the walls' and ceiling's reflections. Openings of one face, packed cabinets' included, add the air mass between them as pistons in a common flange, which a face standing on the ground shares with its image | The Cabinet tab's half-space load, alone |
+| Each opening's load | Its own, plus every other opening's (same cabinet or not), every image in the ground, and in a room the walls' and ceiling's reflections. Openings of one face, packed cabinets' included, add the air mass between them as pistons in a common flange, which a face standing on the ground shares with its image | A flanged piston in half-space, alone |
 | Filters | Shape each cabinet's drive | Shape each cabinet's output |
 | A muted cabinet | Gets no signal, but its cones and ports still move with the others' sound | Silent |
 

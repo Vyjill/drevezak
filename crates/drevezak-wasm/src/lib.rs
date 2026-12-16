@@ -11,7 +11,7 @@
 //! evaluating on every slider move leaks nothing. The TypeScript types are in `TS_TYPES`
 //! and end up in `drevezak_wasm.d.ts`. Errors are thrown as JS `Error`s.
 
-use drevezak_cabinets::stack::{Cabinet, Design, Placement, Reduced, coupled, frame, sources};
+use drevezak_cabinets::stack::{Cabinet, Design, Placement, Reduced, coupled, frame, packed, sources};
 use drevezak_cabinets::{
     self as cabinets, AirSpec, Build, Drive, DriverParams, DriverSpec, Losses, NetworkSpec, Values,
 };
@@ -438,11 +438,11 @@ pub fn charts(
     eg: f64,
 ) -> Result<JsValue, JsError> {
     let (net, _) = build(spec)?;
-    Ok(charts_object(&core::Charts::new(&net.solve(freqs, eg).map_err(js_error)?), freqs, 1.0).into())
+    Ok(charts_object(&core::Charts::new(&net.solve(freqs, eg).map_err(js_error)?), freqs).into())
 }
 
-/// Returns charts `c` over `freqs` as a JS object, the impedance multiplied by `z_scale`.
-fn charts_object(c: &core::Charts, freqs: &[f64], z_scale: f64) -> Object {
+/// Returns charts `c` over `freqs` as a JS object.
+fn charts_object(c: &core::Charts, freqs: &[f64]) -> Object {
     let outlets: Array = c
         .outlets
         .iter()
@@ -461,7 +461,7 @@ fn charts_object(c: &core::Charts, freqs: &[f64], z_scale: f64) -> Object {
     set(&out, "power", floats(&c.power));
     set(&out, "phase", floats(&c.phase));
     set(&out, "groupDelay", floats(&c.group_delay));
-    set(&out, "impedance", floats(&c.impedance.iter().map(|z| z.norm() * z_scale).collect::<Vec<_>>()));
+    set(&out, "impedance", floats(&c.impedance.iter().map(|z| z.norm()).collect::<Vec<_>>()));
     set(&out, "impedancePhase", floats(&c.impedance.iter().map(|z| z.arg().to_degrees()).collect::<Vec<_>>()));
     set(&out, "outlets", outlets);
     set(&out, "excursion", c.excursion.iter().map(|x| floats(x)).collect::<Array>());
@@ -648,33 +648,37 @@ pub fn driver_info(#[wasm_bindgen(unchecked_param_type = "DriverSpec")] spec: Js
     Ok(out.into())
 }
 
-/// Builds and solves `project`: network, section, handles, read-outs, warnings and charts.
+/// Builds one cabinet for the network, section, handles and read-outs of `project`.
+/// Charts use the coupled array on rigid ground, with the first cabinet's impedance.
 /// A network that cannot be solved gives `error` and null `charts`, not an exception.
 #[wasm_bindgen(unchecked_return_type = "Evaluation")]
 pub fn evaluate(#[wasm_bindgen(unchecked_param_type = "Project")] project_js: JsValue) -> Result<JsValue, JsError> {
-    let (p, e) = project(project_js)?;
-    let built = match (e, &p.source) {
-        (Some(e), _) => Ok(e.build(&p.values, &p.driver, &p.drive, &p.losses)),
-        (None, Some(src)) => drevezak_lang::build(src, &p.values, &p.driver, &p.drive, &p.losses),
-        (None, None) => unreachable!("project() gives a type when there is no source"),
-    };
-    let b = match built {
+    let (p, enclosure) = project(project_js)?;
+    let mut b = match build_one(&p) {
         Ok(b) => b,
-        Err(diags) => {
+        Err(first) => {
             let out: Object = to_js(&cabinets::Build::default())?.into();
-            let first = diags.first().map_or("Errors in the enclosure source", |d| d.message.as_str());
             set(&out, "charts", JsValue::NULL);
             set(&out, "error", first);
             return Ok(out.into());
         }
     };
+    // Built-in drags still use the Rust handle IDs, which can differ from .dvz identifiers.
+    if let Some(e) = enclosure {
+        let drive = Drive { cabinets: 1, ..p.drive };
+        b.handles = e.build(&p.values, &p.driver, &drive, &p.losses).handles;
+    }
     let f = &p.frequencies;
     let freqs = core::acoustics::log_frequencies(f.min, f.max, f.points);
-    let solved = b.network.to_network().and_then(|(net, _)| net.solve(&freqs, b.voltage).map_err(|e| e.to_string()));
+    let solved = if p.drive.cabinets > 16 {
+        Err("Cabinet supports up to 16 packed cabinets".into())
+    } else {
+        packed(&b, &freqs, p.drive.cabinets.max(1))
+    };
     let out: Object = to_js(&b)?.into();
     match solved {
         Ok(s) => {
-            set(&out, "charts", charts_object(&core::Charts::new(&s), &freqs, f64::from(p.drive.cabinets.max(1))));
+            set(&out, "charts", charts_object(&s, &freqs));
             set(&out, "error", JsValue::NULL);
         }
         Err(err) => {

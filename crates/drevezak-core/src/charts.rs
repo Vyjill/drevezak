@@ -1,7 +1,7 @@
 //! Display-ready curves from a [`Solution`]: the set the prototypes plot.
 //!
 //! Units: dB (SPL re 20 µPa at 1 m, half-space), degrees, ms, Ω, mm peak, m/s rms.
-//! Outlets add as if they were at the same point: path differences are ignored.
+//! Isolated networks sum co-located outlets. [`packed`] uses their actual positions.
 
 use std::f64::consts::{LN_2, PI};
 
@@ -97,6 +97,87 @@ impl Charts {
             spl,
         }
     }
+}
+
+/// Combines identical loaded cabinets on rigid ground. Each source in a cabinet maps to
+/// (radiator index, opening area) in `openings`. Normalize the 10 m ground mic to 1 m.
+pub fn packed(
+    net: &crate::Network,
+    freqs: &[f64],
+    voltage: f64,
+    openings: &[(usize, f64)],
+    sources: &[Vec<crate::field::Source>],
+    responses: &[crate::coupling::Response],
+) -> Result<Charts, String> {
+    use crate::field::{self, Ground};
+    let Some(first) = responses.first() else { return Err("No cabinets".into()) };
+    if openings.is_empty() {
+        return Err("No radiators".into());
+    }
+    let air = net.air();
+    let n = freqs.len();
+    let mut outlets: Vec<_> = net
+        .elements()
+        .iter()
+        .filter_map(|e| match e {
+            Element::Radiator { name, .. } => {
+                Some(OutletCurves { name: name.clone(), spl: Vec::new(), power: Vec::new(), air_velocity: vec![0.; n] })
+            }
+            _ => None,
+        })
+        .collect();
+    let drivers: Vec<_> = net
+        .elements()
+        .iter()
+        .filter_map(|e| match e {
+            Element::Driver { driver, .. } => Some(driver),
+            _ => None,
+        })
+        .collect();
+    let rated = drivers.iter().map(|d| (d.p_rated * d.re).sqrt()).fold(f64::INFINITY, f64::min);
+    let mut excursion = vec![vec![0_f64; n]; drivers.len()];
+    let (mut spl, mut power, mut angle, mut xmax_limit) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let omega: Vec<_> = freqs.iter().map(|f| 2. * PI * f).collect();
+    let at = [0., 0., 10.];
+    let flight = field::flight(&air, &sources[0], at);
+    for (i, (&f, src)) in freqs.iter().zip(sources).enumerate() {
+        let mut pressures = vec![C64::ZERO; outlets.len()];
+        for (s, &(j, area)) in src.iter().zip(openings.iter().cycle()) {
+            pressures[j] += 10. * field::pressure(&air, f, std::slice::from_ref(s), Ground::Rigid, at);
+            let v = &mut outlets[j].air_velocity[i];
+            *v = v.max(s.u.norm() / area);
+        }
+        let mut watts = 0.;
+        let mut total = C64::ZERO;
+        for (j, (o, p)) in outlets.iter_mut().zip(pressures).enumerate() {
+            let w: f64 = responses.iter().map(|c| c.power[j][i]).sum();
+            watts += w;
+            total += p;
+            o.power.push(power_db(&air, w));
+            o.spl.push(db(p));
+        }
+        power.push(power_db(&air, watts));
+        spl.push(db(total));
+        angle.push((total * C64::from_polar(1., omega[i] * flight)).arg());
+        for c in responses {
+            for (x, y) in excursion.iter_mut().zip(&c.excursion) {
+                x[i] = x[i].max(y[i]);
+            }
+        }
+        let limit = drivers.iter().zip(&excursion).map(|(d, x)| 1e3 * d.xmax / x[i]).fold(f64::INFINITY, f64::min);
+        xmax_limit.push(db(total) + 20. * limit.log10());
+    }
+    Ok(Charts {
+        thermal_limit: spl.iter().map(|l| l + 20. * (rated / voltage).log10()).collect(),
+        phase: angle.iter().map(|a| a.to_degrees()).collect(),
+        group_delay: gradient(&unwrap(&angle), &omega).into_iter().map(|g| -g * 1e3).collect(),
+        impedance: first.impedance.clone(),
+        spl,
+        power,
+        outlets,
+        excursion,
+        xmax_limit,
+    })
 }
 
 /// Returns the pressure at 1 m in half-space from a small source of volume velocity `u`.

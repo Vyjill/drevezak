@@ -4,7 +4,7 @@ What drevezak simulates, how, and where it stops being right. For anyone decidin
 
 ## In one paragraph
 
-A cabinet is an acoustic network: nodes hold pressures, elements carry air flows between them. Chambers are lumped volumes; ducts and tapered segments are exact tubes, so their pipe resonances show; openings radiate as flanged pistons into half-space, circles or rectangles; drivers follow the Thiele-Small model. The network is solved exactly at each frequency, small-signal and linear, in about a millisecond for 500 frequencies.
+A cabinet is an acoustic network: nodes hold pressures, elements carry air flows between them. Chambers are lumped volumes; ducts and tapered segments are exact tubes, so their pipe resonances show; openings load one another through the air; drivers follow the Thiele-Small model. The network is solved exactly at each frequency, small-signal and linear.
 
 ## The network
 
@@ -33,9 +33,9 @@ drevezak turns the datasheet's Fs, Qes, Qms, Vas, Sd and Re into the driver's mo
 
 ## Radiation
 
-- **Every opening is a flanged piston** of its area, radiating into half-space: as if mounted in an infinite wall, here the ground. Its radiation mass is the opening's outer end correction.
+- The isolated network models each opening as a flanged piston in half-space. Coupled cabinets use its reactance and the stack’s radiation matrix. Its radiation mass is the opening's outer end correction.
 - **Its shape:** round ports and cones are circles. Slots, and mouths that span the cabinet's width, are rectangles: a long slot's end correction is much smaller than a circle's of the same area.
-- **SPL is at 1 m in half-space**, all openings summed as if they sat at one point, with their phases. Power is each opening's radiated power, as the SPL it would give at 1 m.
+- The coupled field sums complex pressures from the actual opening positions.
 
 ## End corrections
 
@@ -65,14 +65,9 @@ Both follow Small's definitions, at fB, the tuning of the vented chamber concern
 
 ## Arrays of cabinets
 
-The **Cabinets** count builds one network for the whole array, as if the cabinets were packed together:
-- chamber volumes, duct areas and driver counts × n;
-- radiators × n, each its own opening;
-- **joined openings** (full-width slots and mouths) become one opening of n times the area, since packed cabinets merge them: a rectangle n times as long. Its outer end correction grows a little with it, so its tuning drops a little: tunings in the read-outs are the array's.
+The **Cabinets** count places separate networks along the extrusion on rigid ground. Openings load each other through the same radiation matrix as in Stack. The diagram, dimensions and tuning estimates describe one cabinet.
 
-The Stack tab models the same array cabinet by cabinet. Below 120 Hz the two agree on what packing changes within about 2.5 dB: [Packed cabinets](../math/packing.md).
-
-SPL, power, excursion and air velocity are then the array's; impedance is one cabinet's, as its amplifier channel sees it.
+Cabinet reports array pressure at a centred ground mic 10 m ahead, normalized to 1 m. It shows the first cabinet's impedance and the largest excursion and vent speed across the array. See [Packed cabinets](../math/packing.md) for a check against Stack.
 
 ## Drive
 
@@ -86,12 +81,12 @@ When a volume, area or length closes up to nothing, the solver floors it (0.1 L,
 
 In the Stack tab:
 - **Each opening is a monopole**, a point source of its flow, at its place in its cabinet: p = jωρ · U · e^(−jkr) / (4πr).
-- **Rigid ground**: each source adds its mirror image under the ground. A cabinet on the ground then gives, at 1 m, the half-space pressure the Cabinet tab charts.
-- **The cabinets are solved together.** Each design's network is reduced to its radiators, exactly (it is linear). The pressure in front of each opening, from every opening, its image and in a room the walls, then loads it; all the flows solve one system per frequency. An opening's own load: a monopole's resistance, so that the power put out is the power carried away, and the reactance of the flanged pistons it stands for, circles or rectangles as in the Cabinet tab, so that tunings stay as it reads them.
+- **Rigid ground**: each source adds its mirror image under the ground.
+- **The cabinets are solved together.** Each design's network is reduced to its radiators, exactly (it is linear). The pressure in front of each opening, from every opening, its image and in a room the walls, then loads it; all the flows solve one system per frequency. An opening's own load: a monopole's resistance, so that the power put out is the power carried away, and the reactance of the flanged pistons it stands for, circles or rectangles as in the Cabinet tab.
 - **Openings of one face** (packed cabinets' faces count as one) add the air mass between them: their mutual reactance is that of two rectangular pistons in one flange. A mouth cut into touching pieces then keeps the whole mouth's tuning. A face standing on a rigid ground makes one flange with its image: a slot at its foot and its image act as one slot of twice the height. A face lying on the ground has it for flange: its images add no air mass.
 - **Filters** scale each cabinet's drive. They are analog prototypes, which a 48 kHz DSP matches at bass frequencies.
 - **Mics** leave out the time of flight from the nearest sounding opening in their phase and group delay.
-- **Disable coupling** (debug options) solves each design alone, as one cabinet at its drive level, under the Cabinet tab's half-space loads; filters then multiply its flows.
+- **Disable coupling** (debug options) solves each design alone, as one cabinet at its drive level, under isolated half-space loads; filters then multiply its flows.
 
 Not modelled: the cabinets' faces as baffles for the sound sent out (an opening's resistance is a point source's at any height), directivity, the cabinets' shadow and diffraction, air absorption, soft grounds (grass, loose earth) whose reflection depends on frequency and angle.
 

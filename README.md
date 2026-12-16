@@ -159,7 +159,7 @@ A cabinet is a network: nodes hold acoustic pressures, elements join them. Each 
 
 - SI units, rms. Charts use dB (SPL at 1 m, half-space), °, ms, mm peak and m/s.
 - Port end corrections are up to the caller: lengthen the duct. A radiator already models the outer end, as a flanged piston, so only the inner end belongs in the duct. Give a slot's radiator its height (`side`): a long slot's end correction is far below a circle's of its area (`acoustics::flange_end`). `drevezak-cabinets` adds 0.614 × the opening's radius (unflanged end). The prototypes add 1.46 × the radius, counting the outer end twice: their tunings sit up to ~14 % lower than they display.
-- The impedance is the whole network's: multiply it by the cabinet count for one amplifier channel of an array.
+- The isolated network API reports total impedance. The Cabinet tab shows the first cabinet's impedance under mutual loading.
 - Limits: small-signal and lossless (add a branch for damping or leakage: `drevezak-cabinets` adds Small's Ql and Qp losses that way), no port compression, outlets summed as if at the same point.
 
 ## From JavaScript (the GUI)
@@ -198,6 +198,7 @@ const moved = drag(project, "port", -0.3, 0.05);   // the values a drop there ch
 
 - `enclosureTypes()` gives each type's parameter schema (units, limits, defaults, help) and presets.
 - Values are SI; missing ones take their defaults. `drive` (default 2.83 V, 1 cabinet) and `losses` (default Ql 7, Qp 100) are optional.
+- `evaluate` builds one cabinet and solves `drive.cabinets` copies together on rigid ground, packed along the extrusion. SPL uses a ground mic 10 m ahead, normalized to 1 m (+20 dB). Excursion and vent speed take the largest value across the array. Read-outs describe one cabinet.
 - `evaluate` does not throw on an unsolvable design: `charts` is then null and `error` says why.
 
 An enclosure written in the description language goes in the project's `source`; `enclosure` is then only a name.
@@ -233,7 +234,9 @@ mics.points[0].spl;                                           // and .phase, .gr
 
 - Stack frame: X to the right seen from the front, Y up from the ground, Z forward, towards the audience. `x` and `y` place the bottom-left corner of a cabinet's box seen from the front; `setback` puts its frontmost face behind Z = 0. `reversed` turns it round; `rotation` (quarter turns clockwise seen from the front, optional) then lays it on its side or upside down. `highpass` and `lowpass` (optional) filter its drive: `{ kind: "linkwitz-riley" | "butterworth", order, frequency }`, order 1 to 8 (even for Linkwitz–Riley). `muted` (optional) leaves the cabinet out of the field and the responses; it keeps its footprint.
 - `ground` is `"rigid"` (an image source under the ground: a cabinet on the ground then matches the single-cabinet charts), `"none"` (free field), or a room: `{ x: [left, right], z: [front, back], height, rotation, absorption: { floor, ceiling, left, right, front, back } }`, coefficients 0 to 1. The walls lie along the room's own axes: the stack frame turned by `rotation` (°, clockwise seen from above, optional) about the vertical through its origin. Every opening and point must be inside the room. In a room, the map's grid (`x`, `z` of the plane) is in the room's frame, and cells outside it are NaN. `roomAcoustics(room)` gives its volume, Sabine reverberation time and Schroeder frequency.
-- `coupled` (the plane's field, `stackResponse`'s last argument; optional, default false; the app sets it): solve the cabinets together, outdoors or in a room. A muted cabinet then gets no drive but still moves with the others.
+- `coupled` (the plane's field, `stackResponse`'s sixth argument; optional, default false; the app sets it): solve the cabinets together, outdoors or in a room. A muted cabinet then gets no drive but still moves with the others.
+- Coupled responses include `cabinets` with the placement index, peak excursion per driver element (mm) and impedance magnitude (Ω, null when muted). Select a cabinet in Stack to display its curves.
+- Room mics use a denser internal grid. The optional seventh argument `refine` defaults to true. Pass false for an exact input grid. Use `smoothPhase(freqs, point.unwrapped, how, true)` when the response includes `unwrapped` (degrees).
 - `stackResponse` solves the designs once for all its points. Phase and group delay leave out each point's `flight`: the time (ms) sound takes from the nearest opening.
 - A design that does not build gets an `error` from `stackCabinets` and is left out of the field.
 

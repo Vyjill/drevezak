@@ -444,6 +444,40 @@ pub fn coupled(
     Ok(Coupled { owners, sources: per_frequency, responses })
 }
 
+/// Packs one design along its extrusion, centred on the rigid ground in front of a 10 m mic.
+pub fn packed(b: &Build, freqs: &[f64], count: u32) -> Result<drevezak_core::Charts, String> {
+    use crate::Front;
+    use drevezak_core::{charts, field::Ground};
+    if !b.voltage.is_finite() || b.voltage <= 0.0 {
+        return Err(drevezak_core::Error::InvalidVoltage.to_string());
+    }
+    let d = Reduced::of(b, freqs)?;
+    let [w, h, depth] = d.cabinet.size;
+    let placed: Vec<_> = (0..count)
+        .map(|i| {
+            let mut p = Placement { x: -w / 2., ..Placement::default() };
+            match b.section.front {
+                Front::Left | Front::Right => p.x = (f64::from(i) - f64::from(count) / 2.) * w,
+                Front::Up | Front::Down => p.y = f64::from(i) * h,
+                Front::Out => p.setback = f64::from(i) * depth,
+            }
+            p
+        })
+        .collect();
+    let outlets: Vec<_> = d
+        .cabinet
+        .openings
+        .iter()
+        .zip(&d.areas)
+        .map(|(o, a)| (d.ports.radiators.iter().position(|&e| e == o.element).expect("radiator"), *a))
+        .collect();
+    let air = Air::default();
+    let result = coupled(&air, &[Some(d)], &placed, Around::Open(Ground::Rigid), |p| p, true)?;
+    let (net, _) = b.network.to_network()?;
+    let responses: Vec<_> = result.responses.into_iter().map(|(_, r)| r).collect();
+    charts::packed(&net, freqs, b.voltage, &outlets, &result.sources, &responses)
+}
+
 /// Returns the patch of each opening of `cabinets`, each a cabinet and its placement, by
 /// cabinet in its openings' order: its rectangle in the plane of the face it lies on, stack
 /// frame, and that face's id. Faces of cabinets that lie in one plane and touch along an edge

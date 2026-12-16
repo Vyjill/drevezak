@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { builtinDrivers, charts, drag, driverInfo, enclosureTypes, evaluate, initSync, logFrequencies } from "../pkg/drevezak_wasm.js";
+import { builtinDrivers, stackCabinets, stackResponse, drag, driverInfo, enclosureTypes, evaluate, initSync } from "../pkg/drevezak_wasm.js";
 
 const wasm = initSync({ module: readFileSync(new URL("../pkg/drevezak_wasm_bg.wasm", import.meta.url)) });
 const types = enclosureTypes();
@@ -52,9 +52,19 @@ test("every enclosure type evaluates, at 1 and 4 cabinets", () => {
       assert.equal(ev.error, null, t.id);
       assert.ok(ev.charts.spl.every(Number.isFinite), t.id);
       assert.ok(ev.section.shapes.length > 0 && ev.handles.length > 0 && ev.readouts.length > 0, t.id);
-      // impedance is per amplifier channel: n times the whole network's
-      const whole = charts(ev.network, logFrequencies(10, 500, 200), ev.voltage);
-      ev.charts.impedance.forEach((z, i) => assert.ok(Math.abs(z - n * whole.impedance[i]) < 1e-9 * z, t.id));
+      const d = project(t);
+      const [{ size: [w,h,depth] }] = stackCabinets([d]);
+      const front = ev.section.front;
+      const placements = Array.from({ length: n }, (_, i) => ({
+        design: 0, reversed: false, x: ["left", "right"].includes(front) ? (i - n / 2) * w : -w / 2,
+        y: ["up", "down"].includes(front) ? i * h : 0, setback: front === "out" ? i * depth : 0,
+      }));
+      const r = stackResponse([d], placements, [[0, 0, 10]], "rigid", d.frequencies, true);
+      ev.charts.spl.forEach((v, i) => {
+        assert.ok(Math.abs(v - r.points[0].spl[i] - 20) < 1e-8, t.id);
+        assert.equal(ev.charts.impedance[i], r.cabinets[0].impedance[i]);
+        assert.equal(ev.charts.excursion[0][i], Math.max(...r.cabinets.map(c => c.excursion[0][i])));
+      });
     }
   }
 });

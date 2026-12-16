@@ -10,6 +10,7 @@ import { test } from "node:test";
 
 import {
   builtinDrivers,
+  charts,
   enclosureTemplates,
   enclosureTypes,
   evaluate,
@@ -86,7 +87,7 @@ function cabinetData() {
     return { area, side, z };
   });
   return {
-    project: p, voltage: ev.voltage, network: ev.network, readouts: ev.readouts, charts: ev.charts,
+    project: p, voltage: ev.voltage, network: ev.network, readouts: ev.readouts, charts: charts(ev.network, ev.charts.freqs, ev.voltage),
     pistons: { freqs, openings: pistons },
   };
 }
@@ -156,20 +157,15 @@ function stackData() {
   };
 }
 
-/** Packed cabinets: the X1 at one and four cabinets (networks, read-outs), and per type, what
- * packing four cabinets changes in each model: the Cabinet tab's count, ×4 − (×1 + 12 dB), and the
- * coupled stack's, coupled − decoupled less one cabinet's own, for four default cabinets packed
- * along the extrusion on rigid ground, a mic on the ground 10 m ahead. */
+/** Compare the Cabinet array to a centred 10 m ground mic for each built-in layout. */
 function packingData() {
   const range = { min: 20, max: 120, points: 187 };
   const design = (id, n) => ({
     ...project(), enclosure: id, values: enclosureTypes().find((t) => t.id === id).presets[0].values,
     drive: { mode: "volts", level: 2.83, cabinets: n }, frequencies: range,
   });
-  const x1 = Object.fromEntries([1, 4].map((n) => {
-    const ev = evaluate(design("x1", n));
-    return [n, { network: ev.network, readouts: ev.readouts }];
-  }));
+  const { network, readouts } = evaluate(design("x1", 1));
+  const x1 = { 1: { network, readouts } };
   const types = enclosureTypes().map((t) => {
     const [box] = stackCabinets([design(t.id, 1)]);
     // the extrusion's direction in the stack: across for side sections, up for plan sections,
@@ -183,7 +179,7 @@ function packingData() {
     const spl = (cabinets, ground, coupled) =>
       stackResponse([design(t.id, 1)], cabinets, [[0, 0, 10]], ground, range, coupled).points[0].spl;
     const stack = (ground) => ({
-      one: [false, true].map((c) => spl(placements.slice(0, 1), ground, c)),
+      one: [false, true].map((c) => spl([{ ...placements[0], x: -box.size[0] / 2 }], ground, c)),
       four: [false, true].map((c) => spl(placements, ground, c)),
     });
     return {

@@ -46,7 +46,7 @@ Result:
 
 ## Packed cabinets
 
-The Cabinet tab's **Cabinets** count and the Stack tab model packed cabinets in two different ways. Below 120 Hz they agree on what packing changes within 1.5 dB in free field, 2.7 dB on a rigid ground, whose images only the stack has: [Packed cabinets](../math/packing.md). They once disagreed by 12 dB for slot designs; that page tells why. In the stack, two packed one-driver X1s and one two-driver X1 agree within 0.3 dB.
+[Packed cabinets](../math/packing.md) compares one and four cabinets of every built-in type on rigid ground. Cabinet matches Stack after the 20 dB distance normalization. A separate check compares two packed one-driver X1s with one two-driver X1.
 
 ## Not checked yet
 

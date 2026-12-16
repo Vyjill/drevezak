@@ -7,7 +7,7 @@ kernelspec:
 
 # The cabinet simulation
 
-For anyone who wants to check, reproduce or extend what the Cabinet tab computes. This notebook builds the default **Vented** box from its parameters, solves it, and derives each of the eight charts, with NumPy and SciPy only. The last section compares every number with the app's.
+For anyone checking the isolated network solver. This notebook reproduces the default Vented network and its eight curves with NumPy and SciPy, then compares them to the WASM `charts` API. The Cabinet tab uses these elements with [coupled radiation loads](packing.md).
 
 The example: 150 L net, tuned to 32 Hz by two Ø120 mm round ports, one RCF LF18G401, 2.83 V, one cabinet, 10 to 500 Hz.
 
@@ -599,7 +599,7 @@ group_delay = -np.gradient(np.unwrap(np.angle(p_total)), w) * 1e3  # ms
 
 ### Electrical impedance
 
-Each driver element draws $i = (e_g - Bl\,U/S_d)/Z_{eb}$; the amplifier sees $Z = e_g / \sum i$. The chart shows it per cabinet: with $N$ packed cabinets (**Cabinets** in the Drive card), the network holds them all, every driver in parallel, and the chart multiplies by $N$.
+Each driver element draws $i = (e_g - Bl\,U/S_d)/Z_{eb}$; the amplifier sees $Z = e_g / \sum i$. The coupled solve recovers each cabinet’s current separately.
 
 ```{code-cell} ipython3
 drivers = [i for i, e in enumerate(elements) if e["type"] == "driver"]
@@ -608,7 +608,7 @@ for i in drivers:
     dd = parallel(elements[i]["driver"], elements[i]["count"])
     _, _, zeb = source(dd, eg, w)
     current = current + (eg - dd["bl"] * U[:, i] / dd["sd"]) / zeb
-Z = eg / current * project["drive"]["cabinets"]
+Z = eg / current
 ```
 
 ### Cone excursion
@@ -654,7 +654,7 @@ thermal_limit = spl + 20 * np.log10(v_rated / eg)
 ### Drive level and cabinet count
 
 - **Volts:** $e_g$ is the level. **Watts into Re:** $e_g = \sqrt{P R_e / n}$, $n$ drivers per cabinet in parallel.
-- **$N$ packed cabinets** make one network: every volume, driver and vent multiplied by $N$, the vents still radiating on their own. Slots and mouths of packed cabinets join into one opening, a rectangle $N$ times as long. The charts show the whole array; the impedance is per cabinet.
+- [Packed cabinets](packing.md) use a separate network for each box.
 
 ### The eight charts
 

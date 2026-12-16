@@ -70,7 +70,7 @@ The **debug** link, at the toolbar's right end, opens options for looking under 
 |---|---|
 | **Show generation times** | Under the link, each computation's last run time, then the median of its recent ones (ms): **Cabinet** (the Cabinet tab's solve), **Map, coarse** and **Map, fine**, **Mics**. The map and the mics are timed on their background thread. |
 | **Show timing history** | A bar for each of a computation's last 60 runs, the newest at the right, scaled to the longest, whose time shows at the right. |
-| **Disable coupling** | Solves each stack cabinet alone, under the Cabinet tab's loads: see [Coupling](../stack/map.md#coupling). |
+| **Disable coupling** | Solves each stack cabinet alone, with isolated half-space loads: see [Coupling](../stack/map.md#coupling). |
 
 Run times are recorded only while one of the first two options is checked.
 

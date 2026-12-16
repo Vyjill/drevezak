@@ -26,7 +26,7 @@ Everything is saved in the project, with the Cabinet tab's design.
 - **Filters** shape each cabinet's drive, magnitude and phase.
 
 Left out:
-- **The cabinets' faces as baffles.** Coupled, an opening's own load is a point source's, plus what its image and neighbours add; decoupled, every opening gets the half-space load of the Cabinet tab at any height. The truth for a raised opening lies between.
+- **The cabinets' faces as baffles**, for the sound sent out. Coupled, an opening's resistance is a point source's, plus what its image and neighbours add; decoupled, every opening gets the half-space load of the Cabinet tab at any height. The truth for a raised opening lies between. A face is a flange only for the air mass between the openings on it.
 - **Directivity, shadowing and diffraction.** The cabinets are invisible to the sound: fine while they are small against the wavelength, which is the case for subwoofers.
 - **Air absorption**, negligible at bass frequencies.
 - **Soft grounds** (grass, loose earth): the ground is rigid, absent, or a room's floor.

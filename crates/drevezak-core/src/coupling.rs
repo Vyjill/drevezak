@@ -11,23 +11,34 @@
 //! closed room ([`Around`]):
 //! - between two openings at distance r: jωρ·e^(−jkr)/(4πr), r floored at the larger of
 //!   [`field::NEAR`] and the openings' mean equivalent radius √(area/π);
+//! - between two openings of one flat face ([`Patch`]): the same resistance, and the reactance
+//!   of two rectangular pistons in one flange ([`acoustics::rect_pair`]), the reactance their
+//!   own loads take too. So a mouth cut into touching pieces, as packed cabinets cut a joined
+//!   one, keeps the whole mouth's air mass. Over a rigid ground, the images of a face standing
+//!   on it lie in the same flange, and load its openings the same way: a slot on the ground and
+//!   its image make one slot of twice the height. A face lying on the ground has the ground for
+//!   flange already: its images add their resistance only ([`Footing`]);
 //! - an opening's own load: the resistance of a monopole, ρck²/(4π), so that the power the
 //!   openings put out is the power their field carries away; and the reactance of the flanged
 //!   pistons it stands for, in parallel, sharing its area, circles or rectangles as the
-//!   radiator's are: the air mass the tunings count (`acoustics::radiation_impedance`). A radiator of n separate openings spread over k ≤ n
-//!   points has n/k pistons at each, so its own load keeps the reactance of the network's
-//!   radiator, plus what its points add to each other;
+//!   radiator's are: the air mass the tunings count (`acoustics::radiation_impedance`). A
+//!   radiator of n separate openings spread over k ≤ n points has n/k pistons at each, so its
+//!   own load keeps the reactance of the network's radiator, plus what its points add to each
+//!   other;
 //! - in a room: the same over its floor taken as rigid, plus what the walls and the ceiling
 //!   add, and the floor's absorption takes ([`Room::reflections`]).
 //!
 //! A radiator with several openings splits its flow by their shares; its pressure is their
 //! pressures' average, weighted the same, which keeps the matrix symmetric (reciprocity).
 //!
-//! Not modelled, as in `field`: openings have no size against each other (centre-to-centre
-//! distances), and cabinets neither shadow nor scatter. Fine while openings are small against
-//! the wavelength and against their distances. Next to the half-space load of the Cabinet tab,
-//! an opening on the ground gets the same resistance at low frequency (its image doubles it),
-//! plus the small mass of its image.
+//! Not modelled, as in `field`: openings radiate from their centres (the resistances, and the
+//! reactances between faces), and cabinets neither shadow nor scatter. Fine while openings are
+//! small against the wavelength and against their distances. A face counts as an infinite
+//! flange: right between openings close against its size, up to twice the reactance of free
+//! field for openings far apart on a small face. Next to the half-space load of the Cabinet
+//! tab, an opening on the ground gets the same resistance at low frequency (its image doubles
+//! it), plus the mass of its image: without a [`Patch`], that of a point at its equivalent
+//! radius.
 
 use std::f64::consts::PI;
 
@@ -51,7 +62,7 @@ pub enum Around<'a> {
 /// One opening of a radiator: where it is (m), its area (m²), its share of the radiator's
 /// flow (the shares of a radiator's openings add up to 1), how many separate flanged pistons
 /// of equal area it stands for, and their side across if they are rectangles: its own
-/// reactance is theirs, in parallel.
+/// reactance is theirs, in parallel. With a `patch`, it lies in a flat face with others.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Opening {
     pub at: [f64; 3],
@@ -59,6 +70,31 @@ pub struct Opening {
     pub share: f64,
     pub pistons: f64,
     pub side: Option<f64>,
+    pub patch: Option<Patch>,
+}
+
+/// An opening as a rectangle in a flat face: the face, an id that every opening of the same
+/// face shares, and the opening's centre and size (m) along the face's two axes, in a frame
+/// all its openings share (heights as the openings' `at`), and how the face meets the ground.
+/// The air between openings of one face moves as over a flange.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Patch {
+    pub face: usize,
+    pub centre: [f64; 2],
+    pub size: [f64; 2],
+    pub footing: Footing,
+}
+
+/// How a face meets a rigid ground. Every patch of one face gives the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Footing {
+    /// Clear of it: its openings' images load them as points do.
+    Clear,
+    /// Upright on it, its patches' coordinate `0` or `1` being the height: the face and its
+    /// image make one flange.
+    Standing(usize),
+    /// On it, facing it: the ground is the face's flange.
+    Lying,
 }
 
 /// A network among others: its ports, its drive at each of their frequencies (volts rms, its
@@ -71,9 +107,30 @@ pub struct Member<'a> {
     pub openings: Vec<Vec<Opening>>,
 }
 
+/// The reactances of pairs of patches already computed at one frequency, by the pair's
+/// sizes and offset in micrometres: the patches of identical cabinets repeat.
+type Reactances = std::collections::HashMap<[i64; 6], f64>;
+
+/// Returns the reactance between patches `p` and `q` of one face at `f` (Hz), from
+/// `known` if there. Near each other, as their pistons' in a common flange; farther than twice
+/// their half-diagonals added, as two points' in one: jωρ·e^(−jkr)/(2πr), within a few percent.
+fn face_reactance(air: &Air, f: f64, p: &Patch, q: &Patch, known: &mut Reactances) -> f64 {
+    let d = [q.centre[0] - p.centre[0], q.centre[1] - p.centre[1]];
+    let r = d[0].hypot(d[1]);
+    if r > p.size[0].hypot(p.size[1]) + q.size[0].hypot(q.size[1]) {
+        return f * air.rho / r * (air.wavenumber(f) * r).cos();
+    }
+    let um = |x: f64| (x * 1e6).round() as i64;
+    let key = [um(p.size[0]), um(p.size[1]), um(q.size[0]), um(q.size[1]), um(d[0]), um(d[1])];
+    *known.entry(key).or_insert_with(|| acoustics::rect_pair(air, p.size, q.size, d, f).im)
+}
+
 /// Returns the load of opening `k` from the flow of opening `l` at `f` (Hz): Pa per m³/s,
-/// `same` if they are one opening. Over a rigid ground, `l`'s image adds its part.
-fn load(air: &Air, f: f64, k: &Opening, l: &Opening, same: bool, ground: Ground) -> C64 {
+/// `same` if they are one opening. If both lie in one face, the reactance is their pistons'
+/// in a common flange ([`face_reactance`], `known` keeping those computed). Over a rigid
+/// ground, `l`'s image adds its part: a point's, or, if their face stands on the ground, a
+/// mirrored piston's in the same flange; if it lies on the ground, its resistance only.
+fn load(air: &Air, f: f64, k: &Opening, l: &Opening, same: bool, ground: Ground, known: &mut Reactances) -> C64 {
     let kw = air.wavenumber(f);
     let jwr = C64::new(0.0, 2.0 * PI * f * air.rho / (4.0 * PI));
     let floor = field::NEAR.max(((k.area / PI).sqrt() + (l.area / PI).sqrt()) / 2.0);
@@ -82,10 +139,26 @@ fn load(air: &Air, f: f64, k: &Opening, l: &Opening, same: bool, ground: Ground)
         let pistons = acoustics::radiation_impedance(air, k.area / k.pistons, 1, k.side, f) / k.pistons;
         C64::new(air.rho * air.c * kw * kw / (4.0 * PI), pistons.im)
     } else {
-        g(field::distance(k.at, l.at))
+        let point = g(field::distance(k.at, l.at));
+        match (k.patch, l.patch) {
+            (Some(p), Some(q)) if p.face == q.face => C64::new(point.re, face_reactance(air, f, &p, &q, known)),
+            _ => point,
+        }
     };
     if ground == Ground::Rigid {
-        z += g(field::distance(k.at, [l.at[0], -l.at[1], l.at[2]]));
+        let image = g(field::distance(k.at, [l.at[0], -l.at[1], l.at[2]]));
+        z += match (k.patch, l.patch) {
+            (Some(p), Some(q)) if p.face == q.face => match p.footing {
+                Footing::Standing(up) => {
+                    let mut mirrored = q;
+                    mirrored.centre[up] = -q.centre[up];
+                    C64::new(image.re, face_reactance(air, f, &p, &mirrored, known))
+                }
+                Footing::Lying => C64::new(image.re, 0.0),
+                Footing::Clear => image,
+            },
+            _ => image,
+        };
     }
     z
 }
@@ -102,11 +175,18 @@ pub fn radiation_matrix(air: &Air, f: f64, radiators: &[&[Opening]], around: Aro
         Around::Open(g) => (g, 0.0),
         Around::Room(room) => (Ground::Rigid, room.min()[1]),
     };
-    let lift = |o: &Opening| Opening { at: [o.at[0], o.at[1] - floor, o.at[2]], ..*o };
+    let lift = |o: &Opening| {
+        let mut patch = o.patch;
+        if let Some(Patch { footing: Footing::Standing(up), ref mut centre, .. }) = patch {
+            centre[up] -= floor;
+        }
+        Opening { at: [o.at[0], o.at[1] - floor, o.at[2]], patch, ..*o }
+    };
     let mut z = vec![C64::ZERO; r * r];
+    let mut known = Reactances::new();
     for (a, &(i, k)) in all.iter().enumerate() {
         for (b, &(j, l)) in all.iter().enumerate().skip(a) {
-            let w = k.share * l.share * load(air, f, &lift(&k), &lift(&l), a == b, ground);
+            let w = k.share * l.share * load(air, f, &lift(&k), &lift(&l), a == b, ground, &mut known);
             z[i * r + j] += w;
             if a != b {
                 z[j * r + i] += w;
@@ -231,7 +311,8 @@ mod tests {
         let fs = freqs();
         let ports = net.ports(&fs).unwrap();
         let eg = 2.83;
-        let opening = |area: f64| vec![Opening { at: [0.0; 3], area, share: 1.0, pistons: 1.0, side: None }];
+        let opening =
+            |area: f64| vec![Opening { at: [0.0; 3], area, share: 1.0, pistons: 1.0, side: None, patch: None }];
         let member = Member {
             ports: &ports,
             drive: vec![C64::from(eg); fs.len()],
@@ -275,28 +356,103 @@ mod tests {
                     share: 1.0 / k,
                     pistons: f64::from(count) / k,
                     side: None,
+                    patch: None,
                 })
                 .collect();
             let z = radiation_matrix(&AIR, f, &[&openings], Around::Open(Ground::None))[0];
             let mutual: C64 = (0..points)
                 .flat_map(|i| (0..points).filter(move |&j| j != i).map(move |j| (i, j)))
                 .map(|(i, j)| {
-                    load(&AIR, f, &openings[i as usize], &openings[j as usize], false, Ground::None) / (k * k)
+                    let (a, b) = (&openings[i as usize], &openings[j as usize]);
+                    load(&AIR, f, a, b, false, Ground::None, &mut Reactances::new()) / (k * k)
                 })
                 .sum();
             let want = acoustics::radiation_impedance(&AIR, area, count, None, f).im;
             assert!(((z - mutual).im - want).abs() < 1e-12 * want, "{count} vents at {points} points");
         }
-        let slot = Opening { at: [0.0, 0.5, 0.0], area, share: 1.0, pistons: 2.0, side: Some(0.04) };
+        let slot = Opening { at: [0.0, 0.5, 0.0], area, share: 1.0, pistons: 2.0, side: Some(0.04), patch: None };
         let z = radiation_matrix(&AIR, f, &[&[slot]], Around::Open(Ground::None))[0];
         let want = acoustics::radiation_impedance(&AIR, area, 2, Some(0.04), f).im;
         assert!((z.im - want).abs() < 1e-12 * want, "two slots at one point");
     }
 
+    /// A slot cut into touching pieces along its length, each an opening of one face: the
+    /// radiator's reactance is the whole slot's, its resistance too at low frequency. Exact in
+    /// two; in four, the end pieces are far enough apart to load each other as points, which
+    /// holds while the phase across a piece is small (below 100 Hz here).
+    #[test]
+    fn a_mouth_cut_into_pieces_keeps_its_air_mass() {
+        let (length, height) = (2.4, 0.1);
+        let patch =
+            |x: f64, w: f64| Some(Patch { face: 7, centre: [x, 0.5], size: [w, height], footing: Footing::Clear });
+        let whole = [Opening {
+            at: [0.0, 0.5, 0.0],
+            area: length * height,
+            share: 1.0,
+            pistons: 1.0,
+            side: Some(height),
+            patch: patch(0.0, length),
+        }];
+        for (n, within) in [(2, 1e-5), (4, 1e-3)] {
+            let w = length / f64::from(n);
+            let pieces: Vec<Opening> = (0..n)
+                .map(|i| {
+                    let x = -length / 2.0 + w * (f64::from(i) + 0.5);
+                    Opening {
+                        at: [x, 0.5, 0.0],
+                        area: w * height,
+                        share: 1.0 / f64::from(n),
+                        patch: patch(x, w),
+                        ..whole[0]
+                    }
+                })
+                .collect();
+            for f in [5.0, 60.0, 200.0].into_iter().filter(|&f| n == 2 || f < 100.0) {
+                let z = |o: &[Opening]| radiation_matrix(&AIR, f, &[o], Around::Open(Ground::None))[0];
+                let (cut, one) = (z(&pieces), z(&whole));
+                assert!((cut.im - one.im).abs() < within * one.im.abs(), "{n} pieces at {f} Hz: {cut} against {one}");
+                if f < 10.0 {
+                    assert!((cut.re - one.re).abs() < 1e-2 * one.re, "{n} pieces at {f} Hz: {cut} against {one}");
+                }
+            }
+        }
+    }
+
+    /// Over a rigid ground, a slot at the foot of a face standing on it and its image make one
+    /// slot of twice the height; on a face lying on it, the image adds no air mass.
+    #[test]
+    fn the_ground_extends_a_face_or_is_one() {
+        let (w, h) = (1.2, 0.1);
+        let slot = |footing, centre| Opening {
+            at: [0.0, h / 2.0, 0.0],
+            area: w * h,
+            share: 1.0,
+            pistons: 1.0,
+            side: Some(h),
+            patch: Some(Patch { face: 0, centre, size: [w, h], footing }),
+        };
+        for f in [10.0, 60.0, 200.0] {
+            let z = |o: Opening, g| radiation_matrix(&AIR, f, &[&[o]], Around::Open(g))[0];
+            let standing = z(slot(Footing::Standing(1), [0.0, h / 2.0]), Ground::Rigid);
+            let double = 2.0 * acoustics::radiation_impedance(&AIR, 2.0 * w * h, 1, Some(2.0 * h), f).im;
+            assert!((standing.im - double).abs() < 1e-5 * double, "{f} Hz: {standing} against {double}");
+            let lying = slot(Footing::Lying, [0.0, 0.0]);
+            let (on, alone) = (z(lying, Ground::Rigid), z(lying, Ground::None));
+            assert_eq!(on.im, alone.im);
+            assert!(on.re > 1.9 * alone.re, "{f} Hz: {on} against {alone}");
+        }
+    }
+
     #[test]
     fn the_radiation_matrix_is_symmetric() {
-        let o =
-            |x: f64, y: f64, area: f64, share: f64| Opening { at: [x, y, 0.0], area, share, pistons: 1.0, side: None };
+        let o = |x: f64, y: f64, area: f64, share: f64| Opening {
+            at: [x, y, 0.0],
+            area,
+            share,
+            pistons: 1.0,
+            side: None,
+            patch: None,
+        };
         let a = [o(0.3, 0.4, 0.12, 1.0)];
         let b = [o(0.1, 0.05, 0.006, 0.5), o(0.5, 0.05, 0.006, 0.5)];
         let c = [o(1.4, 0.4, 0.12, 1.0)];
@@ -323,8 +479,22 @@ mod tests {
                 ports: &ports,
                 drive: vec![C64::from(2.83 * gain); fs.len()],
                 openings: vec![
-                    vec![Opening { at: [x + 0.3, 0.45, z], area: 0.1225, share: 1.0, pistons: 1.0, side: None }],
-                    vec![Opening { at: [x + 0.3, 0.08, z], area: 0.012, share: 1.0, pistons: 1.0, side: None }],
+                    vec![Opening {
+                        at: [x + 0.3, 0.45, z],
+                        area: 0.1225,
+                        share: 1.0,
+                        pistons: 1.0,
+                        side: None,
+                        patch: None,
+                    }],
+                    vec![Opening {
+                        at: [x + 0.3, 0.08, z],
+                        area: 0.012,
+                        share: 1.0,
+                        pistons: 1.0,
+                        side: None,
+                        patch: None,
+                    }],
                 ],
             };
             // two cabinets side by side, and a third behind, playing half as loud
@@ -396,7 +566,9 @@ mod tests {
     #[test]
     fn in_a_rigid_room_the_loads_are_reactive() {
         let room = Room::new([-3.0, 0.0, -1.5], [5.0, 3.5, 7.0], [[0.0; 2]; 3]).unwrap();
-        let o = |x: f64, y: f64, area: f64| [Opening { at: [x, y, 0.0], area, share: 1.0, pistons: 1.0, side: None }];
+        let o = |x: f64, y: f64, area: f64| {
+            [Opening { at: [x, y, 0.0], area, share: 1.0, pistons: 1.0, side: None, patch: None }]
+        };
         let (cone, port, beside) = (o(0.3, 0.45, 0.1225), o(0.3, 0.1, 0.012), o(1.0, 0.45, 0.1225));
         for f in [23.0, 61.0, 140.0, 310.0] {
             let z = radiation_matrix(&AIR, f, &[&cone, &port, &beside], Around::Room(&room));
@@ -415,8 +587,8 @@ mod tests {
             ports: &ports,
             drive: vec![C64::from(2.83); fs.len()],
             openings: vec![
-                vec![Opening { at: [x, 0.45, 0.0], area: 0.1225, share: 1.0, pistons: 1.0, side: None }],
-                vec![Opening { at: [x, 0.08, 0.0], area: 0.012, share: 1.0, pistons: 1.0, side: None }],
+                vec![Opening { at: [x, 0.45, 0.0], area: 0.1225, share: 1.0, pistons: 1.0, side: None, patch: None }],
+                vec![Opening { at: [x, 0.08, 0.0], area: 0.012, share: 1.0, pistons: 1.0, side: None, patch: None }],
             ],
         };
         let alone = solve(&AIR, &[cabinet(0.0)], Around::Open(Ground::None)).unwrap();

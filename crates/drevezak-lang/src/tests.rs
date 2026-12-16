@@ -597,6 +597,24 @@ fn openings_sit_where_the_section_draws_them() {
                     (lo - 1e-9..=hi + 1e-9).contains(&o.at[k])
                 });
                 assert!(o.placed && inside, "{id}: {} at {:?} in {:?}", o.name, o.at, c.size);
+                // on its face, within a panel's thickness, a rectangle of its area in that face
+                let ElementSpec::Radiator { area, side, .. } = &b.network.elements[o.element] else { unreachable!() };
+                let gap = [o.at[0], c.size[0] - o.at[0], o.at[1], c.size[1] - o.at[1], o.at[2] + c.size[2], -o.at[2]];
+                assert!(gap[o.face].abs() < 0.025, "{id}: {} is {:.3} m from face {}", o.name, gap[o.face], o.face);
+                let sides: Vec<f64> = o.extent.iter().copied().filter(|&e| e > 0.0).collect();
+                assert_eq!(o.extent[o.face / 2], 0.0);
+                assert!((sides[0] * sides[1] - area * o.share).abs() < 1e-12, "{id}: {} {:?}", o.name, o.extent);
+                if let Some(side) = side {
+                    assert!(sides.iter().any(|&e| (e - side).abs() < 1e-12), "{id}: {} {:?}", o.name, o.extent);
+                }
+            }
+            let shape = |name: &str| c.openings.iter().find(|o| o.name == name).map(|o| (o.face, o.extent)).unwrap();
+            match id {
+                // slots across the front, a mouth up it, a mouth along the floor, front to back
+                "x1" => assert!(matches!(shape("bottom slot"), (5, [l, h, _]) if l > 1.0 && h < 0.1)),
+                "paraflex" => assert!(matches!(shape("mouth"), (5, [w, h, _]) if h > w)),
+                "mirrored" => assert!(matches!(shape("mouth"), (2, [w, _, d]) if d > w)),
+                _ => {}
             }
             let at = |name: &str| c.openings.iter().filter(|o| o.name == name).map(|o| o.at).collect::<Vec<_>>();
             match id {

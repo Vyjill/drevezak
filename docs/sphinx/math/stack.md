@@ -454,6 +454,124 @@ def ports(f):
 - **resistance** $\rho c k^2/4\pi$, a monopole's: what the openings put out is then exactly what their field carries away (drevezak's tests check it on a far sphere);
 - **reactance** that of the flanged pistons it stands for, in parallel, sharing its area: its radiator's count times its share, at least 1. Each port here has its own point, so each point is one piston. Two ports drawn at a single point would be two pistons there. Either way the radiator keeps the air mass the Cabinet tab's tunings count. Slots and mouths are [rectangles](cabinet.md#slots-and-mouths-rectangles) there, and here: the vented box's ports are circles.
 
+Two openings of one flat face also load each other through the air between them, and there the face is a flange. Their mutual load keeps the monopoles' resistance, but takes the reactance of two pistons in a common flange, the theory the openings' own reactances come from:
+
+- **The face** of an opening is the nearest face of its cabinet's box. Packed cabinets make one face: the faces of two cabinets count as one when they lie in one plane and touch along an edge, both within 2 cm. A slit that narrow between two cabinets is too stiff for the air to move through at bass frequencies.
+- **Each opening is a rectangle** in its face: a slot or a joined mouth its side across the extrusion by the rest along it, anything else a square of its area. The vented box's ports and cones are circles, so squares here.
+- **Their mutual reactance** is that of two flanged rectangular pistons $A$ and $B$, $\operatorname{Im} \frac{j\omega\rho}{2\pi S_A S_B} \int_A\!\int_B \frac{e^{-jkR}}{R}$. The integrand splits into $1/R$ and the smooth rest. The $1/R$ part is closed: along each axis the pair's integral is a signed sum of four single segments', so in the plane it is a signed sum of 16 [single rectangles'](cabinet.md#slots-and-mouths-rectangles). The rest goes by Gauss–Legendre over the offsets from $A$ to $B$, weighted by how much the two overlap at each offset: a trapezoid along each axis.
+- **Farther apart** than their two diagonals added, the two are points in one flange: $\operatorname{Im} \frac{j\omega\rho}{2\pi} \frac{e^{-jkr}}{r}$. That is within a few percent there, and saves the app the integral.
+- **Over a rigid ground**, a face standing on it (its lowest cabinet within 2 cm of it) and its mirror image make one flange: the images of its openings load them as mirrored pistons in that flange, an opening's own image too. A slot at the foot of the face and its image make one slot of twice the height. A face lying on the ground, facing it, already has the ground for flange: there the images add their resistance only. In this example every face stands on the ground.
+
+So a mouth cut into touching pieces keeps the whole mouth's air mass, as packed cabinets cut a joined one ([the cabinet count](packing.md)).
+
+```{code-cell} ipython3
+def whole(x, y):
+    """Returns ∬∬ 1/R over an x × y rectangle twice, closed."""
+    if x == 0 or y == 0:
+        return 0.0
+    d = np.hypot(x, y)
+    return 2 * x * x * y * np.log((d + y) / x) + 2 * x * y * y * np.log((d + x) / y) + 2 / 3 * (x**3 + y**3 - d**3)
+
+
+t48, w48 = np.polynomial.legendre.leggauss(48)
+
+
+def pair_integral(a, b, d, k):
+    """Returns ∫_A∫_B e^(−jkR)/R over rectangle A (sides a, centred at 0) and B (sides b, at d)."""
+    def lengths(i):  # B's low edge from A's, then the four segments' lengths and signs
+        lo = d[i] - b[i] / 2 + a[i] / 2
+        return [(lo + b[i], 1), (lo, -1), (lo + b[i] - a[i], -1), (lo - a[i], 1)]
+
+    static = sum(sx * sy * whole(abs(x), abs(y)) for x, sx in lengths(0) for y, sy in lengths(1)) / 4
+
+    def offsets(i):  # Gauss–Legendre nodes over the trapezoid's pieces, split at 0, and their weights
+        out, weight = [], []
+        outer, inner, top = (a[i] + b[i]) / 2, abs(a[i] - b[i]) / 2, min(a[i], b[i])
+        knots = [(d[i] - outer, 0.0), (d[i] - inner, top), (d[i] + inner, top), (d[i] + outer, 0.0)]
+        for (x0, w0), (x1, w1) in zip(knots, knots[1:]):
+            for lo, hi in [(x0, 0.0), (0.0, x1)] if x0 < 0 < x1 else [(x0, x1)]:
+                if hi > lo:
+                    x = lo + (hi - lo) * (t48 + 1) / 2
+                    out.append(x)
+                    weight.append((w0 + (w1 - w0) * (x - x0) / (x1 - x0)) * w48 * (hi - lo) / 2)
+        return np.concatenate(out), np.concatenate(weight)
+
+    (u, wu), (v, wv) = offsets(0), offsets(1)
+    R = np.hypot(u[:, None], v[None, :])
+    rest = np.where(R > 0, (np.exp(-1j * k * R) - 1) / np.where(R > 0, R, 1), -1j * k)
+    return static + wu @ rest @ wv
+
+
+def face_reactance(fr, p, q):
+    """Returns the reactance (Pa per m³/s) between patches p and q of one face at fr."""
+    k, d = 2 * np.pi * fr / c, q["centre"] - p["centre"]
+    r = np.hypot(*d)
+    if r > np.hypot(*p["size"]) + np.hypot(*q["size"]):
+        return fr * rho * np.cos(k * r) / r
+    return fr * rho * pair_integral(p["size"], q["size"], d, k).real / np.prod(p["size"]) / np.prod(q["size"])
+```
+
+Each opening's face, in the stack's frame: the cabinet's face turned as the cabinet is, then merged with the faces it touches.
+
+```{code-cell} ipython3
+def gaps(p):  # from p to each face of the box: left, right, bottom, top, back, front
+    return np.abs([p[0], size[0] - p[0], p[1], size[1] - p[1], p[2] + size[2], -p[2]])
+
+
+def stack_face(pl, p, face):
+    """Returns the cabinet's face `face`, through its point p, as placed by pl: axis × 2 + 1 if it faces +."""
+    out = np.zeros(3)
+    out[face // 2] = 1 if face % 2 else -1
+    n = place(pl, size, np.add(p, out)) - place(pl, size, p)
+    axis = int(np.argmax(np.abs(n)))
+    return 2 * axis + int(n[axis] > 0)
+
+
+others = {0: [1, 2], 1: [0, 2], 2: [0, 1]}
+boxes = [np.sort([place(pl, size, [0, 0, -size[2]]), place(pl, size, size * [1, 1, 0])], axis=0) for pl in placements]
+root = list(range(6 * len(placements)))  # faces: cabinet × 6 + stack face
+
+
+def find(i):
+    while root[i] != i:
+        i = root[i]
+    return i
+
+
+for i in range(len(root)):
+    for j in range(i + 1, len(root)):
+        (bi, fi), (bj, fj) = divmod(i, 6), divmod(j, 6)
+        if fi != fj:
+            continue
+        axis, side = fi // 2, fi % 2
+        lap = [min(boxes[bi][1][a], boxes[bj][1][a]) - max(boxes[bi][0][a], boxes[bj][0][a]) for a in others[axis]]
+        if abs(boxes[bi][side][axis] - boxes[bj][side][axis]) <= 0.02 and min(lap) >= -0.02 and max(lap) > 0.02:
+            root[find(i)] = find(j)
+
+lowest = {}
+for i in range(len(root)):
+    lowest[find(i)] = min(lowest.get(find(i), np.inf), boxes[i // 6][0][1])
+
+
+def footing(r, F):
+    """Returns how face F, merged as r, meets the ground: None if clear, "lying", or which patch coordinate is the height."""
+    if lowest[r] > 0.02 or F == 3:
+        return None
+    return "lying" if F == 2 else (0 if F < 2 else 1)
+
+
+patches = []
+for n, pl in enumerate(placements):
+    for o in openings:
+        F = stack_face(pl, o["at"], int(np.argmin(gaps(o["at"]))))
+        side = np.sqrt(elements[radiator_of[o["name"]]]["area"] * share[o["name"]])
+        r = find(6 * n + F)
+        patches.append({"face": r, "centre": place(pl, size, o["at"])[others[F // 2]], "size": [side, side], "footing": footing(r, F)})
+face_pairs = [(i, j) for i in range(len(patches)) for j in range(i + 1, len(patches)) if patches[i]["face"] == patches[j]["face"]]
+for (n, o), p in zip([(n, o) for n in range(len(placements)) for o in openings], patches):
+    print(f"{'ABCD'[n]} {o['name']:<5} face {p['face']:>2}, height at coordinate {p['footing']}")
+```
+
 A radiator with several openings (the two ports) splits its flow by their shares, and takes their pressures' average, weighted the same: $Z_{IJ} = \sum_{k \in I} \sum_{l \in J} s_k s_l\, z_{kl}$. The matrix is symmetric (reciprocity).
 
 ```{code-cell} ipython3
@@ -478,8 +596,18 @@ def radiation(fr, ground):
 
     z = g(at)
     np.fill_diagonal(z, rho * c * k**2 / (4 * np.pi) + 1j * radiator(area_all, pistons_all, k).imag)
+    for i, j in face_pairs:
+        z[i, j] = z[j, i] = z[i, j].real + 1j * face_reactance(fr, patches[i], patches[j])
     if ground == "rigid":
-        z = z + g(at * [1, -1, 1])
+        image = g(at * [1, -1, 1])
+        for i, j in [(i, i) for i in range(len(patches))] + face_pairs:
+            up = patches[i]["footing"]
+            if up == "lying":
+                image[i, j] = image[j, i] = image[i, j].real
+            elif up is not None:
+                mirrored = dict(patches[j], centre=patches[j]["centre"] * np.where(np.arange(2) == up, -1, 1))
+                image[i, j] = image[j, i] = image[i, j].real + 1j * face_reactance(fr, patches[i], mirrored)
+        z = z + image
     return into.T @ z @ into
 ```
 
@@ -528,10 +656,10 @@ plt.show()
 
 # the largest change at the three mics, which the text below quotes
 change = {g: np.abs(np.asarray(coupled_mics[g][0]) - np.asarray(outdoors[g][0])).max() for g in ("rigid", "none")}
-assert (f"{change['rigid']:.1f}", f"{change['none']:.1f}") == ("0.6", "0.3"), change
+assert (f"{change['rigid']:.1f}", f"{change['none']:.1f}") == ("0.8", "0.5"), change
 ```
 
-Here the four vented boxes change by at most 0.6 dB, and by 0.3 dB in free field: on the ground, about half the change comes from the openings' images. Bandpasses, horns and slot-loaded designs change more; [Coupling](../stack/map.md#coupling) gives each kind's change. Neither model includes the cabinets' faces as baffles: decoupled, each opening gets a half-space load at any height; coupled, a raised opening gets a monopole's, plus its image and its neighbours.
+Here the four vented boxes change by at most 0.8 dB, and by 0.5 dB in free field: on the ground, the openings' images add the rest. Bandpasses, horns and slot-loaded designs change more; [Coupling](../stack/map.md#coupling) gives each kind's change. Neither model takes the cabinets' faces as baffles for the sound they send out: decoupled, each opening gets a half-space load at any height; coupled, a raised opening's resistance is a monopole's, plus its image's and its neighbours'. Coupled, a face is a flange only for the air mass between its openings.
 
 ## In a room
 
@@ -805,14 +933,14 @@ plt.show()
 
 # the largest change at the two mics, which the text below quotes
 room_change = np.abs(np.asarray(indoors_coupled[0]) - np.asarray(indoors[0])).max()
-assert f"{room_change:.1f}" == "1.7", room_change
+assert f"{room_change:.1f}" == "1.8", room_change
 ```
 
-In this room the four boxes change by up to 1.7 dB at the mics, against 0.6 dB outdoors: the walls and the ceiling load the openings, as the ground does.
+In this room the four boxes change by up to 1.8 dB at the mics, against 0.8 dB outdoors: the walls and the ceiling load the openings, as the ground does.
 
 ## Check against the app
 
-The same numbers, from the app's own calls (`stackField` for the maps, `stackResponse` for the mics, `roomAcoustics` for the room's figures). The app returns the maps in single precision; the other numbers are stored to 12 significant digits.
+The same numbers, from the app's own calls (`stackField` for the maps, `stackResponse` for the mics, `roomAcoustics` for the room's figures). The app returns the maps in single precision; the other numbers are stored to 12 significant digits. Coupled, the two agree to about 10⁻⁶ dB rather than 10⁻¹⁰: the app integrates the smooth part of each pair of openings with a few Gauss–Legendre points, this notebook with 48.
 
 ```{code-cell} ipython3
 def check(name, mine, theirs, tolerance, wrap=False):
@@ -836,9 +964,9 @@ for g in ("rigid", "none"):
 for g in ("rigid", "none"):
     for m, theirs in enumerate(app["coupled"][g]["points"]):
         spl, phase, delay, flight = (x[m] for x in coupled_mics[g])
-        check(f"coupled M{3 * m + 1} {g}: SPL (dB)", spl, theirs["spl"], 1e-8)
-        check(f"coupled M{3 * m + 1} {g}: phase (°)", phase, theirs["phase"], 1e-6, wrap=True)
-        check(f"coupled M{3 * m + 1} {g}: group delay (ms)", delay, theirs["groupDelay"], 1e-6)
+        check(f"coupled M{3 * m + 1} {g}: SPL (dB)", spl, theirs["spl"], 5e-6)
+        check(f"coupled M{3 * m + 1} {g}: phase (°)", phase, theirs["phase"], 5e-5, wrap=True)
+        check(f"coupled M{3 * m + 1} {g}: group delay (ms)", delay, theirs["groupDelay"], 5e-5)
 check("coupled map, rigid ground (dB)", coupled_map, app["coupled"]["map"]["spl"], 1e-4)
 acoustics = app["room"]["acoustics"]
 check("room: volume (m³), T (s), Schroeder (Hz)", [V, T, fS],
@@ -853,7 +981,7 @@ for m, theirs in enumerate(app["room"]["mics"]["points"]):
 check("room, coupled: map (dB)", room_map_coupled, app["room"]["coupled"]["map"]["spl"], 1e-4)
 for m, theirs in enumerate(app["room"]["coupled"]["mics"]["points"]):
     spl, phase, delay, flight = (x[m] for x in indoors_coupled)
-    check(f"room, coupled M{m + 1}: SPL (dB)", spl, theirs["spl"], 1e-7)
-    check(f"room, coupled M{m + 1}: phase (°)", phase, theirs["phase"], 1e-5, wrap=True)
-    check(f"room, coupled M{m + 1}: group delay (ms)", delay, theirs["groupDelay"], 1e-5)
+    check(f"room, coupled M{m + 1}: SPL (dB)", spl, theirs["spl"], 5e-6)
+    check(f"room, coupled M{m + 1}: phase (°)", phase, theirs["phase"], 5e-5, wrap=True)
+    check(f"room, coupled M{m + 1}: group delay (ms)", delay, theirs["groupDelay"], 5e-5)
 ```

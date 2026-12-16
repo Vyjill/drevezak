@@ -174,15 +174,30 @@ function packingData() {
       design: 0, x: axis === "across" ? (i - 2) * box.size[0] : -box.size[0] / 2, y: axis === "up" ? i * box.size[1] : 0,
       setback: axis === "back" ? i * box.size[2] : 0, reversed: false, rotation: 0, muted: false,
     }));
-    const spl = (cabinets, coupled) =>
-      stackResponse([design(t.id, 1)], cabinets, [[0, 0, 10]], "rigid", range, coupled).points[0].spl;
+    const spl = (cabinets, ground, coupled) =>
+      stackResponse([design(t.id, 1)], cabinets, [[0, 0, 10]], ground, range, coupled).points[0].spl;
+    const stack = (ground) => ({
+      one: [false, true].map((c) => spl(placements.slice(0, 1), ground, c)),
+      four: [false, true].map((c) => spl(placements, ground, c)),
+    });
     return {
       id: t.id, name: t.name, axis,
       tab: [1, 4].map((n) => evaluate(design(t.id, n)).charts.spl),
-      stack: { one: [false, true].map((c) => spl(placements.slice(0, 1), c)), four: [false, true].map((c) => spl(placements, c)) },
+      stack: { none: stack("none"), rigid: stack("rigid") },
     };
   });
-  return { freqs: evaluate(design("sealed", 1)).charts.freqs, x1, types };
+  // two packed one-driver X1s against one two-driver X1, both in the stack: [decoupled, coupled]
+  const drivers = (n) => ({ ...design("x1", 1), values: { ...design("x1", 1).values, drivers: n } });
+  const at = (x) => ({ design: 0, x, y: 0, setback: 0, reversed: false, rotation: 0, muted: false });
+  const [narrow] = stackCabinets([drivers(1)]);
+  const [wide] = stackCabinets([drivers(2)]);
+  const spl = (d, placed) =>
+    [false, true].map((c) => stackResponse([d], placed, [[0, 0, 10]], "rigid", range, c).points[0].spl);
+  const split = {
+    packed: { width: 2 * narrow.size[0], spl: spl(drivers(1), [at(-narrow.size[0]), at(0)]) },
+    wide: { width: wide.size[0], spl: spl(drivers(2), [at(-wide.size[0] / 2)]) },
+  };
+  return { freqs: evaluate(design("sealed", 1)).charts.freqs, x1, types, split };
 }
 
 test("the data of the mathematics notebooks are up to date", () => {
@@ -271,7 +286,10 @@ test("the map page quotes what coupling changes", () => {
     const rigid = ids.map((id) => change(id, "rigid"));
     const row = `| ${label} | ${db(rigid.map((c) => c[0]))} | ${db(rigid.map((c) => c[1]))} |`;
     assert.ok(page.includes(row), `stack/map.md should say: ${row}`);
-    // "in free field the change is half as large, or less" (below 120 Hz)
-    ids.forEach((id, i) => assert.ok(change(id, "none")[0] <= 0.6 * rigid[i][0], id));
+    // "in free field the change is 0.3 to 0.6 times as large" (below 120 Hz)
+    ids.forEach((id, i) => {
+      const ratio = change(id, "none")[0] / rigid[i][0];
+      assert.ok(ratio >= 0.25 && ratio < 0.65, `${id}: ${ratio}`);
+    });
   }
 });

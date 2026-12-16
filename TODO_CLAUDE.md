@@ -140,13 +140,14 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 
 ### Coupling: leftovers
 
-**Today:** outdoors and in rooms, each design reduced to its radiators, all solved together; openings are monopoles plus ground images (and the room's reflections).
+**Today:** outdoors and in rooms, each design reduced to its radiators, all solved together; openings are monopoles plus ground images (and the room's reflections). Openings of one face (packed cabinets' merged) take the reactance of two flanged rectangular pistons, and a face standing on the ground shares its flange with its image (2026-12-16): touching mouths keep their air mass.
 
-- **Faces as baffles:** decoupled overstates a raised opening's resistance, coupled understates it.
+- **Faces as baffles:** decoupled overstates a raised opening's resistance, coupled understates it. A shared face is now a flange for the reactance between its openings, not for their resistance (kept a monopole's, for power conservation with the point field).
 - **Per-cabinet charts under coupling:** excursion, impedance.
 - **A coupled Cabinet tab:** its N packed cabinets as a real array (decision 3).
-- **Touching mouths:** the monopole mutual impedance is weakest exactly where it matters most, adjacent mouths: the stack's packing effect differs from the cabinet count by up to 2.6 dB (paraflex) and 1.9 dB (F1) below 120 Hz. Exact mutual terms of coplanar rectangles (inclusion–exclusion over the autocorrelation integral of `acoustics::rect_piston`), or sub-pistons; `joined` is then no longer needed in a stack.
-- **Separate ports in the cabinet count** load no one but themselves: packing changes a bandpass by about 1 dB in the stack, by nothing in the Cabinet tab.
+- **Separate ports in the cabinet count** load no one but themselves: packing changes a bandpass by about 1 dB more in the stack (free field). The count has no ground either: on a rigid ground the two differ by up to 2.7 dB (`math/packing.md`). Fix: give the count's network the mutual reactance of its N ports in one face (the same `rect_pair`), or a coupled Cabinet tab.
+- **Openings on different faces** (a front port and a side port, a reversed cabinet behind another) still couple as points.
+- **Finite faces:** a face counts as an infinite flange; between far openings of a small face that is up to twice the free-field reactance. A face-size taper, or a BEM check of one case, would tell how much it matters.
 - **Large mouths:** a 0.6 m slot at 450 Hz is 0.8 λ wide, and one point source misses its directivity. A radiator's `at` already takes several points (the flow splits equally); nothing splits a long mouth on its own yet.
 
 ### People in the room and in the field

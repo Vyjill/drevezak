@@ -91,15 +91,110 @@ pub fn radiation_impedance(air: &Air, area: f64, count: u32, side: Option<f64>, 
 pub fn flange_end(area: f64, side: Option<f64>) -> f64 {
     match side {
         None => 8.0 / (3.0 * PI) * (area / PI).sqrt(),
-        Some(w) => {
-            let h = area / w;
-            let d = w.hypot(h);
-            let i = 2.0 * w * w * h * ((d + h) / w).ln()
-                + 2.0 * w * h * h * ((d + w) / h).ln()
-                + 2.0 / 3.0 * (w.powi(3) + h.powi(3) - d.powi(3));
-            i / (2.0 * PI * area)
+        Some(w) => rect_static(w, area / w) / (2.0 * PI * area),
+    }
+}
+
+/// Returns ∬∬ 1/R over an `x` × `y` rectangle twice, closed: the static part of
+/// [`rect_piston`]'s integral. 0 if a side is 0.
+fn rect_static(x: f64, y: f64) -> f64 {
+    if x <= 0.0 || y <= 0.0 {
+        return 0.0;
+    }
+    let d = x.hypot(y);
+    2.0 * x * x * y * ((d + y) / x).ln()
+        + 2.0 * x * y * y * ((d + x) / y).ln()
+        + 2.0 / 3.0 * (x.powi(3) + y.powi(3) - d.powi(3))
+}
+
+/// Returns the mutual radiation impedance of two rectangular pistons in one infinite flange,
+/// their sides along the same two axes, at `f` Hz: the mean pressure on piston A per unit
+/// flow (m³/s) through piston B, (jωρ/2πS_A·S_B)·∫_A∫_B e^(−jkR)/R. A is `a` (m, along the two
+/// axes) centred at the origin, B is `b` centred at `d`. Symmetric in A and B; tends to
+/// jωρ·e^(−jkr)/(2πr) at distances r large against both.
+///
+/// The integrand splits into 1/R, whose integral is closed (inclusion–exclusion over
+/// [`rect_static`]: the pair's integral is a signed sum of 16 single rectangles'), and
+/// (e^(−jkR) − 1)/R, smooth, integrated by Gauss–Legendre over the offsets between the two
+/// pistons, weighted by their overlap.
+pub fn rect_pair(air: &Air, a: [f64; 2], b: [f64; 2], d: [f64; 2], f: f64) -> C64 {
+    let k = air.wavenumber(f);
+    let i = pair_sum(a, b, d, rect_static) + pair_smooth(a, b, d, k);
+    C64::new(0.0, f * air.rho / (a[0] * a[1] * b[0] * b[1])) * i
+}
+
+/// Returns ∫_A∫_B g over the rectangles A (`a`, centred at the origin) and B (`b`, centred at
+/// `d`), from `whole`(x, y), the integral of g over an x × y rectangle twice, g depending on
+/// the offset only and even in each axis: a signed sum of 16 values of `whole`.
+fn pair_sum<T: Into<C64>>(a: [f64; 2], b: [f64; 2], d: [f64; 2], whole: impl Fn(f64, f64) -> T) -> C64 {
+    // along each axis, B's low edge measured from A's low edge, and the four lengths and signs
+    let lengths = |i: usize| {
+        let lo = d[i] - b[i] / 2.0 + a[i] / 2.0;
+        [(lo + b[i], 1.0), (lo, -1.0), (lo + b[i] - a[i], -1.0), (lo - a[i], 1.0)]
+    };
+    let mut sum = C64::ZERO;
+    for (x, sx) in lengths(0) {
+        for (y, sy) in lengths(1) {
+            sum += whole(x.abs(), y.abs()).into() * (sx * sy);
         }
     }
+    sum / 4.0
+}
+
+/// Returns ∫_A∫_B (e^(−jkR) − 1)/R over the rectangles of [`pair_sum`], by Gauss–Legendre over
+/// the offsets from A to B: along each axis the offset's weight, the length over which A and B
+/// overlap so offset, is a trapezoid, taken in its linear pieces (split at 0, where the
+/// integrand has a kink), each with more points as k times its length grows.
+fn pair_smooth(a: [f64; 2], b: [f64; 2], d: [f64; 2], k: f64) -> C64 {
+    let pieces = |i: usize| {
+        let (outer, inner) = ((a[i] + b[i]) / 2.0, (a[i] - b[i]).abs() / 2.0);
+        let top = a[i].min(b[i]);
+        let knots = [(d[i] - outer, 0.0), (d[i] - inner, top), (d[i] + inner, top), (d[i] + outer, 0.0)];
+        let mut out: Vec<[(f64, f64); 2]> = Vec::new();
+        for pair in knots.windows(2) {
+            let [(x0, w0), (x1, w1)] = [pair[0], pair[1]];
+            if x1 - x0 <= 0.0 {
+                continue;
+            }
+            if x0 < 0.0 && x1 > 0.0 {
+                let w = w0 + (w1 - w0) * (-x0) / (x1 - x0);
+                out.extend([[(x0, w0), (0.0, w)], [(0.0, w), (x1, w1)]]);
+            } else {
+                out.push([(x0, w0), (x1, w1)]);
+            }
+        }
+        // each piece's nodes: (offset, overlap × quadrature weight), in panels of one rule
+        let mut nodes = Vec::new();
+        for [(x0, w0), (x1, w1)] in out {
+            let phase = k * (x1 - x0);
+            let kink = x0 == 0.0 || x1 == 0.0;
+            let (rule, panels): (&[(f64, f64)], usize) = match phase {
+                p if p < 0.3 && !kink => (&GAUSS_2, 1),
+                p if p < 1.0 && !kink => (&GAUSS_4, 1),
+                p => (&GAUSS_6, (p / 3.0).ceil() as usize),
+            };
+            let step = 1.0 / panels as f64;
+            for panel in 0..panels {
+                for &(t, wt) in rule {
+                    let u = step * (panel as f64 + (t + 1.0) / 2.0);
+                    nodes.push((x0 + (x1 - x0) * u, (w0 + (w1 - w0) * u) * wt * step * (x1 - x0) / 2.0));
+                }
+            }
+        }
+        nodes
+    };
+    let h = |r: f64| {
+        let x = k * r;
+        if x < 1e-3 { k * C64::new(-x / 2.0, -1.0 + x * x / 6.0) } else { (C64::from_polar(1.0, -x) - 1.0) / r }
+    };
+    let (us, vs) = (pieces(0), pieces(1));
+    let mut sum = C64::ZERO;
+    for &(u, wu) in &us {
+        for &(v, wv) in &vs {
+            sum += h(u.hypot(v)) * (wu * wv);
+        }
+    }
+    sum
 }
 
 /// Returns the radiation impedance of a `w` × `h` rectangular piston moving as one in an
@@ -156,7 +251,22 @@ fn radial_moments(k: f64, r: f64) -> [C64; 3] {
     }
 }
 
-/// Gauss–Legendre nodes and weights on [−1, 1], 12 points.
+/// Gauss–Legendre nodes and weights on [−1, 1]: 2, 4, 6 and 12 points.
+const GAUSS_2: [(f64, f64); 2] = [(-0.577_350_269_189_625_8, 1.0), (0.577_350_269_189_625_8, 1.0)];
+const GAUSS_4: [(f64, f64); 4] = [
+    (-0.861_136_311_594_052_6, 0.347_854_845_137_453_8),
+    (-0.339_981_043_584_856_3, 0.652_145_154_862_546_1),
+    (0.339_981_043_584_856_3, 0.652_145_154_862_546_1),
+    (0.861_136_311_594_052_6, 0.347_854_845_137_453_8),
+];
+const GAUSS_6: [(f64, f64); 6] = [
+    (-0.932_469_514_203_152, 0.171_324_492_379_170_4),
+    (-0.661_209_386_466_264_5, 0.360_761_573_048_138_6),
+    (-0.238_619_186_083_196_9, 0.467_913_934_572_691),
+    (0.238_619_186_083_196_9, 0.467_913_934_572_691),
+    (0.661_209_386_466_264_5, 0.360_761_573_048_138_6),
+    (0.932_469_514_203_152, 0.171_324_492_379_170_4),
+];
 const GAUSS_12: [(f64, f64); 12] = [
     (-0.981_560_634_246_719_3, 0.047_175_336_386_511_83),
     (-0.904_117_256_370_474_9, 0.106_939_325_995_318_43),
@@ -211,5 +321,76 @@ pub fn par(air: &Air, area_in: f64, area_out: f64, length: f64, f: f64) -> Abcd 
         b: (b1 * a2 - a1 * b2) / det,
         c: (c1 * d2 - d1 * c2) / det,
         d: (d1 * a2 - c1 * b2) / det,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pair integral ∫_A∫_B e^(−jkR)/R, exact: 16 rectangles' integrals, each by `rect_wedge`.
+    fn pair_exact(a: [f64; 2], b: [f64; 2], d: [f64; 2], k: f64) -> C64 {
+        pair_sum(a, b, d, |x, y| {
+            if x == 0.0 || y == 0.0 { C64::ZERO } else { 4.0 * (rect_wedge(x, y, k) + rect_wedge(y, x, k)) }
+        })
+    }
+
+    /// Pairs as the stack meets them: squares side by side, slots end to end and one above
+    /// the other, a slot and a square apart in both axes, a pair far apart.
+    const PAIRS: [([f64; 2], [f64; 2], [f64; 2]); 6] = [
+        ([0.3, 0.3], [0.3, 0.3], [0.3, 0.0]),
+        ([1.14, 0.08], [1.14, 0.08], [1.176, 0.0]),
+        ([1.14, 0.08], [1.14, 0.1], [0.0, 0.644]),
+        ([1.14, 0.08], [0.2, 0.2], [0.9, 0.5]),
+        ([0.384, 0.45], [0.384, 0.45], [0.0, 0.486]),
+        ([0.1, 0.1], [0.12, 0.1], [4.0, 3.0]),
+    ];
+
+    #[test]
+    fn rect_pair_matches_the_exact_integral() {
+        let air = Air::default();
+        for (a, b, d) in PAIRS {
+            assert!(
+                (pair_sum(a, b, d, rect_static) - pair_exact(a, b, d, 1e-9)).norm()
+                    < 1e-8 * pair_exact(a, b, d, 1e-9).norm()
+            );
+            for f in [10.0, 50.0, 120.0, 300.0, 1000.0] {
+                let exact =
+                    C64::new(0.0, f * air.rho / (a[0] * a[1] * b[0] * b[1])) * pair_exact(a, b, d, air.wavenumber(f));
+                let z = rect_pair(&air, a, b, d, f);
+                assert!((z - exact).norm() < 1e-5 * exact.norm(), "{a:?} {b:?} {d:?} at {f} Hz: {z} against {exact}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_rectangle_cut_in_two_keeps_its_impedance() {
+        // the whole, per its total flow: its halves' own impedances and their pair's, each a quarter
+        let air = Air::default();
+        for (w, h) in [(0.3, 0.3), (1.14, 0.08), (0.384, 0.45)] {
+            for f in [20.0, 100.0, 400.0] {
+                let along = (rect_piston(&air, 2.0 * w, h, f), rect_pair(&air, [w, h], [w, h], [w, 0.0], f));
+                let across = (rect_piston(&air, w, 2.0 * h, f), rect_pair(&air, [w, h], [w, h], [0.0, h], f));
+                for (whole, pair) in [along, across] {
+                    let halves = (rect_piston(&air, w, h, f) + pair) / 2.0;
+                    assert!(
+                        (halves - whole).norm() < 1e-5 * whole.norm(),
+                        "{w} × {h} at {f} Hz: {halves} against {whole}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rect_pair_is_symmetric_and_tends_to_two_flanged_monopoles() {
+        let air = Air::default();
+        let (a, b, d) = ([1.14, 0.08], [0.2, 0.2], [0.9, 0.5]);
+        let (ab, ba) = (rect_pair(&air, a, b, d, 80.0), rect_pair(&air, b, a, [-d[0], -d[1]], 80.0));
+        assert!((ab - ba).norm() < 1e-9 * ab.norm());
+        let (r, f) = (5.0, 100.0);
+        let far = C64::new(0.0, 2.0 * PI * f * air.rho / (2.0 * PI * r)) * C64::from_polar(1.0, -air.wavenumber(f) * r);
+        let z = rect_pair(&air, [0.05, 0.05], [0.05, 0.05], [3.0, 4.0], f);
+        assert!((z - far).norm() < 1e-3 * far.norm(), "{z} against {far}");
     }
 }

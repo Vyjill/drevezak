@@ -8,7 +8,7 @@ For anyone deciding how far to trust drevezak's curves. Each check below runs on
 - **Special functions** (Bessel, Struve, Faddeeva) against 40-digit values.
 - **Elements:** ducts and tapered segments are reciprocal, a segment splits into two halves, a sealed box and a duct match their closed forms, also at a half wavelength.
 - **Rectangular openings** against an independent computation, which also gets their resistance from the power of the far field.
-- **Coupling:** the power the openings put out equals the power through a far sphere; a room's field matches image sources within 0.05 dB.
+- **Coupling:** the power the openings put out equals the power through a far sphere; a room's field matches image sources within 0.05 dB; a mouth cut into two touching pieces keeps its impedance within 10⁻⁵, and so does a slot on the ground with its image against one slot of twice the height; the pair's reactance matches a direct integral within 10⁻⁵.
 
 ## The enclosure types
 
@@ -46,7 +46,7 @@ Result:
 
 ## Packed cabinets
 
-The Cabinet tab's **Cabinets** count and the Stack tab model packed cabinets in two different ways. Below 120 Hz they agree on what packing changes within about 2.5 dB: [Packed cabinets](../math/packing.md). They once disagreed by 12 dB for slot designs; that page tells why.
+The Cabinet tab's **Cabinets** count and the Stack tab model packed cabinets in two different ways. Below 120 Hz they agree on what packing changes within 1.5 dB in free field, 2.7 dB on a rigid ground, whose images only the stack has: [Packed cabinets](../math/packing.md). They once disagreed by 12 dB for slot designs; that page tells why. In the stack, two packed one-driver X1s and one two-driver X1 agree within 0.3 dB.
 
 ## Not checked yet
 

@@ -20,7 +20,7 @@
 //!   ground, in free field or in a room ([`drevezak_core::coupling`]). Each design is reduced once to its
 //!   radiators ([`Reduced`]); the filters scale the drive, and a muted cabinet still moves.
 
-use drevezak_core::coupling::{self, Around, Member};
+use drevezak_core::coupling::{self, Around, Footing, Member, Patch};
 use drevezak_core::dsp::{Filter, Kind};
 use drevezak_core::field::Source;
 use drevezak_core::{Air, Complex64 as C64, Element, Network, Ports};
@@ -49,6 +49,13 @@ pub struct Opening {
     pub share: f64,
     /// False when the build gives no position: the opening is put at the front face's centre.
     pub placed: bool,
+    /// The face of the outer box it lies on, the nearest one: 0 to 5 for left, right, bottom,
+    /// top, back, front.
+    pub face: usize,
+    /// Its size (m) along the cabinet's axes as a rectangle in that face, 0 across the face.
+    /// A rectangular radiator's is its side across the extrusion and the rest of its area
+    /// along it (as packed cabinets join it); any other opening is a square of its area.
+    pub extent: [f64; 3],
 }
 
 impl Cabinet {
@@ -66,17 +73,37 @@ impl Cabinet {
         let [a, u, f] = [extent(across), extent(up), extent(forward)];
         let size = [a[1] - a[0], u[1] - u[0], f[1] - f[0]];
         let local = |p: &[f64; 3]| [dot(*p, across) - a[0], dot(*p, up) - u[0], dot(*p, forward) - f[1]];
+        // the cabinet axis the extrusion runs along
+        let along = [across[2], up[2], forward[2]].iter().position(|&c| c != 0.0).expect("an axis");
+        let face = |p: [f64; 3]| {
+            let gaps = [p[0], size[0] - p[0], p[1], size[1] - p[1], p[2] + size[2], -p[2]];
+            (0..6).min_by(|&i, &j| gaps[i].abs().total_cmp(&gaps[j].abs())).expect("six faces")
+        };
+        let extent = |area: f64, side: Option<f64>, face: usize| {
+            let across_face: Vec<usize> = (0..3).filter(|&k| k != face / 2).collect();
+            let mut e = [0.0; 3];
+            match side {
+                Some(s) if along != face / 2 => {
+                    e[along] = area / s;
+                    e[across_face.into_iter().find(|&k| k != along).expect("two axes")] = s;
+                }
+                _ => across_face.into_iter().for_each(|k| e[k] = area.sqrt()),
+            }
+            e
+        };
         let mut openings = Vec::new();
         for (element, e) in b.network.elements.iter().enumerate() {
-            let ElementSpec::Radiator { name, at, .. } = e else { continue };
-            if at.is_empty() {
-                let at = [size[0] / 2.0, size[1] / 2.0, 0.0];
-                openings.push(Opening { element, name: name.clone(), at, share: 1.0, placed: false });
-                continue;
-            }
-            let share = 1.0 / at.len() as f64;
-            for p in at {
-                openings.push(Opening { element, name: name.clone(), at: local(p), share, placed: true });
+            let ElementSpec::Radiator { name, at, area, side, .. } = e else { continue };
+            let points: Vec<([f64; 3], bool)> = if at.is_empty() {
+                vec![([size[0] / 2.0, size[1] / 2.0, 0.0], false)]
+            } else {
+                at.iter().map(|p| (local(p), true)).collect()
+            };
+            let share = 1.0 / points.len() as f64;
+            for (at, placed) in points {
+                let face = face(at);
+                let extent = extent(area * share, *side, face);
+                openings.push(Opening { element, name: name.clone(), at, share, placed, face, extent });
             }
         }
         Self { size, openings }
@@ -333,6 +360,7 @@ pub fn coupled_sources(
                         share: o.share,
                         pistons: d.pistons[i],
                         side: d.sides[i],
+                        patch: None,
                     })
                     .collect()
             })
@@ -340,6 +368,19 @@ pub fn coupled_sources(
         let drive = d.ports.freqs.iter().map(|&f| if p.muted { C64::ZERO } else { d.voltage * p.gain(f) }).collect();
         members.push(Member { ports: &d.ports, drive, openings });
         kept.push((k, d, at));
+    }
+    let placed_cabinets: Vec<(&Cabinet, &Placement)> = kept.iter().map(|(k, d, _)| (&d.cabinet, &placed[*k])).collect();
+    let ground = match around {
+        Around::Room(room) => room.min()[1],
+        Around::Open(_) => 0.0,
+    };
+    for ((member, (_, d, _)), patches) in members.iter_mut().zip(&kept).zip(patches(&placed_cabinets, ground)) {
+        for (radiator, &e) in member.openings.iter_mut().zip(&d.ports.radiators) {
+            let mine = d.cabinet.openings.iter().enumerate().filter(|(_, o)| o.element == e);
+            for (opening, (i, _)) in radiator.iter_mut().zip(mine) {
+                opening.patch = Some(patches[i]);
+            }
+        }
     }
     let flows = coupling::solve(air, &members, around).map_err(|e| e.to_string())?;
     let owners = kept.iter().flat_map(|(k, d, _)| std::iter::repeat_n(*k, d.cabinet.openings.len())).collect();
@@ -357,6 +398,105 @@ pub fn coupled_sources(
         })
         .collect();
     Ok((owners, per_frequency))
+}
+
+/// Returns the patch of each opening of `cabinets`, each a cabinet and its placement, by
+/// cabinet in its openings' order: its rectangle in the plane of the face it lies on, stack
+/// frame, and that face's id. Faces of cabinets that lie in one plane and touch along an edge
+/// are one face: the openings of packed cabinets share it. Within 2 cm both ways: a gap that
+/// narrow between cabinets is a long slit, too stiff for the air to move through at bass
+/// frequencies, and still a flange. A face stands on the ground at height `ground` if one of
+/// its boxes does, upright; lies on it if it is a bottom face there; within 2 cm as well.
+fn patches(cabinets: &[(&Cabinet, &Placement)], ground: f64) -> Vec<Vec<Patch>> {
+    const TOUCH: f64 = 0.02;
+    // each cabinet's box, stack frame
+    let boxes: Vec<([f64; 3], [f64; 3])> = cabinets
+        .iter()
+        .map(|(c, p)| {
+            let [w, h, d] = c.size;
+            let (a, b) = (p.place(c.size, [0.0, 0.0, -d]), p.place(c.size, [w, h, 0.0]));
+            (std::array::from_fn(|k| a[k].min(b[k])), std::array::from_fn(|k| a[k].max(b[k])))
+        })
+        .collect();
+    // face f of a box (axis f / 2, outward + if f is odd): its plane and its extent in the other two axes
+    let rect = |(lo, hi): ([f64; 3], [f64; 3]), f: usize| {
+        let (n, [u, v]) = (f / 2, in_plane(f / 2));
+        (if f % 2 == 1 { hi[n] } else { lo[n] }, [lo[u], hi[u]], [lo[v], hi[v]])
+    };
+    // faces, numbered cabinet × 6 + face, merged when they touch along an edge
+    let mut root: Vec<usize> = (0..6 * boxes.len()).collect();
+    fn find(root: &mut [usize], i: usize) -> usize {
+        let r = if root[i] == i { i } else { find(root, root[i]) };
+        root[i] = r;
+        r
+    }
+    for i in 0..root.len() {
+        for j in i + 1..root.len() {
+            if i % 6 != j % 6 {
+                continue;
+            }
+            let ((p, u1, v1), (q, u2, v2)) = (rect(boxes[i / 6], i % 6), rect(boxes[j / 6], j % 6));
+            let overlap = |a: [f64; 2], b: [f64; 2]| a[1].min(b[1]) - a[0].max(b[0]);
+            let (ou, ov) = (overlap(u1, u2), overlap(v1, v2));
+            if (p - q).abs() <= TOUCH && ou >= -TOUCH && ov >= -TOUCH && (ou > TOUCH || ov > TOUCH) {
+                let (a, b) = (find(&mut root, i), find(&mut root, j));
+                root[a] = b;
+            }
+        }
+    }
+    // the lowest box of each face
+    let mut lowest = vec![f64::INFINITY; root.len()];
+    for i in 0..root.len() {
+        let r = find(&mut root, i);
+        lowest[r] = lowest[r].min(boxes[i / 6].0[1]);
+    }
+    let footing = |root: usize, face: usize| match face {
+        _ if lowest[root] > ground + TOUCH => Footing::Clear,
+        2 => Footing::Lying,
+        3 => Footing::Clear,
+        0 | 1 => Footing::Standing(0),
+        _ => Footing::Standing(1),
+    };
+    cabinets
+        .iter()
+        .enumerate()
+        .map(|(c, (cabinet, p))| {
+            let shift = |at: [f64; 3], axis: usize, by: f64| {
+                let mut q = at;
+                q[axis] += by;
+                let (a, b) = (p.place(cabinet.size, at), p.place(cabinet.size, q));
+                let d: [f64; 3] = std::array::from_fn(|k| b[k] - a[k]);
+                let k = (0..3).max_by(|&i, &j| d[i].abs().total_cmp(&d[j].abs())).expect("an axis");
+                (k, d[k])
+            };
+            cabinet
+                .openings
+                .iter()
+                .map(|o| {
+                    let (n, out) = shift(o.at, o.face / 2, if o.face % 2 == 1 { 1.0 } else { -1.0 });
+                    let face = 2 * n + usize::from(out > 0.0);
+                    let mut extent = [0.0; 3];
+                    for (axis, &e) in o.extent.iter().enumerate() {
+                        if e > 0.0 {
+                            extent[shift(o.at, axis, 1.0).0] = e;
+                        }
+                    }
+                    let (at, [u, v]) = (p.place(cabinet.size, o.at), in_plane(n));
+                    let id = find(&mut root, 6 * c + face);
+                    Patch { face: id, centre: [at[u], at[v]], size: [extent[u], extent[v]], footing: footing(id, face) }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Returns the two axes other than `normal`, in increasing order.
+fn in_plane(normal: usize) -> [usize; 2] {
+    match normal {
+        0 => [1, 2],
+        1 => [0, 2],
+        _ => [0, 1],
+    }
 }
 
 #[cfg(test)]
@@ -542,6 +682,53 @@ mod tests {
             assert_eq!(a.at, b.at);
             assert!((a.u - b.u).norm() < 1e-9 * a.u.norm());
         }
+    }
+
+    /// Packed cabinets' fronts make one face, gaps of a centimetre included; one apart, set
+    /// back or turned round does not join it. A cabinet on its side turns its slot upright.
+    #[test]
+    fn packed_cabinets_share_their_front_face() {
+        let slot = Opening {
+            element: 0,
+            name: "slot".into(),
+            at: [0.6, 0.06, -0.018],
+            share: 1.0,
+            placed: true,
+            face: 5,
+            extent: [1.14, 0.08, 0.0],
+        };
+        let cabinet = Cabinet { size: [1.2, 0.8, 0.8], openings: vec![slot] };
+        let at = |x: f64, y: f64| Placement { x, y, ..Placement::default() };
+        let placed = [
+            at(0.0, 0.0),
+            at(1.21, 0.0),
+            at(0.0, 0.8),
+            at(2.9, 0.0),
+            Placement { setback: 0.3, ..at(4.1, 0.0) },
+            Placement { reversed: true, ..at(5.3, 0.0) },
+            Placement { rotation: 1, ..at(1.2, 0.8) },
+            at(7.0, 0.5),
+        ];
+        let cabinets: Vec<(&Cabinet, &Placement)> = placed.iter().map(|p| (&cabinet, p)).collect();
+        let faces: Vec<Patch> = patches(&cabinets, 0.0).into_iter().map(|p| p[0]).collect();
+        let packed = faces[0].face;
+        assert_eq!([faces[1].face, faces[2].face, faces[6].face], [packed; 3], "side by side, on top, on its side");
+        assert!(faces[3..6].iter().all(|f| f.face != packed), "apart, set back, turned round: {faces:?}");
+        let um = |v: [f64; 2]| v.map(|x| (x * 1e6).round() as i64);
+        assert_eq!([um(faces[0].centre), um(faces[0].size)], [[600_000, 60_000], [1_140_000, 80_000]]);
+        assert_eq!([um(faces[1].centre), um(faces[2].centre)], [[1_810_000, 60_000], [600_000, 860_000]]);
+        assert_eq!(um(faces[6].size), [80_000, 1_140_000]);
+        assert_eq!(
+            [faces[2].footing, faces[7].footing],
+            [Footing::Standing(1), Footing::Clear],
+            "on the ground, raised"
+        );
+        let under = Opening { at: [0.6, 0.0, -0.4], face: 2, extent: [1.14, 0.0, 0.3], ..cabinet.openings[0].clone() };
+        let floored = Cabinet { openings: vec![under], ..cabinet };
+        let feet = |y: f64| patches(&[(&floored, &at(0.0, y))], 0.0)[0][0].footing;
+        assert_eq!([feet(0.01), feet(0.1)], [Footing::Lying, Footing::Clear]);
+        let turned = Placement { rotation: 1, ..at(0.0, 0.0) };
+        assert_eq!(patches(&[(&floored, &turned)], 0.0)[0][0].footing, Footing::Standing(0), "on its side");
     }
 
     #[test]

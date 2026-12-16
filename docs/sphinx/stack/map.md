@@ -45,7 +45,7 @@ To see what the neighbours do, check **Disable coupling** in the [debug options]
 
 | | Coupled (the default) | Disable coupling checked |
 |---|---|---|
-| Each opening's load | Its own, plus every other opening's (same cabinet or not), every image in the ground, and in a room the walls' and ceiling's reflections | The Cabinet tab's half-space load, alone |
+| Each opening's load | Its own, plus every other opening's (same cabinet or not), every image in the ground, and in a room the walls' and ceiling's reflections. Openings of one face, packed cabinets' included, add the air mass between them as pistons in a common flange, which a face standing on the ground shares with its image | The Cabinet tab's half-space load, alone |
 | Filters | Shape each cabinet's drive | Shape each cabinet's output |
 | A muted cabinet | Gets no signal, but its cones and ports still move with the others' sound | Silent |
 
@@ -53,14 +53,14 @@ The largest change coupling makes, for four cabinets of each type's default pres
 
 | Type | 20–120 Hz | 120–500 Hz |
 |---|---|---|
-| Sealed | 0.3 dB | 0.4 dB |
-| Vented | 0.7 dB | 3.0 dB |
-| 4th- and 6th-order bandpass | 1.5 to 2.0 dB | 0.5 to 0.8 dB |
-| Rear-loaded and tapped horns, paraflex, X1, mirrored X1, MTB, F1 | 0.7 to 3.3 dB | 4.7 to 12.7 dB |
+| Sealed | 0.4 dB | 0.5 dB |
+| Vented | 1.0 dB | 3.4 dB |
+| 4th- and 6th-order bandpass | 2.5 to 3.1 dB | 0.8 to 1.4 dB |
+| Rear-loaded and tapped horns, paraflex, X1, mirrored X1, MTB, F1 | 0.9 to 4.9 dB | 5.1 to 13.7 dB |
 
-- **The ground** gives about half of it below 120 Hz: in free field the change is half as large, or less.
+- **The ground** gives a good part of it below 120 Hz: in free field the change is 0.3 to 0.6 times as large.
 - **The largest values** sit at the bottom of deep dips, which coupling deepens or shifts a little.
-- **In a room** the walls and the ceiling load the openings too: in [the stack simulation's example](../math/stack.md#coupling-in-a-room), four vented boxes change about three times as much as outdoors.
+- **In a room** the walls and the ceiling load the openings too: in [the stack simulation's example](../math/stack.md#coupling-in-a-room), four vented boxes change about twice as much as outdoors.
 
 The model behind it, step by step: [The stack simulation](../math/stack.md#coupling-the-openings-load-each-other).
 
@@ -68,4 +68,4 @@ The model behind it, step by step: [The stack simulation](../math/stack.md#coupl
 
 - The map is computed on a background thread: coarse while you drag or slide, fine 180 ms after you stop.
 - If a computation fails, the map says why, in red.
-- What is not simulated: the cabinets' faces as baffles, their directivity, shadow and diffraction, air absorption. See [The Stack tab](index.md#what-is-simulated).
+- What is not simulated: the cabinets' faces as baffles for the sound sent out (only for the air mass between openings of one face), their directivity, shadow and diffraction, air absorption. See [The Stack tab](index.md#what-is-simulated).

@@ -521,7 +521,7 @@ The acoustic built-ins are thin wrappers over the existing Rust (`build.rs`, `rl
 - Line stations (`NAME[k]`), `spread`, `solve`, lambdas, a `line_tuning` built-in (lines compute their tuning themselves).
 - The prelude: `vent` and `line` are built into the interpreter, not written in the language.
 - Inlay values, outline, semantic tokens. The source map is by part (see Editor support), not for every item.
-- The app still runs the Rust types; the Python `from_source`; fuzzing.
+- Built-in handles and drags still use the Rust types. Python `from_source` and fuzzing remain open.
 
 **Where the implementation differs from the design above:**
 
@@ -549,8 +549,8 @@ The acoustic built-ins are thin wrappers over the existing Rust (`build.rs`, `rl
 ## Open questions
 
 1. **Names:** the language's name and the file extension (`.dvz` above is a placeholder).
-2. ~~**Arrays:** per-cabinet or v1's array tunings?~~ v1's, decided 2026-12-15 (see Arrays of cabinets).
-3. **Rust types:** all are ported and checked (2026-12-15). Switch the app to the files, then delete the Rust types, or keep them as a reference for a while?
+2. ~~**Arrays:** per-cabinet or v1's array tunings?~~ v1 uses array tunings (see Arrays of cabinets). A physically coupled array replaced the Cabinet count approximation (2026-12-16).
+3. **Rust types:** all are ported and checked (2026-12-15). Decision (2026-12-16) — switch the app to the files, then remove the Rust enclosure implementations.
 4. **Sliders and dynamic bounds:** should a slider's range move when the parameters in its bounds change? (Proposed: yes.)
 5. **Several driver models in one enclosure** (a 2-way, a coupled-cavity with two sizes)? v1 has one per project; the language could take named driver slots later.
 6. ~~**Symmetry:**~~ `mirror` is a geometry function (points, directions, shapes); the files merge the halves explicitly, with lists of places and shapes (2026-12-15).

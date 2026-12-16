@@ -168,6 +168,8 @@ def branch(R, M, C, w):
 
 ### Duct
 
+The [split-path example](paths.md) derives this matrix from two travelling waves and checks it against power conservation.
+
 Plane waves in a lossless straight tube of area $S$ and length $L$. Its ABCD matrix maps pressure and flow at its output (end 2) to its input (end 1), the flow running from 1 to 2 at both ends:
 
 $$
@@ -177,7 +179,7 @@ $$
 \qquad Z_c = \frac{\rho c}{S}
 $$
 
-At low frequency ($kL \ll 1$), $B \approx j\omega\,\rho L/S$ is the mass of the air plug and $C \approx j\omega\, SL/(\rho c^2)$ its compliance. Exact at every frequency, it also gives a line's standing waves.
+At low frequency ($kL \ll 1$), $B \approx j\omega\,\rho L/S$ is the mass of the air plug and $C \approx j\omega\, SL/(\rho c^2)$ its compliance. The full matrix also gives the line’s standing waves. It assumes plane waves throughout, so it misses transverse modes.
 
 ```{code-cell} ipython3
 def duct(S, L, k):

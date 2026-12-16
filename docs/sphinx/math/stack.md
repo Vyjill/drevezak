@@ -661,6 +661,58 @@ assert (f"{change['rigid']:.1f}", f"{change['none']:.1f}") == ("0.8", "0.5"), ch
 
 Here the four vented boxes change by at most 0.8 dB, and by 0.5 dB in free field: on the ground, the openings' images add the rest. Bandpasses, horns and slot-loaded designs change more; [Coupling](../stack/map.md#coupling) gives each kind's change. Neither model takes the cabinets' faces as baffles for the sound they send out: decoupled, each opening gets a half-space load at any height; coupled, a raised opening's resistance is a monopole's, plus its image's and its neighbours'. Coupled, a face is a flange only for the air mass between its openings.
 
+### Drive one cabinet and listen to all four
+
+Try a measurement at 63 Hz. Disconnect the signal to B, C and D while holding their terminal voltages at zero. This models ideal voltage amplifiers on mute. Unplugging a driver would leave its coil open and change the electrical damping.
+
+For two identical single-opening boxes, call the internal admittance $a$, self load $z$ and mutual load $m$. The second box gets zero drive, so its equation reads
+
+$$
+(1+az)U_2=-amU_1.
+$$
+
+Even with zero input voltage, the second diaphragm moves. In phase the two boxes each see $z+m$ and in opposite phase they see $z-m$. This is why a delay between the drives can change the load on each driver.
+
+For the four vented boxes we can measure the effect numerically. Solve with **one column per independent drive**. Column A is the response of every radiator to 1 V on A alone. A later choice of complex voltages just weights and sums the columns, as long as frequency, geometry, environment and cabinet parameters stay fixed.
+
+```{code-cell} ipython3
+def drive_columns(fr, ground):
+    """Return opening flows per volt at fr Hz, one column per cabinet, for the chosen ground."""
+    admittance, free = ports([fr])
+    identity = np.eye(len(placements))
+    blocks = np.kron(identity, admittance[0])
+    rhs = np.kron(identity, free[0, :, None])
+    system = np.eye(len(blocks)) + blocks @ radiation(fr, ground)
+    response = np.linalg.solve(system, rhs)
+    return response[radiator_all] * share_all[:, None]
+
+rigid = drive_columns(f_map, "rigid")
+volts = app["voltage"] * np.array([gain(pl, np.array([f_map]))[0] for pl in placements])
+direct = coupled([f_map], lambda fr: radiation(fr, "rigid"))[:, 0]
+np.testing.assert_allclose(rigid @ volts, direct, atol=1e-14)
+for i, name in enumerate("ABCD"):
+    peak = np.max(abs(rigid[owner == i, 0]))
+    print(f"{name}, largest opening flow with A alone driven: {peak*1000:.5f} L/s")
+```
+
+### Does the ground always add 6 dB?
+
+Hold the flows fixed first. At a mic on the ground the direct and image distances are equal for **every** opening. The pressure doubles, even for an elevated stack. At ear height the two paths generally differ. Now let the ground change the flows too.
+
+```{code-cell} ipython3
+probe = mics[:1].copy()
+probe[:, 1] = 0
+free_flow = drive_columns(f_map, "none")[:, 0]
+p_free = open_air(f_map, free_flow, probe, "none")[0]
+p_image = open_air(f_map, free_flow, probe, "rigid")[0]
+p_loaded = open_air(f_map, rigid[:, 0], probe, "rigid")[0]
+np.testing.assert_allclose(p_image, 2*p_free)
+print(f"Image at fixed flow: {20*np.log10(abs(p_image/p_free)):+.3f} dB")
+print(f"Additional change from loading: {20*np.log10(abs(p_loaded/p_image)):+.3f} dB")
+```
+
+This separates two places to check when changing the boundary model. The propagation function takes sound to the listener. The radiation matrix takes it back to every opening. Changing only the first gives the middle measurement.
+
 ## In a room
 
 A closed rectangular room (a shoebox): walls at $x_0, x_1$, $z_0, z_1$, floor at 0, ceiling at $H$; size $L_x, L_y, L_z$, volume $V$. It may be turned by $\theta$ about the vertical axis through the stack's origin: a point $(X, Z)$ of the stack is at $(X\cos\theta + Z\sin\theta,\ Z\cos\theta - X\sin\theta)$ in the room's frame.
@@ -681,6 +733,30 @@ p(\mathbf r) = j\omega\rho \sum_{lmn} \frac{\psi_{lmn}(\mathbf r) \sum_o U_o\,\p
 $$
 
 $k_{lmn}^2 = k_l^2 + k_m^2 + k_n^2$, and $\Lambda_{lmn}$ is the mean of $\psi^2$ over the room: $1/\Lambda = \varepsilon_l\varepsilon_m\varepsilon_n$, with $\varepsilon = 1$ for a zero index and 2 otherwise. Without damping ($g = 0$), it is the room's exact Green's function: it equals the sum over all image sources.
+
+### Find a missing resonance
+
+Why cosines? At a rigid wall the normal air velocity vanishes. The [momentum equation](paths.md#follow-a-wave-down-a-tube) then gives zero normal pressure gradient. In one dimension $a\cos(k_x x)+b\sin(k_x x)$ satisfies that condition at zero only if $b=0$ for $k_x>0$. At the opposite wall we need $\sin(k_x L_x)=0$. This gives the integer indices above, including the spatially constant solution at index zero.
+
+Take a 6 m axis. The first axial mode fits half a wavelength between the walls. Its frequency is $c/(2L_x)$ and its pressure changes sign at the centre. The source and receiver each contribute one factor of the mode shape. Either can make the resonance disappear.
+
+```{code-cell} ipython3
+def axial(x_source, x_mic, length=6):
+    """Return the first axial mode's source and receiver product for positions in metres."""
+    return np.cos(np.pi*x_source/length) * np.cos(np.pi*x_mic/length)
+
+x_axis = np.linspace(0, 6, 301)
+fig, ax = plt.subplots(layout="constrained")
+for xs in [0, 1.5, 3]:
+    ax.plot(x_axis, axial(xs, x_axis), label=f"Source at {xs:g} m")
+ax.set(xlabel="Mic position (m)", ylabel="Signed mode weight", title=f"First axial mode, {c/12:.1f} Hz")
+ax.legend()
+plt.show()
+np.testing.assert_allclose(axial(3, x_axis), 0, atol=1e-15)
+np.testing.assert_allclose(axial(0, 1), -axial(0, 5))
+```
+
+Move the mic from 1 to 5 m. This mode alone keeps its magnitude and flips phase. A measured SPL trace can still change because the other modes add with different phases. A centre mic suppresses every odd axial index along this axis. Try the second mode by doubling both cosine arguments and predict the two new nodes before plotting.
 
 ### Absorption
 

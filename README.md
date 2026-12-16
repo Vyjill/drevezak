@@ -125,7 +125,7 @@ pytest                                # solver vs prototypes (210 cases)
 
 **Documentation.** The manual's pages are `docs/sphinx/**/*.md`, MyST Markdown. Two kinds are checked against the code:
 - **Reference pages** (each enclosure type's parameters, presets, handles and network; the drivers; the language) are generated into `docs/sphinx/_generated`: `cargo test` rewrites the stale ones and fails.
-- **The math pages** (`docs/sphinx/math/`) are notebooks the build runs. They compare their own computations with the app's numbers in `_generated/math/*.json`, which `node --test crates/drevezak-wasm/tests/manual.test.mjs` rewrites when stale, and fails. That test also checks the numbers the first-design tutorial quotes.
+- **The math pages** (`docs/sphinx/math/`) are notebooks the build runs. The three introductory notebooks check analytical predictions. The other three compare their computations with the app's numbers in `_generated/math/*.json`, which `node --test crates/drevezak-wasm/tests/manual.test.mjs` rewrites when stale, and fails. That test also checks the numbers the first-design tutorial quotes.
 
 Commit the rewritten files. Other hand-written pages are not checked: update them with the app.
 

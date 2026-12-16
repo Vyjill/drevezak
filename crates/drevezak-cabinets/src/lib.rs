@@ -10,8 +10,9 @@
 //!   net litres and tunings in, dimensions out of adjustable proportions.
 //! - Custom types ([`X1`], [`Mirrored`], [`Mtb`], [`F1`]) are dimension-first, ported from the
 //!   numpy prototypes in `prototypes/` and tested against them.
-//! - [`Rlh`], the folded rear-loaded horn, and [`Paraflex`], the split-path paraflex, are
-//!   dimension-first too, with no prototype behind them.
+//! - [`Rlh`], the folded rear-loaded horn, [`Tapped`], the folded tapped horn, and
+//!   [`Paraflex`], the split-path paraflex, are dimension-first too, with no prototype behind
+//!   them.
 
 mod build;
 mod classic;
@@ -22,6 +23,7 @@ mod params;
 mod rlh;
 pub mod spec;
 pub mod stack;
+mod tapped;
 mod wedge;
 mod x1;
 
@@ -41,6 +43,7 @@ pub use paraflex::Paraflex;
 pub use params::{Param, Preset, Schema, Values};
 pub use rlh::Rlh;
 pub use spec::{AirSpec, DriverParams, ElementSpec, NetworkSpec};
+pub use tapped::Tapped;
 pub use wedge::{F1, Mirrored, Mtb, sealed_resonance};
 pub use x1::X1;
 
@@ -62,8 +65,8 @@ pub trait Enclosure: Sync {
 }
 
 /// Every enclosure type, in menu order.
-pub fn enclosures() -> [&'static dyn Enclosure; 10] {
-    [&Sealed, &Vented, &Bandpass4, &Bandpass6, &Rlh, &Paraflex, &X1, &Mirrored, &Mtb, &F1]
+pub fn enclosures() -> [&'static dyn Enclosure; 11] {
+    [&Sealed, &Vented, &Bandpass4, &Bandpass6, &Rlh, &Tapped, &Paraflex, &X1, &Mirrored, &Mtb, &F1]
 }
 
 /// Returns the enclosure type whose schema id is `id`, if any.

@@ -4,7 +4,8 @@
 use std::f64::consts::PI;
 use std::rc::Rc;
 
-use drevezak_cabinets::{INNER_END, OUTER_END, sealed_resonance, vent_length};
+use drevezak_cabinets::{INNER_END, sealed_resonance, vent_length};
+use drevezak_core::acoustics::flange_end;
 
 use crate::Span;
 use crate::eval::{Args, Eval, R};
@@ -367,11 +368,16 @@ pub fn call(ev: &Eval, f: &str, a: Args) -> R<Value> {
             let (fc, qtc) = sealed_resonance(ev.driver, v);
             Ok(Value::record(vec![("fc", Value::Num(fc, Dim::FREQUENCY)), ("qtc", plain(qtc))]))
         }
-        "inner_end" | "outer_end" => {
+        "inner_end" => {
             a.only(ev, f, &["area"])?;
             let s = a.of(ev, f, 0, "area", Dim::AREA)?;
-            let k = if f == "inner_end" { INNER_END } else { OUTER_END };
-            Ok(Value::Num(k * (s.max(0.0) / PI).sqrt(), Dim::LENGTH))
+            Ok(Value::Num(INNER_END * (s.max(0.0) / PI).sqrt(), Dim::LENGTH))
+        }
+        "outer_end" => {
+            a.only(ev, f, &["area", "side"])?;
+            let s = a.of(ev, f, 0, "area", Dim::AREA)?.max(0.0);
+            let side = if a.get(1, "side").is_some() { Some(a.of(ev, f, 1, "side", Dim::LENGTH)?) } else { None };
+            Ok(Value::Num(flange_end(s, side.filter(|&h| h > 0.0)), Dim::LENGTH))
         }
         _ => unreachable!("FUNCTIONS lists only implemented built-ins: {f}"),
     }

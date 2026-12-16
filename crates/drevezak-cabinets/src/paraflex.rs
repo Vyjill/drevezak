@@ -12,10 +12,10 @@
 //! lumped, and the mouth zone, where both paths meet, is one node. The driver's displacement
 //! narrows the bay. N cabinets stacked make one N times taller: the mouths join into one.
 
-use std::f64::consts::PI;
+use drevezak_core::acoustics::flange_end;
 
 use crate::Enclosure;
-use crate::build::{Build, Drive, Front, Handle, HandleAxis, Losses, Mount, Net, OUTER_END, Section, ShapeKind, Text};
+use crate::build::{Build, Drive, Front, Handle, HandleAxis, Losses, Mount, Net, Section, ShapeKind, Text};
 use crate::build::{cm2, drive_readout, hz, line_tuning, litres, readout};
 use crate::driver::{DriverSpec, Mounting};
 use crate::geometry::{P, body_points, driver_shapes, rect, shape};
@@ -231,7 +231,8 @@ impl Enclosure for Paraflex {
 
         let mut net = Net::new(losses);
         let air = net.air;
-        let mouth_end = (mouth.0, mouth.1 + OUTER_END * (mouth.0 / PI).sqrt());
+        let side = Some(mouth.0 / (g.height * n_f));
+        let mouth_end = (mouth.0, mouth.1 + flange_end(mouth.0, side));
         let long_line: Vec<_> = long.iter().copied().chain([mouth_end]).collect();
         let short_line = [bay, mouth_end];
         let mass = |line: &[(f64, f64)]| air.rho * line.iter().map(|(s, l)| l / s).sum::<f64>();
@@ -254,7 +255,7 @@ impl Enclosure for Paraflex {
         net.duct(&bay_inlet, "mouth zone", bay.0, bay.1, "bay");
         net.part("mouth");
         net.duct("mouth zone", "mouth", mouth.0, mouth.1, "mouth");
-        net.radiator("mouth", mouth.0, 1, "mouth");
+        net.radiator("mouth", mouth.0, 1, side, "mouth");
 
         let warnings = warnings(&g, &l, &m);
         let length = |line: &[(f64, f64)]| line.iter().map(|(_, l)| l).sum::<f64>() * 100.0;

@@ -452,7 +452,7 @@ def ports(f):
 **2. The radiation matrix.** Each opening is a monopole, as above. Opening $l$'s flow gives at opening $k$ the pressure $\frac{j\omega\rho}{4\pi}\frac{e^{-jkr}}{r}$, plus its image's over a rigid ground; distances count as at least 5 cm, and at least the two openings' mean equivalent radius $\sqrt{S/\pi}$. An opening's own load:
 
 - **resistance** $\rho c k^2/4\pi$, a monopole's: what the openings put out is then exactly what their field carries away (drevezak's tests check it on a far sphere);
-- **reactance** that of the flanged pistons it stands for, in parallel, sharing its area: its radiator's count times its share, at least 1. Each port here has its own point, so each point is one piston. Two ports drawn at a single point would be two pistons there. Either way the radiator keeps the air mass the Cabinet tab's tunings count.
+- **reactance** that of the flanged pistons it stands for, in parallel, sharing its area: its radiator's count times its share, at least 1. Each port here has its own point, so each point is one piston. Two ports drawn at a single point would be two pistons there. Either way the radiator keeps the air mass the Cabinet tab's tunings count. Slots and mouths are [rectangles](cabinet.md#slots-and-mouths-rectangles) there, and here: the vented box's ports are circles.
 
 A radiator with several openings (the two ports) splits its flow by their shares, and takes their pressures' average, weighted the same: $Z_{IJ} = \sum_{k \in I} \sum_{l \in J} s_k s_l\, z_{kl}$. The matrix is symmetric (reciprocity).
 

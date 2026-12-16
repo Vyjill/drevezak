@@ -4,8 +4,10 @@
 //! What a line derives, for an array of N cabinets (areas × N, as the network gets them):
 //! - Inner end: 0.614 × the radius of one cabinet's first area, added to the first segment.
 //!   On by default when the line starts at a chamber (`inner_end` clause).
-//! - Outer end: 8 / (3π) × the radius of the open end, joined across the array unless
-//!   `joined false`. Only for tunings and masses: the radiator carries it in the solve.
+//! - Outer end: the flanged end correction of the open end, joined across the array unless
+//!   `joined false`. A joined end is a slot spanning the extrusion, so a rectangle (its area
+//!   over the extrusion high, `acoustics::flange_end`); a separate one a circle, 8 / (3π) ×
+//!   its radius. Only for tunings and masses: the radiator carries it in the solve.
 //! - Continuation: a line ending at a node where exactly one other line starts goes on
 //!   through it, so a shared mouth counts in both paths' lengths and tunings.
 //! - Tuning: the lowest resonance of the starting chamber with the whole path, the mouth a
@@ -13,8 +15,8 @@
 
 use std::f64::consts::PI;
 
-use drevezak_cabinets::{INNER_END, OUTER_END, line_tuning};
-use drevezak_core::acoustics::par;
+use drevezak_cabinets::{INNER_END, line_tuning};
+use drevezak_core::acoustics::{flange_end, par};
 
 use crate::ast::{ElemKind, Element, End};
 use crate::eval::{Eval, R};
@@ -134,8 +136,9 @@ impl Eval<'_> {
         let el = self.prog.element(at);
         if matches!(el.path.as_ref().map(|p| &p.end), Some(End::Open(_))) {
             let last = pieces.last_mut().expect("a line has segments");
+            let side = self.open_side(el, last.areas[1] / n)?;
             let opening = if self.joined(el)? { last.areas[1] } else { last.areas[1] / n };
-            last.length += OUTER_END * (opening / PI).sqrt();
+            last.length += flange_end(opening, side);
         }
         Ok(pieces)
     }
@@ -143,6 +146,17 @@ impl Eval<'_> {
     /// Returns whether line `el`'s open end joins its neighbours' across the array.
     pub fn joined(&self, el: &Element) -> R<bool> {
         self.flag(el, "joined", true)
+    }
+
+    /// Returns the side of the rectangle line `el`'s open end radiates as, given its area
+    /// `area` per cabinet: joined, it spans the extrusion, so `area` over the extrusion;
+    /// None (a circle) if it is not joined or nothing is extruded.
+    pub fn open_side(&self, el: &Element, area: f64) -> R<Option<f64>> {
+        if !self.joined(el)? || self.prog.extrude.is_none() {
+            return Ok(None);
+        }
+        let depth = self.extrusion(el.name.span)?;
+        Ok((depth > 0.0).then(|| area / depth))
     }
 
     /// Returns the acoustic mass of line `i`'s path for the whole array, end corrections

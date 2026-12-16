@@ -86,6 +86,10 @@ pub enum ElementSpec {
         name: String,
         #[serde(default = "one")]
         count: u32,
+        /// Rectangles' height, across the direction packed cabinets join their openings in
+        /// (m); circles if absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        side: Option<f64>,
         /// Where its openings are, one per opening of one cabinet, in section coordinates:
         /// x and y in the section's plane, z along the extrusion. Empty if unknown. The
         /// solver ignores it; the stack view places the cabinet's sources with it.
@@ -229,9 +233,13 @@ impl NetworkSpec {
                 ElementSpec::Par { a, b, area_a, area_b, length, .. } => {
                     core::Element::Par { a: n(a), b: n(b), area_a: *area_a, area_b: *area_b, length: *length }
                 }
-                ElementSpec::Radiator { node, area, name, count, .. } => {
-                    core::Element::Radiator { node: n(node), area: *area, count: *count, name: name.clone() }
-                }
+                ElementSpec::Radiator { node, area, name, count, side, .. } => core::Element::Radiator {
+                    node: n(node),
+                    area: *area,
+                    count: *count,
+                    side: *side,
+                    name: name.clone(),
+                },
                 ElementSpec::Driver { front, rear, driver, count, .. } => {
                     core::Element::Driver { front: n(front), rear: n(rear), driver: (*driver).into(), count: *count }
                 }

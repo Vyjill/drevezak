@@ -13,8 +13,8 @@
 //!   [`field::NEAR`] and the openings' mean equivalent radius √(area/π);
 //! - an opening's own load: the resistance of a monopole, ρck²/(4π), so that the power the
 //!   openings put out is the power their field carries away; and the reactance of the flanged
-//!   pistons it stands for, in parallel, sharing its area: the air mass the tunings count
-//!   (`acoustics::radiation_impedance`). A radiator of n separate openings spread over k ≤ n
+//!   pistons it stands for, in parallel, sharing its area, circles or rectangles as the
+//!   radiator's are: the air mass the tunings count (`acoustics::radiation_impedance`). A radiator of n separate openings spread over k ≤ n
 //!   points has n/k pistons at each, so its own load keeps the reactance of the network's
 //!   radiator, plus what its points add to each other;
 //! - in a room: the same over its floor taken as rigid, plus what the walls and the ceiling
@@ -49,14 +49,16 @@ pub enum Around<'a> {
 }
 
 /// One opening of a radiator: where it is (m), its area (m²), its share of the radiator's
-/// flow (the shares of a radiator's openings add up to 1), and how many separate flanged
-/// pistons of equal area it stands for: its own reactance is theirs, in parallel.
+/// flow (the shares of a radiator's openings add up to 1), how many separate flanged pistons
+/// of equal area it stands for, and their side across if they are rectangles: its own
+/// reactance is theirs, in parallel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Opening {
     pub at: [f64; 3],
     pub area: f64,
     pub share: f64,
     pub pistons: f64,
+    pub side: Option<f64>,
 }
 
 /// A network among others: its ports, its drive at each of their frequencies (volts rms, its
@@ -77,7 +79,7 @@ fn load(air: &Air, f: f64, k: &Opening, l: &Opening, same: bool, ground: Ground)
     let floor = field::NEAR.max(((k.area / PI).sqrt() + (l.area / PI).sqrt()) / 2.0);
     let g = |r: f64| jwr * C64::from_polar(1.0 / r.max(floor), -kw * r.max(floor));
     let mut z = if same {
-        let pistons = acoustics::radiation_impedance(air, k.area / k.pistons, 1, f) / k.pistons;
+        let pistons = acoustics::radiation_impedance(air, k.area / k.pistons, 1, k.side, f) / k.pistons;
         C64::new(air.rho * air.c * kw * kw / (4.0 * PI), pistons.im)
     } else {
         g(field::distance(k.at, l.at))
@@ -212,10 +214,10 @@ mod tests {
         let mut net = Network::new(AIR);
         let (front, rear, mouth) = (net.node(), net.node(), net.node());
         net.add(Element::Driver { front, rear, driver: ts.to_driver(&AIR), count: 1 }).unwrap();
-        net.add(Element::Radiator { node: front, area: 0.1225, count: 1, name: "cone".into() }).unwrap();
+        net.add(Element::Radiator { node: front, area: 0.1225, count: 1, side: None, name: "cone".into() }).unwrap();
         net.add(Element::Chamber { node: rear, volume: 0.12 }).unwrap();
         net.add(Element::Duct { a: rear, b: mouth, area: 0.012, length: 0.35 }).unwrap();
-        net.add(Element::Radiator { node: mouth, area: 0.012, count: 1, name: "port".into() }).unwrap();
+        net.add(Element::Radiator { node: mouth, area: 0.012, count: 1, side: None, name: "port".into() }).unwrap();
         net
     }
 
@@ -229,7 +231,7 @@ mod tests {
         let fs = freqs();
         let ports = net.ports(&fs).unwrap();
         let eg = 2.83;
-        let opening = |area: f64| vec![Opening { at: [0.0; 3], area, share: 1.0, pistons: 1.0 }];
+        let opening = |area: f64| vec![Opening { at: [0.0; 3], area, share: 1.0, pistons: 1.0, side: None }];
         let member = Member {
             ports: &ports,
             drive: vec![C64::from(eg); fs.len()],
@@ -241,7 +243,9 @@ mod tests {
                 .radiators
                 .iter()
                 .map(|&e| match &net.elements()[e] {
-                    Element::Radiator { area, count, .. } => acoustics::radiation_impedance(&AIR, *area, *count, f),
+                    Element::Radiator { area, count, side, .. } => {
+                        acoustics::radiation_impedance(&AIR, *area, *count, *side, f)
+                    }
                     _ => unreachable!(),
                 })
                 .collect();
@@ -265,7 +269,13 @@ mod tests {
             let k = f64::from(points);
             let at = |i: u32| [10.0 * f64::from(i), 0.5, 0.0];
             let openings: Vec<Opening> = (0..points)
-                .map(|i| Opening { at: at(i), area: area / k, share: 1.0 / k, pistons: f64::from(count) / k })
+                .map(|i| Opening {
+                    at: at(i),
+                    area: area / k,
+                    share: 1.0 / k,
+                    pistons: f64::from(count) / k,
+                    side: None,
+                })
                 .collect();
             let z = radiation_matrix(&AIR, f, &[&openings], Around::Open(Ground::None))[0];
             let mutual: C64 = (0..points)
@@ -274,14 +284,19 @@ mod tests {
                     load(&AIR, f, &openings[i as usize], &openings[j as usize], false, Ground::None) / (k * k)
                 })
                 .sum();
-            let want = acoustics::radiation_impedance(&AIR, area, count, f).im;
+            let want = acoustics::radiation_impedance(&AIR, area, count, None, f).im;
             assert!(((z - mutual).im - want).abs() < 1e-12 * want, "{count} vents at {points} points");
         }
+        let slot = Opening { at: [0.0, 0.5, 0.0], area, share: 1.0, pistons: 2.0, side: Some(0.04) };
+        let z = radiation_matrix(&AIR, f, &[&[slot]], Around::Open(Ground::None))[0];
+        let want = acoustics::radiation_impedance(&AIR, area, 2, Some(0.04), f).im;
+        assert!((z.im - want).abs() < 1e-12 * want, "two slots at one point");
     }
 
     #[test]
     fn the_radiation_matrix_is_symmetric() {
-        let o = |x: f64, y: f64, area: f64, share: f64| Opening { at: [x, y, 0.0], area, share, pistons: 1.0 };
+        let o =
+            |x: f64, y: f64, area: f64, share: f64| Opening { at: [x, y, 0.0], area, share, pistons: 1.0, side: None };
         let a = [o(0.3, 0.4, 0.12, 1.0)];
         let b = [o(0.1, 0.05, 0.006, 0.5), o(0.5, 0.05, 0.006, 0.5)];
         let c = [o(1.4, 0.4, 0.12, 1.0)];
@@ -308,8 +323,8 @@ mod tests {
                 ports: &ports,
                 drive: vec![C64::from(2.83 * gain); fs.len()],
                 openings: vec![
-                    vec![Opening { at: [x + 0.3, 0.45, z], area: 0.1225, share: 1.0, pistons: 1.0 }],
-                    vec![Opening { at: [x + 0.3, 0.08, z], area: 0.012, share: 1.0, pistons: 1.0 }],
+                    vec![Opening { at: [x + 0.3, 0.45, z], area: 0.1225, share: 1.0, pistons: 1.0, side: None }],
+                    vec![Opening { at: [x + 0.3, 0.08, z], area: 0.012, share: 1.0, pistons: 1.0, side: None }],
                 ],
             };
             // two cabinets side by side, and a third behind, playing half as loud
@@ -381,7 +396,7 @@ mod tests {
     #[test]
     fn in_a_rigid_room_the_loads_are_reactive() {
         let room = Room::new([-3.0, 0.0, -1.5], [5.0, 3.5, 7.0], [[0.0; 2]; 3]).unwrap();
-        let o = |x: f64, y: f64, area: f64| [Opening { at: [x, y, 0.0], area, share: 1.0, pistons: 1.0 }];
+        let o = |x: f64, y: f64, area: f64| [Opening { at: [x, y, 0.0], area, share: 1.0, pistons: 1.0, side: None }];
         let (cone, port, beside) = (o(0.3, 0.45, 0.1225), o(0.3, 0.1, 0.012), o(1.0, 0.45, 0.1225));
         for f in [23.0, 61.0, 140.0, 310.0] {
             let z = radiation_matrix(&AIR, f, &[&cone, &port, &beside], Around::Room(&room));
@@ -400,8 +415,8 @@ mod tests {
             ports: &ports,
             drive: vec![C64::from(2.83); fs.len()],
             openings: vec![
-                vec![Opening { at: [x, 0.45, 0.0], area: 0.1225, share: 1.0, pistons: 1.0 }],
-                vec![Opening { at: [x, 0.08, 0.0], area: 0.012, share: 1.0, pistons: 1.0 }],
+                vec![Opening { at: [x, 0.45, 0.0], area: 0.1225, share: 1.0, pistons: 1.0, side: None }],
+                vec![Opening { at: [x, 0.08, 0.0], area: 0.012, share: 1.0, pistons: 1.0, side: None }],
             ],
         };
         let alone = solve(&AIR, &[cabinet(0.0)], Around::Open(Ground::None)).unwrap();

@@ -9,7 +9,7 @@ A loudspeaker-cabinet simulator in the spirit of Hornresp. This page is for anyo
 | Solver | `crates/drevezak-core` (Rust) | Done. Matches the prototypes to ~1e-13. |
 | WASM bindings, for the GUI | `crates/drevezak-wasm` | Done. ~1 ms per full solve at 500 frequencies. |
 | Python bindings, for scripting and tests | `crates/drevezak-py`, package `drevezak` | Done. |
-| Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, folded rear-loaded horn, split-path paraflex, X1, mirrored double X1, MTB, F1. The custom types match the prototypes; the horn and the paraflex have none. |
+| Enclosure types | `crates/drevezak-cabinets` | Done: sealed, vented, 4th- and 6th-order bandpass, folded rear-loaded horn, folded tapped horn, split-path paraflex, X1, mirrored double X1, MTB, F1. The custom types match the prototypes; the horns and the paraflex have none. |
 | Enclosure language | `crates/drevezak-lang` | Every built-in type is written in it (`enclosures/*.dvz`) and checked against its Rust type; the app still runs the Rust types. Write your own in the app's editor. Design and status: [docs/enclosure-language.md](docs/enclosure-language.md). |
 | App | `app/` (Svelte + Vite), `app/src-tauri` (Tauri v2) | v1 built, plus a Stack tab (open field or a box room, filters and mute per cabinet). Plan and decisions: [docs/gui-v1.md](docs/gui-v1.md). |
 | Documentation | `docs/sphinx` (Sphinx, MyST, PyData theme) | The user manual, shipped in the app: Help → Manual (F1). Reference pages generated from the code. |
@@ -153,11 +153,11 @@ A cabinet is a network: nodes hold acoustic pressures, elements join them. Each 
 | branch (a, b, resistance, mass, compliance) | Lumped series R + jωM + 1/(jωC): leaks, lumped ports, passive radiators | a → b |
 | duct (a, b, area, length) | Exact lossless tube | out of b |
 | par (a, b, area at a, area at b, length) | Exact segment with area linear in length (Par horn, 2D wedge) | out of b |
-| radiator (node, area, name, count) | `count` flanged pistons sharing `area`, half-space | out of the cabinet |
+| radiator (node, area, name, count, side) | `count` flanged pistons sharing `area`, half-space: circles, or rectangles `side` high | out of the cabinet |
 | driver (driver, front, rear, count) | Thiele-Small, `Le` as a plain inductor; `count` in parallel | into front |
 
 - SI units, rms. Charts use dB (SPL at 1 m, half-space), °, ms, mm peak and m/s.
-- Port end corrections are up to the caller: lengthen the duct. A radiator already models the outer end, as a flanged piston, so only the inner end belongs in the duct. `drevezak-cabinets` adds 0.614 × the opening's radius (unflanged end). The prototypes add 1.46 × the radius, counting the outer end twice: their tunings sit up to ~14 % lower than they display.
+- Port end corrections are up to the caller: lengthen the duct. A radiator already models the outer end, as a flanged piston, so only the inner end belongs in the duct. Give a slot's radiator its height (`side`): a long slot's end correction is far below a circle's of its area (`acoustics::flange_end`). `drevezak-cabinets` adds 0.614 × the opening's radius (unflanged end). The prototypes add 1.46 × the radius, counting the outer end twice: their tunings sit up to ~14 % lower than they display.
 - The impedance is the whole network's: multiply it by the cabinet count for one amplifier channel of an array.
 - Limits: small-signal and lossless (add a branch for damping or leakage: `drevezak-cabinets` adds Small's Ql and Qp losses that way), no port compression, outlets summed as if at the same point.
 

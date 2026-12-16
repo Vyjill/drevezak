@@ -103,9 +103,10 @@ fn element(e: &ElementSpec) -> (&'static str, String, String) {
         ElementSpec::Par { area_a, area_b, length, .. } => {
             ("Par segment", format!("{} → {}, {}", cm2(*area_a), cm2(*area_b), cm(*length)))
         }
-        ElementSpec::Radiator { area, count, .. } => {
+        ElementSpec::Radiator { area, count, side, .. } => {
             let n = if *count > 1 { format!(" in {count}") } else { String::new() };
-            ("Radiator", format!("{}{n}", cm2(*area)))
+            let shape = side.map_or(String::new(), |s| format!(", rectangular, {} across", cm(s)));
+            ("Radiator", format!("{}{n}{shape}", cm2(*area)))
         }
         ElementSpec::Branch { compliance: Some(_), .. } => ("Membrane", String::new()),
         ElementSpec::Branch { .. } => ("Resistance", String::new()),

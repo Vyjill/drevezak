@@ -4,6 +4,7 @@
 use std::f64::consts::PI;
 
 use drevezak_core::Air;
+use drevezak_core::acoustics::flange_end;
 use serde::{Deserialize, Serialize};
 
 use crate::driver::DriverSpec;
@@ -13,8 +14,9 @@ use crate::spec::{ElementSpec, NetworkSpec};
 /// End correction of a vent's inner end (unflanged), × the radius of a circle of one vent's
 /// area. The outer end needs none: its radiator (a flanged piston) carries that mass.
 pub const INNER_END: f64 = 0.614;
-/// The flanged piston's mass end correction at low frequency, 8 / (3π) × its radius. Only
-/// used to compute tunings: the solver gets the exact radiation impedance.
+/// The flanged circular piston's mass end correction at low frequency, 8 / (3π) × its
+/// radius. Only used to compute tunings: the solver gets the exact radiation impedance.
+/// Slots use `acoustics::flange_end`, a rectangle's.
 pub const OUTER_END: f64 = 8.0 / (3.0 * PI);
 
 /// Everything the frontend shows for one enclosure, derived from its parameters.
@@ -230,12 +232,15 @@ impl Losses {
 
 /// `count` identical vents of area `area_one` and length `length` in parallel, radiating as
 /// `count / group` separate openings (packed cabinets join their slots into one opening).
+/// Round or square vents have no `side`; a slot's is its height, across the direction its
+/// openings join in, so each opening radiates as a rectangle (`acoustics::rect_piston`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vent {
     pub area_one: f64,
     pub count: u32,
     pub length: f64,
     pub group: u32,
+    pub side: Option<f64>,
 }
 
 impl Vent {
@@ -252,7 +257,7 @@ impl Vent {
     /// Returns the acoustic length: the duct length plus the low-frequency mass of the
     /// radiator, whose openings each join `group` vents.
     pub fn acoustic_length(&self) -> f64 {
-        self.duct_length() + OUTER_END * (f64::from(self.group.max(1)) * self.area_one / PI).sqrt()
+        self.duct_length() + flange_end(f64::from(self.group.max(1)) * self.area_one, self.side)
     }
 
     /// Returns the Helmholtz tuning (Hz) of volume `volume` behind these vents.
@@ -361,13 +366,15 @@ impl Net {
         });
     }
 
-    /// Adds `count` separate openings of total area `area` on node `node`, charted as `name`.
-    pub fn radiator(&mut self, node: &str, area: f64, count: u32, name: &str) {
+    /// Adds `count` separate openings of total area `area` on node `node`, charted as `name`:
+    /// circles, or rectangles `side` high if given (see `ElementSpec::Radiator`).
+    pub fn radiator(&mut self, node: &str, area: f64, count: u32, side: Option<f64>, name: &str) {
         self.push(ElementSpec::Radiator {
             node: node.into(),
             area,
             name: name.into(),
             count,
+            side,
             at: Vec::new(),
             label: Some(name.into()),
             part: None,
@@ -443,7 +450,7 @@ impl Net {
         let mouth = format!("{name} mouth");
         let inlet = self.vent_loss(node, self.air.rho * v.acoustic_length() / v.area(), fb, name);
         self.duct(&inlet, &mouth, v.area(), v.duct_length(), name);
-        self.radiator(&mouth, v.area(), v.count / v.group.max(1), name);
+        self.radiator(&mouth, v.area(), v.count / v.group.max(1), v.side, name);
     }
 }
 

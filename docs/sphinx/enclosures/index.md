@@ -1,6 +1,6 @@
 # Enclosure types
 
-The ten built-in enclosure types: what each is, and how to choose. For anyone picking a starting point; each type's page lists its parameters, presets, handles and network.
+The eleven built-in enclosure types: what each is, and how to choose. For anyone picking a starting point; each type's page lists its parameters, presets, handles and network.
 
 | Type | Family | Radiating | In short |
 |---|---|---|---|
@@ -9,6 +9,7 @@ The ten built-in enclosure types: what each is, and how to choose. For anyone pi
 | [4th-order bandpass](bandpass4.md) | Volume-first | Front ports only | Sealed rear, vented front: output over a band |
 | [6th-order bandpass](bandpass6.md) | Volume-first | Front and rear ports | Two vented chambers: a wider band |
 | [Folded rear-loaded horn](rlh.md) | Dimension-first | Cone and mouth | Rear chamber loaded by a folded line |
+| [Folded tapped horn](th.md) | Dimension-first | Mouth only | A horn closed at its throat, fed by both sides of the cone |
 | [Split-path paraflex](paraflex.md) | Dimension-first | One shared mouth | Two quarter-wave paths, one from each side of the cone |
 | [X1](x1.md) | Dimension-first | Two slots | Sloped wall: cone and magnet chambers, each with a full-width slot |
 | [Mirrored double X1](mirrored.md) | Dimension-first | Mouth and two slots | Two tilted baffles around a reversed-horn centre chamber |
@@ -40,6 +41,7 @@ vented
 bandpass4
 bandpass6
 rlh
+th
 paraflex
 x1
 mirrored

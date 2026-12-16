@@ -6,6 +6,7 @@ For anyone who wants to know exactly how a number on screen is computed: to chec
 |---|---|
 | [The cabinet simulation](cabinet.md) | What each element of the acoustic diagram is, how the network is solved, how each of the Cabinet tab's eight charts follows from the solution |
 | [The stack simulation](stack.md) | How the Stack tab places openings, applies the filters, and sums the sources outdoors and in a room, for the map and the mics |
+| [Packed cabinets](packing.md) | Why the Cabinet tab's cabinet count and the coupled stack once disagreed for slot designs, and how close they now come |
 
 The [model](../reference/model.md) page says what is simulated and what is not, without the formulas.
 
@@ -24,4 +25,5 @@ The pages are MyST text notebooks, in `docs/sphinx/math/` of the source. Jupyter
 
 cabinet
 stack
+packing
 ```

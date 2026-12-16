@@ -159,13 +159,14 @@ impl Network {
     }
 
     /// `count` identical openings of total area `area` at `node`, radiating into
-    /// half-space. `name` (unique, not "combined") labels its curves. Flow: out of the cabinet.
-    #[pyo3(signature = (node, area, name, count = 1))]
-    fn radiator(&mut self, node: usize, area: f64, name: String, count: u32) -> PyResult<usize> {
+    /// half-space: flanged circles, or rectangles `side` (m) across if given. `name` (unique,
+    /// not "combined") labels its curves. Flow: out of the cabinet.
+    #[pyo3(signature = (node, area, name, count = 1, side = None))]
+    fn radiator(&mut self, node: usize, area: f64, name: String, count: u32, side: Option<f64>) -> PyResult<usize> {
         if name == "combined" {
             return Err(PyValueError::new_err("\"combined\" is reserved for the sum of all radiators"));
         }
-        self.add(core::Element::Radiator { node, area, count, name })
+        self.add(core::Element::Radiator { node, area, count, side, name })
     }
 
     /// `count` drivers `driver` wired in parallel, cone front facing `front`, rear facing

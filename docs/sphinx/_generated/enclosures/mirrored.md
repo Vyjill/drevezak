@@ -60,12 +60,12 @@ What the solver gets at the defaults, with the RCF LF18G401 and one cabinet. The
 | 2 × RCF LF18G401 | Driver | — |
 | closed stub | Par segment | 1580 cm² → 2247 cm², 39.4 cm |
 | taper | Par segment | 1580 cm² → 1033 cm², 32.3 cm |
-| mouth | Radiator | 1033 cm² |
+| mouth | Radiator | 1033 cm², rectangular, 21.5 cm across |
 | back chambers | Chamber | 256 L |
 | leakage, Ql 7 | Resistance | — |
 | rear ports loss, Qp 100 | Resistance | — |
 | rear ports | Duct | 576 cm² × 30.9 cm |
-| rear ports | Radiator | 576 cm² in 2 |
+| rear ports | Radiator | 576 cm² in 2, rectangular, 6 cm across |
 
 ## Read-outs
 
@@ -73,7 +73,7 @@ Under the views, at the same defaults:
 
 - **Cabinet (inside)**: 1216 × 717 × 480 mm
 - **Centre chamber**: 118 L: top 2247 cm² → drivers 1580 cm² → mouth 1033 cm²
-- **Back chambers**: 2 × 128 L, tuned 41.5 Hz
+- **Back chambers**: 2 × 128 L, tuned 42.5 Hz
 - **Front quarter-wave**: 119.6 Hz
 - **Baffles**: 72.8 cm, -10.0° from vertical
 - **Drive per cabinet**: 2.83 V, 3.3 W into Re

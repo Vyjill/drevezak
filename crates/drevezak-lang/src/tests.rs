@@ -88,7 +88,7 @@ fn sealed_network_matches_the_builder() {
         let mut net = Net::new(&Losses::NONE);
         net.part("woofer");
         net.driver("woofer cone", "cavity", d, 2 * n);
-        net.radiator("woofer cone", d.sd * 1e-4 * 2.0 * f64::from(n), 2 * n, "woofer");
+        net.radiator("woofer cone", d.sd * 1e-4 * 2.0 * f64::from(n), 2 * n, None, "woofer");
         net.part("cavity");
         net.chamber("cavity", volume * f64::from(n), "cavity");
         same_network(&b.network.elements, &net.finish().elements);
@@ -104,13 +104,13 @@ fn vented_network_matches_the_builder() {
     let (depth, height, width, t, pd, pl) = (0.6, 0.75, 0.6, 0.018, 0.125, 0.25);
     let tubes = 2.0 * PI / 4.0 * (pd + 0.006_f64).powi(2) * (pl - t);
     let volume = depth * height * width - d.displacement * 1e-3 - tubes;
-    let one = Vent { area_one: PI * pd * pd / 4.0, count: 2, length: pl, group: 1 };
+    let one = Vent { area_one: PI * pd * pd / 4.0, count: 2, length: pl, group: 1, side: None };
     let air = drevezak_core::Air::default();
     let fb = one.tuning(&air, volume);
     let mut net = Net::new(&losses);
     net.part("woofer");
     net.driver("woofer cone", "cavity", d, 2);
-    net.radiator("woofer cone", d.sd * 1e-4 * 2.0, 2, "woofer");
+    net.radiator("woofer cone", d.sd * 1e-4 * 2.0, 2, None, "woofer");
     // the leakage is the chamber's, though its vent defines it
     net.part("cavity");
     net.chamber("cavity", volume * 2.0, "cavity");
@@ -125,18 +125,48 @@ fn vented_network_matches_the_builder() {
 fn a_slot_joins_across_cabinets() {
     let d = &builtin_drivers()[0];
     let b = build(SLOT, &Values::new(), d, &volts(4), &Losses::NONE).unwrap();
-    let radiators: Vec<(f64, u32)> = b
+    let radiators: Vec<(f64, u32, Option<f64>)> = b
         .network
         .elements
         .iter()
         .filter_map(|e| match e {
-            ElementSpec::Radiator { name, area, count, .. } if name == "port" => Some((*area, *count)),
+            ElementSpec::Radiator { name, area, count, side, .. } if name == "port" => Some((*area, *count, *side)),
             _ => None,
         })
         .collect();
     assert_eq!(radiators.len(), 1);
     assert!((radiators[0].0 - 4.0 * 0.08 * 0.6).abs() < 1e-12);
     assert_eq!(radiators[0].1, 1);
+    // one 80 mm × 2.4 m rectangle: the four slots end to end
+    assert_eq!(radiators[0].2, Some(0.08));
+}
+
+#[test]
+fn joined_open_ends_are_rectangles_and_separate_ones_circles() {
+    let d = &builtin_drivers()[0];
+    let sides = |src: &str| -> Vec<Option<f64>> {
+        let b = build(src, &Values::new(), d, &volts(3), &Losses::NONE).unwrap();
+        b.network
+            .elements
+            .iter()
+            .filter_map(|e| if let ElementSpec::Radiator { side, .. } = e { Some(*side) } else { None })
+            .collect()
+    };
+    let line = |clause: &str| {
+        file(&format!(
+            "line a = cavity -> duct(200 cm2, 300 mm) -> open \"mouth\"{clause}\nradiator r at cavity area 50 cm2{clause}"
+        ))
+    };
+    // the driver's cone, the line's mouth, the radiator; 500 mm extrusion
+    assert_eq!(sides(&line("")), [None, Some(0.04), None]);
+    assert_eq!(sides(&line(" joined true")), [None, Some(0.04), Some(0.01)]);
+    assert_eq!(sides(&line(" joined false")), [None, None, None]);
+    assert_eq!(sides(VENTED).iter().filter(|s| s.is_some()).count(), 0, "round ports");
+
+    let src = file("readout \"ends\" = \"{outer_end(200 cm2) / 1 mm:.9} {outer_end(200 cm2, side=40 mm) / 1 mm:.9}\"");
+    let b = build(&src, &Values::new(), d, &volts(1), &Losses::NONE).unwrap();
+    let ends = [None, Some(0.04)].map(|side| format!("{:.9}", drevezak_core::acoustics::flange_end(0.02, side) * 1e3));
+    assert_eq!(readout(&b, "ends"), ends.join(" "));
 }
 
 #[test]
@@ -280,7 +310,8 @@ fn readout<'a>(b: &'a Build, label: &str) -> &'a str {
 
 #[test]
 fn a_line_runs_on_into_the_next() {
-    use drevezak_cabinets::{INNER_END, OUTER_END, line_tuning};
+    use drevezak_cabinets::{INNER_END, line_tuning};
+    use drevezak_core::acoustics::flange_end;
     let src = file(
         "node joint\n\
          line a = cavity -> duct(100 cm2, 300 mm) -> joint\n\
@@ -293,7 +324,8 @@ fn a_line_runs_on_into_the_next() {
     for n in [1u32, 3] {
         let b = build(&src, &Values::new(), d, &volts(n), &Losses::default()).unwrap();
         let nf = f64::from(n);
-        let (inner, outer) = (INNER_END * (0.01 / PI).sqrt(), OUTER_END * (0.02 * nf / PI).sqrt());
+        // the joined mouth: a slot across the 500 mm extrusion, 40 mm high, n times as long
+        let (inner, outer) = (INNER_END * (0.01 / PI).sqrt(), flange_end(0.02 * nf, Some(0.04)));
         let length = 0.3 + inner + 0.2 + outer;
         let volume = (0.4 * 0.6 * 0.5 - d.displacement * 1e-3) * nf;
         let fb = line_tuning(&air, volume, &[(0.01 * nf, 0.3 + inner), (0.02 * nf, 0.2 + outer)]);

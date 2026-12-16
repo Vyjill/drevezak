@@ -241,7 +241,7 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                     }
                     for (x, (end, a)) in el.nodes.iter().zip(ends.iter().zip([a0, a1])) {
                         if x.text == "open" {
-                            net.radiator(end, a * nf, n, &name);
+                            net.radiator(end, a * nf, n, None, &name);
                             net.place(at_clause(ev, el, depth)?.unwrap_or_default());
                         }
                     }
@@ -259,7 +259,10 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                         Some(e) => ev.truth(e, None)?,
                         None => false,
                     };
-                    net.radiator(&node(&el.nodes[0].text), area * nf, if joined { count } else { count * n }, &name);
+                    // joined openings span the extrusion: rectangles their area over it high
+                    let side = (joined && depth > 0.0).then(|| area / f64::from(count.max(1)) / depth);
+                    let count = if joined { count } else { count * n };
+                    net.radiator(&node(&el.nodes[0].text), area * nf, count, side, &name);
                     net.place(at_clause(ev, el, depth)?.unwrap_or_default());
                 }
                 ElemKind::Driver => {
@@ -277,7 +280,7 @@ pub fn build(ev: &Eval, drive: &Drive, losses: &Losses) -> R<Build> {
                     for (k, (x, end)) in el.nodes.iter().zip(&ends).enumerate() {
                         if x.text == "open" {
                             let r = if k == 0 { name.clone() } else { format!("{name} rear") };
-                            net.radiator(end, sd, count * n, &r);
+                            net.radiator(end, sd, count * n, None, &r);
                             if el.clause("at").is_some() {
                                 // the cone at the mounting face, its rear a driver's depth behind
                                 let behind = if k == 0 { 0.0 } else { ev.driver.mounting().depth };
@@ -378,8 +381,8 @@ fn line_net(ev: &Eval, i: usize, name: &str, n: u32, depth: f64, net: &mut Net) 
         from = to;
     }
     if let End::Open(mouth) = &path.end {
-        let area = info.segs[last].areas[1].max(MIN_AREA) * nf;
-        net.radiator(&from, area, if ev.joined(el)? { 1 } else { n }, mouth);
+        let one = info.segs[last].areas[1].max(MIN_AREA);
+        net.radiator(&from, one * nf, if ev.joined(el)? { 1 } else { n }, ev.open_side(el, one)?, mouth);
         let at = match at_clause(ev, el, depth)? {
             Some(at) => at,
             None => info.end.map(|p| vec![[p[0], p[1], depth / 2.0]]).unwrap_or_default(),

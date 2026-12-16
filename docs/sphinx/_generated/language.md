@@ -243,7 +243,7 @@ The indented lines of an element declaration, by element.
 : Separate openings sharing the area.
 
 `joined true`
-: The openings of packed cabinets merge into one.
+: The openings of packed cabinets merge into one. Each spans the extrusion: a rectangle, its area over the extrusion high.
 
 `at POINT | [POINT, …]`
 : Where its openings are in the section, for the stack view; the flow splits equally between the points.
@@ -291,7 +291,7 @@ The indented lines of an element declaration, by element.
 : Leaves out the inner end correction at a chamber's throat.
 
 `joined false`
-: The mouths of packed cabinets stay separate openings.
+: The mouths of packed cabinets stay separate openings, each a circle. Joined (the default), the mouth spans the extrusion: a rectangle, its area over the extrusion high.
 
 `at POINT`
 : Where its open end is in the section, for the stack view; default: a channel's last point.
@@ -733,7 +733,7 @@ A duct folded along a centre line, for a `line`: one segment per leg, of area he
 
 ### `slot(rect, per=…, out=…)`
 
-A slot vent spanning the extrusion, for `vent NAME from CHAMBER = slot(…)`.
+A slot vent spanning the extrusion, for `vent NAME from CHAMBER = slot(…)`. Its opening radiates as a rectangle, as high as the slot, joined with the other cabinets' along the extrusion.
 
 - `rect`: The duct as a rectangle in the section, panel included; or a list of same-size rectangles.
 - `per`: Width of one unit along z, like the built-in types' "width per driver": the units of every driver and cabinet join into one opening. Optional.
@@ -768,11 +768,12 @@ Unflanged end correction 0.614 · √(S/π): what a vent's inner end adds to its
 
 - `area`: The opening's area.
 
-### `outer_end(area)`
+### `outer_end(area, side=…)`
 
-Flanged end correction 8/(3π) · √(S/π): what a radiating mouth adds to its length, for tunings.
+Flanged end correction: what a radiating mouth adds to its length, for tunings. A circle's, 8/(3π) · √(S/π), or a rectangle's with `side`.
 
 - `area`: The opening's area.
+- `side`: A slot's height: the end correction of a rectangle `side` high and area / side long. Optional.
 
 ## Units
 

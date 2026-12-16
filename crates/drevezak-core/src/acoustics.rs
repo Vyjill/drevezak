@@ -70,12 +70,107 @@ pub fn log_frequencies(lo: f64, hi: f64, n: usize) -> Vec<f64> {
 }
 
 /// Returns the radiation impedance of `count` identical openings sharing the total area
-/// `area`. Each radiates into half-space as a flanged circular piston of its own area.
-pub fn radiation_impedance(air: &Air, area: f64, count: u32, f: f64) -> C64 {
-    let one = area / f64::from(count);
-    let x = 2.0 * air.wavenumber(f) * (one / PI).sqrt();
-    C64::new(piston_resistance(x), piston_reactance(x)) * (air.characteristic_impedance(one) / f64::from(count))
+/// `area`, each a piston radiating into half-space from an infinite flange. With `side`, each
+/// is a rectangle `side` (m) across and its area over `side` along ([`rect_piston`]);
+/// without, a circle.
+pub fn radiation_impedance(air: &Air, area: f64, count: u32, side: Option<f64>, f: f64) -> C64 {
+    let n = f64::from(count);
+    let one = area / n;
+    match side {
+        Some(s) => rect_piston(air, s, one / s, f) / n,
+        None => {
+            let x = 2.0 * air.wavenumber(f) * (one / PI).sqrt();
+            C64::new(piston_resistance(x), piston_reactance(x)) * (air.characteristic_impedance(one) / n)
+        }
+    }
 }
+
+/// Returns the end correction (m) of one flanged opening of area `area`: the length of duct
+/// whose air weighs what its radiation mass does at low frequency. With `side`, the opening
+/// is a rectangle `side` across ([`rect_piston`]); without, a circle: (8/3π)·√(area/π).
+pub fn flange_end(area: f64, side: Option<f64>) -> f64 {
+    match side {
+        None => 8.0 / (3.0 * PI) * (area / PI).sqrt(),
+        Some(w) => {
+            let h = area / w;
+            let d = w.hypot(h);
+            let i = 2.0 * w * w * h * ((d + h) / w).ln()
+                + 2.0 * w * h * h * ((d + w) / h).ln()
+                + 2.0 / 3.0 * (w.powi(3) + h.powi(3) - d.powi(3));
+            i / (2.0 * PI * area)
+        }
+    }
+}
+
+/// Returns the radiation impedance of a `w` × `h` rectangular piston moving as one in an
+/// infinite flange, at `f` Hz: (jωρ/2πS²)·∬∬ e^(−jkR)/R over the piston twice, exactly.
+///
+/// The double integral is one over the rectangle's autocorrelation (w − |x|)(h − |y|), taken
+/// in polar coordinates: the radial integrals are closed forms, the angular ones Gauss–Legendre
+/// over panels short enough for the phase kR to turn by at most 1 rad each, in a variable
+/// that keeps the integrand smooth for slots of any aspect ratio.
+pub fn rect_piston(air: &Air, w: f64, h: f64, f: f64) -> C64 {
+    let k = air.wavenumber(f);
+    let i = 4.0 * (rect_wedge(w, h, k) + rect_wedge(h, w, k));
+    C64::new(0.0, f * air.rho / (w * h * w * h)) * i
+}
+
+/// Returns ∫ (ab·m₀ − (a·sinθ + b·cosθ)·m₁ + sinθ·cosθ·m₂) dθ over θ from 0 to atan(b/a),
+/// mₙ = ∫₀^R rⁿ e^(−jkr) dr up to R = a/cosθ: the part of the w × h autocorrelation integral
+/// (a, b) = (w, h) below the diagonal, (h, w) above it. Integrates in v, θ = gd(v), where
+/// R = a·cosh v and dθ = cosθ·dv.
+fn rect_wedge(a: f64, b: f64, k: f64) -> C64 {
+    let top = (b / a).asinh();
+    let panels = 1 + (k * (a.hypot(b) - a)).ceil() as usize + top.ceil() as usize;
+    let step = top / panels as f64;
+    let mut sum = C64::ZERO;
+    for p in 0..panels {
+        for (x, wt) in GAUSS_12 {
+            let v = step * (p as f64 + (x + 1.0) / 2.0);
+            let (sech, tanh) = (1.0 / v.cosh(), v.tanh());
+            let [m0, m1, m2] = radial_moments(k, a * v.cosh());
+            sum += (a * b * m0 - (a * tanh + b * sech) * m1 + sech * tanh * m2) * (wt * sech);
+        }
+    }
+    sum * (step / 2.0)
+}
+
+/// Returns ∫₀^r sⁿ e^(−jks) ds for n = 0, 1, 2: by series below kr = 1/2, where the closed
+/// forms lose digits, else closed.
+fn radial_moments(k: f64, r: f64) -> [C64; 3] {
+    let x = k * r;
+    if x < 0.5 {
+        let mut m = [C64::ZERO; 3];
+        let mut term = C64::ONE;
+        for i in 0..24 {
+            for (n, mn) in m.iter_mut().enumerate() {
+                *mn += term / (n + i + 1) as f64;
+            }
+            term *= C64::new(0.0, -x) / (i + 1) as f64;
+        }
+        [m[0] * r, m[1] * r * r, m[2] * r * r * r]
+    } else {
+        let e = C64::from_polar(1.0, -x);
+        let (jk, jx) = (C64::new(0.0, k), C64::new(0.0, x));
+        [(1.0 - e) / jk, (1.0 - e * (1.0 + jx)) / (jk * jk), (2.0 - e * (2.0 + 2.0 * jx + jx * jx)) / (jk * jk * jk)]
+    }
+}
+
+/// Gauss–Legendre nodes and weights on [−1, 1], 12 points.
+const GAUSS_12: [(f64, f64); 12] = [
+    (-0.981_560_634_246_719_3, 0.047_175_336_386_511_83),
+    (-0.904_117_256_370_474_9, 0.106_939_325_995_318_43),
+    (-0.769_902_674_194_304_7, 0.160_078_328_543_346_23),
+    (-0.587_317_954_286_617_4, 0.203_167_426_723_065_92),
+    (-0.367_831_498_998_180_2, 0.233_492_536_538_354_8),
+    (-0.125_233_408_511_468_9, 0.249_147_045_813_402_8),
+    (0.125_233_408_511_468_9, 0.249_147_045_813_402_8),
+    (0.367_831_498_998_180_2, 0.233_492_536_538_354_8),
+    (0.587_317_954_286_617_4, 0.203_167_426_723_065_92),
+    (0.769_902_674_194_304_7, 0.160_078_328_543_346_23),
+    (0.904_117_256_370_474_9, 0.106_939_325_995_318_43),
+    (0.981_560_634_246_719_3, 0.047_175_336_386_511_83),
+];
 
 /// Returns the impedance of a closed, lossless volume `volume`: the compliance V/(ρc²).
 pub fn chamber_impedance(air: &Air, volume: f64, f: f64) -> C64 {

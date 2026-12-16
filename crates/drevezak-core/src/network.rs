@@ -39,9 +39,10 @@ pub enum Element {
     /// (see [`acoustics::par`]). Flow: out of end `b`.
     Par { a: Node, b: Node, area_a: f64, area_b: f64, length: f64 },
     /// `count` identical openings of total area `area` at `node`, each radiating into
-    /// half-space. `name` labels its curves in the charts; it must be unique.
-    /// Flow: out of the cabinet.
-    Radiator { node: Node, area: f64, count: u32, name: String },
+    /// half-space: rectangles `side` across if given, else circles
+    /// (see [`acoustics::radiation_impedance`]). `name` labels its curves in the charts; it
+    /// must be unique. Flow: out of the cabinet.
+    Radiator { node: Node, area: f64, count: u32, side: Option<f64>, name: String },
     /// `count` identical drivers wired in parallel, cone front facing `front`, rear
     /// facing `rear`. Flow: cone volume velocity, into `front` and out of `rear`.
     Driver { front: Node, rear: Node, driver: Driver, count: u32 },
@@ -128,8 +129,10 @@ impl Element {
             {
                 invalid("Par areas and length must be > 0")
             }
-            Self::Radiator { area, count, name, .. } if !positive(*area) || *count == 0 || name.is_empty() => {
-                invalid("radiator needs an area > 0, a count ≥ 1 and a name")
+            Self::Radiator { area, count, side, name, .. }
+                if !positive(*area) || *count == 0 || name.is_empty() || side.is_some_and(|s| !positive(s)) =>
+            {
+                invalid("radiator needs an area > 0, a count ≥ 1, a name, and a side > 0 if any")
             }
             Self::Driver { driver: d, count, .. }
                 if *count == 0
@@ -148,9 +151,11 @@ impl Element {
             Self::Chamber { node, volume } => {
                 Stamp::Impedance { a: *node, b: GROUND, z: acoustics::chamber_impedance(air, *volume, f) }
             }
-            Self::Radiator { node, area, count, .. } => {
-                Stamp::Impedance { a: *node, b: GROUND, z: acoustics::radiation_impedance(air, *area, *count, f) }
-            }
+            Self::Radiator { node, area, count, side, .. } => Stamp::Impedance {
+                a: *node,
+                b: GROUND,
+                z: acoustics::radiation_impedance(air, *area, *count, *side, f),
+            },
             Self::Branch { a, b, resistance, mass, compliance } => {
                 let zc = compliance.map_or(C64::ZERO, |c| 1.0 / C64::new(0.0, w * c));
                 Stamp::Impedance { a: *a, b: *b, z: C64::new(*resistance, w * mass) + zc }

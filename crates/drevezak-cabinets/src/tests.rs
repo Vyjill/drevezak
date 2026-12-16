@@ -84,12 +84,17 @@ fn slot_area(c: &Case, label: &str) -> f64 {
     }
 }
 
-/// Returns `spec` with every duct lengthened to the prototypes' end correction.
+/// Returns `spec` with every duct lengthened to the prototypes' end correction, and every
+/// radiator a circle, as the prototypes' are.
 fn prototype_ends(spec: &NetworkSpec, c: &Case) -> NetworkSpec {
     let mut out = spec.clone();
     for e in &mut out.elements {
-        if let ElementSpec::Duct { length, label: Some(label), .. } = e {
-            *length += (PROTOTYPE_END - INNER_END) * (slot_area(c, label) / PI).sqrt();
+        match e {
+            ElementSpec::Duct { length, label: Some(label), .. } => {
+                *length += (PROTOTYPE_END - INNER_END) * (slot_area(c, label) / PI).sqrt();
+            }
+            ElementSpec::Radiator { side, .. } => *side = None,
+            _ => {}
         }
     }
     out
@@ -477,7 +482,9 @@ fn paraflex_chamber_and_paths() {
         // no losses: no loss branches, so the bay duct leaves the driver's rear node, "bay"
         let length = |a: &str| ducts.iter().find(|d| d.0 == a).unwrap().3;
         let mouth_area = ducts.iter().find(|d| d.0 == "mouth zone").unwrap().2;
-        let end = OUTER_END * (mouth_area / PI).sqrt();
+        let side = elements(&b.network, |e| matches!(e, ElementSpec::Radiator { .. }))
+            .find_map(|e| if let ElementSpec::Radiator { side, .. } = e { *side } else { None });
+        let end = drevezak_core::acoustics::flange_end(mouth_area, side);
         let long: f64 = ducts.iter().filter(|d| d.0 != "bay").map(|d| d.3).sum::<f64>() + end;
         let short = length("bay") + length("mouth zone") + end;
         let readout_cm = |label: &str| -> f64 {

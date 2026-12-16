@@ -270,6 +270,8 @@ pub struct Reduced {
     /// times its share, so that a radiator drawn at fewer points than it has openings keeps its
     /// air mass. At least 1: points that split one opening are each an opening of their own area.
     pub pistons: Vec<f64>,
+    /// The radiator's side, if its openings are rectangles (see `ElementSpec::Radiator`).
+    pub sides: Vec<Option<f64>>,
 }
 
 impl Reduced {
@@ -279,15 +281,16 @@ impl Reduced {
         let (net, _): (Network, _) = b.network.to_network()?;
         let ports = net.ports(freqs).map_err(|e| e.to_string())?;
         let cabinet = Cabinet::of(b);
-        let (areas, pistons) = cabinet
-            .openings
-            .iter()
-            .map(|o| match &net.elements()[o.element] {
-                Element::Radiator { area, count, .. } => (area * o.share, (f64::from(*count) * o.share).max(1.0)),
-                _ => unreachable!("openings come from radiators"),
-            })
-            .unzip();
-        Ok(Self { cabinet, ports, voltage: b.voltage, areas, pistons })
+        let (mut areas, mut pistons, mut sides) = (Vec::new(), Vec::new(), Vec::new());
+        for o in &cabinet.openings {
+            let Element::Radiator { area, count, side, .. } = &net.elements()[o.element] else {
+                unreachable!("openings come from radiators")
+            };
+            areas.push(area * o.share);
+            pistons.push((f64::from(*count) * o.share).max(1.0));
+            sides.push(*side);
+        }
+        Ok(Self { cabinet, ports, voltage: b.voltage, areas, pistons, sides })
     }
 }
 
@@ -329,6 +332,7 @@ pub fn coupled_sources(
                         area: d.areas[i],
                         share: o.share,
                         pistons: d.pistons[i],
+                        side: d.sides[i],
                     })
                     .collect()
             })
@@ -517,6 +521,9 @@ mod tests {
             .collect();
         assert!(counts.iter().any(|&n| n > 1.0), "a radiator of several vents");
         assert_eq!(r.pistons, counts);
+        assert!(r.sides.iter().all(Option::is_none), "round ports and cones");
+        let r = Reduced::of(&build(&crate::X1), &[40.0]).unwrap();
+        assert!(r.sides.iter().all(|s| s.is_some_and(|s| s > 0.05 && s < 0.2)), "the X1's slots: {:?}", r.sides);
     }
 
     /// The room's frame is the stack's turned a quarter turn: `local` turns the openings with it.

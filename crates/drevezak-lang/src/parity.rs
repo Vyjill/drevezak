@@ -306,4 +306,4 @@ macro_rules! ports {
     };
 }
 
-ports!(sealed, vented, bandpass4, bandpass6, rlh, paraflex, x1, mirrored, mtb, f1);
+ports!(sealed, vented, bandpass4, bandpass6, rlh, th, paraflex, x1, mirrored, mtb, f1);

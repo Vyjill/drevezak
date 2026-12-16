@@ -16,7 +16,7 @@ The **Acoustic diagram** tab, top right, draws the network the solver gets, elem
 | Box | Chamber | A lumped volume of air: one pressure inside, no standing waves |
 | Narrow tube | Duct | A lossless tube solved exactly, so its pipe resonances show |
 | Tapered trapezoid | Par segment | A tube whose area changes linearly along its length (a 2D wedge), solved exactly |
-| Open end with an arrow | Radiator | An opening radiating into half-space, as a flanged piston of the same area |
+| Open end with an arrow | Radiator | An opening radiating into half-space, as a flanged piston of the same area: a circle, or a rectangle for a slot or a mouth |
 | Resistor | Resistance | A loss: leakage, or a vent loss |
 | Membrane | Membrane | Mass, compliance and resistance in series: a passive radiator |
 

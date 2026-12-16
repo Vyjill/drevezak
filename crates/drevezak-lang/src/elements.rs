@@ -70,12 +70,13 @@ pub struct VentInfo {
 
 impl VentInfo {
     /// Returns the vents of an array of `n` cabinets: a slot joins its neighbours' into one
-    /// opening (its units too), round tubes stay separate.
+    /// opening (its units too) and radiates as a rectangle its height high, round tubes stay
+    /// separate circles.
     pub fn vents(&self, n: u32) -> Vent {
         let length = self.length.max(1e-4);
         let count = self.shape.rects.len() as u32 * self.per_duct * n;
-        let group = if self.shape.round.is_some() { 1 } else { self.per_duct * n };
-        Vent { area_one: self.area_one, count, length, group }
+        let (group, side) = if self.shape.round.is_some() { (1, None) } else { (self.per_duct * n, Some(self.size())) };
+        Vent { area_one: self.area_one, count, length, group, side }
     }
 
     /// Returns the diameter of a tube, or the height of a slot.

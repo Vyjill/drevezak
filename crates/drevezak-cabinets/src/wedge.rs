@@ -188,7 +188,7 @@ pub fn mirrored_volumes(g: &Mg, m: &Mounting, pairs: u32) -> MirroredVolumes {
 
 /// Returns the rear ports of `g` for `n` cabinets: 2n slots joined in two openings.
 pub(crate) fn rear_ports(g: &Mg, n: u32) -> Vent {
-    Vent { area_one: g.rear_port_w * g.depth, count: 2 * n, length: g.rear_port_l, group: n }
+    Vent { area_one: g.rear_port_w * g.depth, count: 2 * n, length: g.rear_port_l, group: n, side: Some(g.rear_port_w) }
 }
 
 fn mirrored_section(g: &Mg, m: &Mounting, warn: bool) -> Section {
@@ -272,7 +272,8 @@ impl Enclosure for Mirrored {
         let back = 2.0 * all.back_each;
         let f_rear = ports.tuning(&net.air, back);
         wedge_net(&mut net, &all.front, driver, 2 * n, "back chambers", "mouth");
-        net.radiator("mouth", all.front.s_outlet.max(MIN_AREA), 1, "mouth");
+        let mouth = all.front.s_outlet.max(MIN_AREA);
+        net.radiator("mouth", mouth, 1, Some(mouth / (g.depth * f64::from(n))), "mouth");
         net.part("back_chambers");
         net.chamber("back chambers", back, "back chambers");
         net.leak("back chambers", back, f_rear);
@@ -465,7 +466,7 @@ impl Wedge {
 /// Returns slot vents of `n` cabinets, `per_cabinet` slots each of width `w` over depth
 /// `depth`, joined into `per_cabinet` openings.
 pub(crate) fn slots(w: f64, depth: f64, per_cabinet: u32, n: u32, length: f64) -> Vent {
-    Vent { area_one: w * depth, count: per_cabinet * n, length, group: n }
+    Vent { area_one: w * depth, count: per_cabinet * n, length, group: n, side: Some(w) }
 }
 
 parameters! {

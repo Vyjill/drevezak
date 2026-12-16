@@ -123,12 +123,13 @@ pub const TEMPLATES: [(&str, &str); 3] = [
 
 /// The built-in enclosure types written in the language, in the app's menu order: (id of
 /// the Rust type each reproduces, source).
-pub const ENCLOSURES: [(&str, &str); 10] = [
+pub const ENCLOSURES: [(&str, &str); 11] = [
     ("sealed", include_str!("../enclosures/sealed.dvz")),
     ("vented", include_str!("../enclosures/vented.dvz")),
     ("bandpass4", include_str!("../enclosures/bandpass4.dvz")),
     ("bandpass6", include_str!("../enclosures/bandpass6.dvz")),
     ("rlh", include_str!("../enclosures/rlh.dvz")),
+    ("th", include_str!("../enclosures/th.dvz")),
     ("paraflex", include_str!("../enclosures/paraflex.dvz")),
     ("x1", include_str!("../enclosures/x1.dvz")),
     ("mirrored", include_str!("../enclosures/mirrored.dvz")),

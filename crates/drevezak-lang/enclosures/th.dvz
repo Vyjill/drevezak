@@ -1,0 +1,136 @@
+drevezak 1
+
+## A horn closed at its throat, folded once, its driver feeding it at two points: one
+## sloped divider runs from the front panel back to a fold by the back panel. The upper leg
+## starts closed behind the front panel and widens to the back; the lower leg comes forward
+## and widens to the mouth under the divider. The driver sits in the divider: its cone fires
+## into the upper leg near the throat, its magnet side into the lower leg near the mouth.
+## Only the mouth radiates.
+enclosure th "Folded tapped horn"
+
+view "Side section: back on the left, front on the right"
+
+group "Box (internal)"
+## Internal depth, from the back panel to the front panel.
+param depth "Depth, back to front" = 1200 mm in 500..1600
+## Internal height, floor to top panel.
+param height "Height" = 650 mm in 400..1300
+## Internal width. Both legs and the mouth span all of it.
+param width "Width" = 600 mm in 300..1200
+
+group "Divider"
+## Height of the divider's centre line at the front panel. Above it the throat is closed;
+## below it the mouth opens.
+param front_y "At the front" = 500 mm in 100..1250
+## Height of the divider's centre line at its back end.
+param back_y "At the back" = 400 mm in 50..1250
+## Gap between the divider's back end and the back panel, where the upper leg turns into the
+## lower one.
+param fold "Fold gap" = 150 mm in 30..600
+
+group "Driver"
+## Driver centre along the divider: 0 % at the front panel, 100 % at its back end. Its cone
+## fires up into the upper leg, its magnet sits in the lower one.
+param driver_pos "Driver along the divider" = 25 % in 0..100
+
+group "Construction"
+## Thickness of every panel; the divider's takes height from both legs.
+param t "Panel thickness" = 18 mm in 9..40
+
+preset "Default"
+
+extrude width
+panels t
+bounds rect((-50 mm, -90 mm), (depth + t + 80 mm, height + 40 mm))
+
+## The divider's centre line, from the front panel to its back end, and its thickness
+## measured vertically.
+let front = (depth, front_y)
+let back = (fold, back_y)
+let run = max(depth - fold, 1 mm)
+let span = hypot(run, front_y - back_y)
+let half = t / cos(atan2(front_y - back_y, run)) / 2
+fn mid(x) = back_y + (front_y - back_y) * (x - fold) / run
+## The free height of the upper and the lower leg at `x`.
+fn upper(x) = height - mid(x) - half
+fn lower(x) = mid(x) - half
+## The legs' centre lines.
+fn upper_c(x) = height - upper(x) / 2
+fn lower_c(x) = lower(x) / 2
+
+text "back" at (0, -30 mm)
+text "front" at (depth + t, -30 mm) anchor (1, 0)
+text "throat" at (depth - 20 mm, upper_c(depth)) anchor (1, 0.5)
+text "mouth" at (depth - 20 mm, lower_c(depth)) anchor (1, 0.5)
+
+panel path((depth + t / 2, mid(depth)), (depth + t / 2, height + t / 2), (-t / 2, height + t / 2),
+  (-t / 2, -t / 2), (depth + t, -t / 2))
+wall divider = segment(front, back)
+
+## The driver, its cone on the divider's upper face, its magnet below.
+let u = (-run, back_y - front_y) / span
+let down = (-u.y, u.x)
+let centre = front + u * driver_pos * span - down * t / 2
+let x = centre.x
+node cone_tap
+node magnet_tap
+driver woofer front cone_tap rear magnet_tap at centre along u normal down
+
+## From the cone, forward to the closed throat.
+line stub = cone_tap
+  -> par(upper(x) * width, upper(depth) * width, hypot(depth - x, upper_c(depth) - upper_c(x)), label="to the throat")
+  -> closed
+  shape poly((x, height), (depth, height), (depth, mid(depth) + half), (x, mid(x) + half))
+  fill "front"
+
+## From the cone, back along the upper leg, round the fold and forward to the magnet.
+let g = (fold / 2, mid(fold))
+let leg1 = hypot(x - fold, upper_c(x) - upper_c(fold))
+let fold_in = hypot(g.x - fold, upper_c(fold) - g.y)
+let fold_out = hypot(fold - g.x, g.y - lower_c(fold))
+let leg2_in = hypot(x - fold, lower_c(x) - lower_c(fold))
+line horn = cone_tap
+  -> par(upper(x) * width, upper(fold) * width, leg1, label="upper leg")
+  -> par(upper(fold) * width, fold * width, fold_in, label="fold, in")
+  -> par(fold * width, lower(fold) * width, fold_out, label="fold, out")
+  -> par(lower(fold) * width, lower(x) * width, leg2_in, label="lower leg, to the magnet")
+  -> magnet_tap
+  shape poly((0, height), (x, height), (x, mid(x) + half), (fold, mid(fold) + half), (fold, mid(fold) - half),
+    (x, mid(x) - half), (x, 0), (0, 0))
+  fill "front"
+
+## From the magnet forward to the mouth.
+let leg2_out = hypot(depth - x, lower_c(depth) - lower_c(x))
+line mouth = magnet_tap
+  -> par(lower(x) * width, lower(depth) * width, leg2_out, label="lower leg, to the mouth")
+  -> open "mouth"
+  at (depth + t, lower_c(depth))
+  shape poly((x, mid(x) - half), (depth, mid(depth) - half), (depth, 0), (x, 0))
+  fill "port"
+
+let total = stub.length + horn.length + mouth.length
+readout "Cabinet (outside)" =
+  "{(width + 2 * t) / 1 mm:.0} × {(height + 2 * t) / 1 mm:.0} × {(depth + 2 * t) / 1 mm:.0} mm (W × H × D)"
+readout "Horn" = "{total / 1 cm:.0} cm: throat {upper(depth) * width}, fold {fold * width}, mouth {lower(depth) * width}"
+readout "Taps" = "cone {stub.length / 1 cm:.0} cm from the throat, magnet {(stub.length + horn.length) / 1 cm:.0} cm"
+
+let r = driver.cutout / 2
+warn upper(depth) < 20 mm on divider: "Throat closes up: lower the divider at the front"
+  else lower(fold) < 20 mm on divider: "Lower leg closes up at the back: raise the divider there"
+  else upper(fold) < 20 mm on divider: "Upper leg closes up at the back: lower the divider there"
+warn fold > depth - 100 mm on divider: "Divider too short: narrow the fold gap"
+warn driver_pos * span < r + 20 mm or (1 - driver_pos) * span < r + 20 mm on divider:
+  "Driver cutout runs off the divider"
+warn width < driver.cutout + 20 mm on divider: "Width ({width}) too small for the {driver.cutout} cutout"
+warn any([p.y < 0 or p.x > depth or p.x < 0 for p in woofer.body]) on divider:
+  "Driver body hits the floor or a panel"
+warn upper(x) < 30 mm on divider: "No room for the cone: lower the divider at the driver"
+
+## The divider's back end: fold gap and its height there.
+handle divider_back at back moves fold, back_y
+
+## Where the divider meets the front panel.
+handle divider_front at front along y moves front_y
+
+## Front top corner: depth and height of the box.
+handle front_top at (depth, height) moves depth, height

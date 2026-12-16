@@ -64,13 +64,13 @@ What the solver gets at the defaults, with the RCF LF18G401 and one cabinet. The
 | line loss, Qp 100 | Resistance | — |
 | line, down the back | Duct | 1260 cm² × 47.3 cm |
 | line, along the floor | Duct | 1000 cm² × 42.4 cm |
-| mouth | Radiator | 1000 cm² |
+| mouth | Radiator | 1000 cm², rectangular, 20 cm across |
 
 ## Read-outs
 
 Under the views, at the same defaults:
 
 - **Cabinet (outside)**: 536 × 786 × 568 mm (W × H × D)
-- **Rear chamber**: 98 L, tuned 46.2 Hz with the line
+- **Rear chamber**: 98 L, tuned 46.5 Hz with the line
 - **Line**: 77 cm long, throat 1260 cm², mouth 1000 cm²
 - **Drive per cabinet**: 2.83 V, 1.7 W into Re

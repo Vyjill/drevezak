@@ -203,7 +203,7 @@ pub static FUNCTIONS: &[Function] = &[
                 "The way the mouth faces, along x or y, e.g. (0, -1); default: the box face the rectangle reaches.",
             ),
         ],
-        "A slot vent spanning the extrusion, for `vent NAME from CHAMBER = slot(…)`.",
+        "A slot vent spanning the extrusion, for `vent NAME from CHAMBER = slot(…)`. Its opening radiates as a rectangle, as high as the slot, joined with the other cabinets' along the extrusion.",
     ),
     func(
         "helmholtz",
@@ -232,8 +232,11 @@ pub static FUNCTIONS: &[Function] = &[
     func("inner_end", AREA, "Unflanged end correction 0.614 · √(S/π): what a vent's inner end adds to its length."),
     func(
         "outer_end",
-        AREA,
-        "Flanged end correction 8/(3π) · √(S/π): what a radiating mouth adds to its length, for tunings.",
+        &[
+            req("area", "The opening's area."),
+            opt("side", "A slot's height: the end correction of a rectangle `side` high and area / side long."),
+        ],
+        "Flanged end correction: what a radiating mouth adds to its length, for tunings. A circle's, 8/(3π) · √(S/π), or a rectangle's with `side`.",
     ),
 ];
 
@@ -393,7 +396,14 @@ pub static CLAUSES: &[(&str, Word)] = &[
     ("branch", word("label", "label \"…\"", "Its name in the acoustic diagram.")),
     ("radiator", word("area", "area S", "The opening's total area.")),
     ("radiator", word("count", "count N", "Separate openings sharing the area.")),
-    ("radiator", word("joined", "joined true", "The openings of packed cabinets merge into one.")),
+    (
+        "radiator",
+        word(
+            "joined",
+            "joined true",
+            "The openings of packed cabinets merge into one. Each spans the extrusion: a rectangle, its area over the extrusion high.",
+        ),
+    ),
     (
         "radiator",
         word(
@@ -435,7 +445,14 @@ pub static CLAUSES: &[(&str, Word)] = &[
     ("vent", word("label", "label \"…\"", "Its name in the acoustic diagram and the charts.")),
     ("line", word("tuned", "tuned F", "The frequency its loss is defined at: gives a line from a node a loss.")),
     ("line", word("inner_end", "inner_end false", "Leaves out the inner end correction at a chamber's throat.")),
-    ("line", word("joined", "joined false", "The mouths of packed cabinets stay separate openings.")),
+    (
+        "line",
+        word(
+            "joined",
+            "joined false",
+            "The mouths of packed cabinets stay separate openings, each a circle. Joined (the default), the mouth spans the extrusion: a rectangle, its area over the extrusion high.",
+        ),
+    ),
     (
         "line",
         word(

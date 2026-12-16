@@ -157,7 +157,7 @@ pub fn volumes(g: &Geometry, n: u32, m: &Mounting) -> Volumes {
 /// The two vents of geometry `g` for `n` drivers side by side: (top, bottom). The slots of
 /// all drivers join into one opening each.
 pub(crate) fn vents(g: &Geometry, n: u32) -> (Vent, Vent) {
-    let slot = |h: f64, l: f64| Vent { area_one: h * g.width, count: n, length: l, group: n };
+    let slot = |h: f64, l: f64| Vent { area_one: h * g.width, count: n, length: l, group: n, side: Some(h) };
     (slot(g.top_slot_h, g.top_slot_l), slot(g.bot_slot_h, g.bot_slot_l))
 }
 

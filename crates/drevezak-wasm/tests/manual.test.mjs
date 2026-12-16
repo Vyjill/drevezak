@@ -15,6 +15,7 @@ import {
   evaluate,
   initSync,
   roomAcoustics,
+  solve,
   stackCabinets,
   stackField,
   stackResponse,
@@ -61,12 +62,33 @@ function json(x, depth = 0) {
   return JSON.stringify(x);
 }
 
-/** The Cabinet tab at the defaults: inputs, network and every chart. */
+/** The Cabinet tab at the defaults: inputs, network and every chart; and the radiation
+ * impedance of rectangular openings, read off a driver loaded by one: p / U at its node. */
 function cabinetData() {
   const p = project();
   const ev = evaluate(p);
   assert.equal(ev.error, null);
-  return { project: p, voltage: ev.voltage, network: ev.network, readouts: ev.readouts, charts: ev.charts };
+  const driver = ev.network.elements.find((e) => e.type === "driver").driver;
+  const freqs = Array.from({ length: 25 }, (_, i) => 10 * 50 ** (i / 24));
+  // an X1's 80 mm × 1.14 m slot, four of them joined end to end, a 300 mm square
+  const pistons = [[0.0912, 0.08], [0.3648, 0.08], [0.09, 0.3]].map(([area, side]) => {
+    const spec = { elements: [
+      { type: "driver", front: "mouth", rear: "box", driver },
+      { type: "chamber", node: "box", volume: 0.1 },
+      { type: "radiator", node: "mouth", area, side, name: "opening" },
+    ] };
+    const s = solve(spec, freqs, 2.83);
+    const [p, u] = [s.pressure.mouth, s.flow[2]];
+    const z = Array.from(freqs, (_, i) => {
+      const d = u.re[i] ** 2 + u.im[i] ** 2;
+      return [(p.re[i] * u.re[i] + p.im[i] * u.im[i]) / d, (p.im[i] * u.re[i] - p.re[i] * u.im[i]) / d];
+    });
+    return { area, side, z };
+  });
+  return {
+    project: p, voltage: ev.voltage, network: ev.network, readouts: ev.readouts, charts: ev.charts,
+    pistons: { freqs, openings: pistons },
+  };
 }
 
 /** A stack of four default Vented boxes: inputs, placed openings, a map and mics outdoors and in a room, decoupled and coupled. */
@@ -128,11 +150,46 @@ function stackData() {
   };
 }
 
+/** Packed cabinets: the X1 at one and four cabinets (networks, read-outs), and per type, what
+ * packing four cabinets changes in each model: the Cabinet tab's count, ×4 − (×1 + 12 dB), and the
+ * coupled stack's, coupled − decoupled less one cabinet's own, for four default cabinets packed
+ * along the extrusion on rigid ground, a mic on the ground 10 m ahead. */
+function packingData() {
+  const range = { min: 20, max: 120, points: 187 };
+  const design = (id, n) => ({
+    ...project(), enclosure: id, values: enclosureTypes().find((t) => t.id === id).presets[0].values,
+    drive: { mode: "volts", level: 2.83, cabinets: n }, frequencies: range,
+  });
+  const x1 = Object.fromEntries([1, 4].map((n) => {
+    const ev = evaluate(design("x1", n));
+    return [n, { network: ev.network, readouts: ev.readouts }];
+  }));
+  const types = enclosureTypes().map((t) => {
+    const [box] = stackCabinets([design(t.id, 1)]);
+    // the extrusion's direction in the stack: across for side sections, up for plan sections,
+    // back for a front section
+    const front = evaluate(design(t.id, 1)).section.front;
+    const axis = { right: "across", left: "across", up: "up", down: "up", out: "back" }[front];
+    const placements = [0, 1, 2, 3].map((i) => ({
+      design: 0, x: axis === "across" ? (i - 2) * box.size[0] : -box.size[0] / 2, y: axis === "up" ? i * box.size[1] : 0,
+      setback: axis === "back" ? i * box.size[2] : 0, reversed: false, rotation: 0, muted: false,
+    }));
+    const spl = (cabinets, coupled) =>
+      stackResponse([design(t.id, 1)], cabinets, [[0, 0, 10]], "rigid", range, coupled).points[0].spl;
+    return {
+      id: t.id, name: t.name, axis,
+      tab: [1, 4].map((n) => evaluate(design(t.id, n)).charts.spl),
+      stack: { one: [false, true].map((c) => spl(placements.slice(0, 1), c)), four: [false, true].map((c) => spl(placements, c)) },
+    };
+  });
+  return { freqs: evaluate(design("sealed", 1)).charts.freqs, x1, types };
+}
+
 test("the data of the mathematics notebooks are up to date", () => {
   const dir = new URL("_generated/math/", docs);
   mkdirSync(dir, { recursive: true });
   const stale = [];
-  for (const [name, data] of [["cabinet.json", cabinetData()], ["stack.json", stackData()]]) {
+  for (const [name, data] of [["cabinet.json", cabinetData()], ["stack.json", stackData()], ["packing.json", packingData()]]) {
     const file = new URL(name, dir);
     const text = json(plain(data)) + "\n";
     let old = "";
@@ -208,7 +265,7 @@ test("the map page quotes what coupling changes", () => {
     ["Sealed", ["sealed"]],
     ["Vented", ["vented"]],
     ["4th- and 6th-order bandpass", ["bandpass4", "bandpass6"]],
-    ["Rear-loaded horn, paraflex, X1, mirrored X1, MTB, F1", ["rlh", "paraflex", "x1", "mirrored", "mtb", "f1"]],
+    ["Rear-loaded and tapped horns, paraflex, X1, mirrored X1, MTB, F1", ["rlh", "th", "paraflex", "x1", "mirrored", "mtb", "f1"]],
   ];
   for (const [label, ids] of rows) {
     const rigid = ids.map((id) => change(id, "rigid"));

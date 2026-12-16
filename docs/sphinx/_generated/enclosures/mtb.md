@@ -70,12 +70,12 @@ What the solver gets at the defaults, with the RCF LF18G401 and one cabinet. The
 | taper | Par segment | 1130 cm² → 1300 cm², 24.8 cm |
 | centre vent loss, Qp 100 | Resistance | — |
 | centre vent | Duct | 1300 cm² × 32.5 cm |
-| centre vent | Radiator | 1300 cm² |
+| centre vent | Radiator | 1300 cm², rectangular, 20 cm across |
 | magnet chambers | Chamber | 464 L |
 | leakage, Ql 7 | Resistance | — |
 | outer slots loss, Qp 100 | Resistance | — |
 | outer slots | Duct | 1040 cm² × 47.9 cm |
-| outer slots | Radiator | 1040 cm² in 2 |
+| outer slots | Radiator | 1040 cm² in 2, rectangular, 8 cm across |
 
 ## Read-outs
 
@@ -83,6 +83,6 @@ Under the views, at the same defaults:
 
 - **Cabinet (inside)**: 1300 × 750 × 650 mm (634 L)
 - **Baffles**: 55.1 cm, -3.0° (+ = converging to the front)
-- **Cone chamber**: 61 L, tuned 112.9 Hz: back 923 cm² → drivers 1130 cm² → duct 1300 cm²
-- **Magnet chambers**: 2 × 232 L, tuned 33.7 Hz
+- **Cone chamber**: 61 L, tuned 114.7 Hz: back 923 cm² → drivers 1130 cm² → duct 1300 cm²
+- **Magnet chambers**: 2 × 232 L, tuned 34.4 Hz
 - **Drive per cabinet**: 2.83 V, 3.3 W into Re

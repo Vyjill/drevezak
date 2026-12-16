@@ -9,10 +9,10 @@
 
 use std::f64::consts::PI;
 
+use drevezak_core::acoustics::flange_end;
+
 use crate::Enclosure;
-use crate::build::{
-    Build, Drive, Front, Handle, HandleAxis, INNER_END, Losses, Mount, Net, OUTER_END, Section, ShapeKind, Text,
-};
+use crate::build::{Build, Drive, Front, Handle, HandleAxis, INNER_END, Losses, Mount, Net, Section, ShapeKind, Text};
 use crate::build::{cm2, drive_readout, hz, line_tuning, litres, readout};
 use crate::driver::{DriverSpec, Mounting};
 use crate::geometry::{P, body_points, driver_shapes, shape, shoelace};
@@ -208,7 +208,8 @@ impl Enclosure for Rlh {
         let volume = net_volume(&g, &m).max(1e-4);
         let [(s1, l1), (s2, l2)] = segments(&g, g.width);
         let ducts = [(s1 * n_f, l1 + INNER_END * (s1 / PI).sqrt()), (s2 * n_f, l2)];
-        let mouth_end = OUTER_END * (ducts[1].0 / PI).sqrt();
+        let side = Some(s2 / g.width);
+        let mouth_end = flange_end(ducts[1].0, side);
         let acoustic = [ducts[0], (ducts[1].0, ducts[1].1 + mouth_end)];
 
         let mut net = Net::new(losses);
@@ -216,7 +217,7 @@ impl Enclosure for Rlh {
         let mass = net.air.rho * acoustic.iter().map(|(s, l)| l / s).sum::<f64>();
         net.part("woofer");
         net.driver("outside", "chamber", driver, n);
-        net.radiator("outside", driver.sd * 1e-4 * n_f, n, "cone");
+        net.radiator("outside", driver.sd * 1e-4 * n_f, n, None, "cone");
         net.part("cavity");
         net.chamber("chamber", volume * n_f, "rear chamber");
         net.leak("chamber", volume * n_f, fb);
@@ -224,7 +225,7 @@ impl Enclosure for Rlh {
         let inlet = net.vent_loss("chamber", mass, fb, "line");
         net.duct(&inlet, "bend", ducts[0].0, ducts[0].1, "line, down the back");
         net.duct("bend", "mouth", ducts[1].0, ducts[1].1, "line, along the floor");
-        net.radiator("mouth", ducts[1].0, 1, "mouth");
+        net.radiator("mouth", ducts[1].0, 1, side, "mouth");
 
         let warnings = warnings(&g, &m);
         let l = layout(&g);

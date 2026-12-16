@@ -9,7 +9,7 @@ Pick it in the **Enclosure** panel, at the top of the left panel; its descriptio
 | Family | Types | You set |
 |---|---|---|
 | Volume-first | Sealed, vented, 4th- and 6th-order bandpass | Net volumes and tunings, as in WinISD or Hornresp. drevezak derives the box's dimensions from adjustable proportions, so the section and the 3D view still show a real box. Ports are round. |
-| Dimension-first | Folded rear-loaded horn, split-path paraflex, X1, mirrored double X1, MTB, F1 | Dimensions. Their shape defines them; volumes and tunings are read-outs. |
+| Dimension-first | Folded rear-loaded horn, folded tapped horn, split-path paraflex, X1, mirrored double X1, MTB, F1 | Dimensions. Their shape defines them; volumes and tunings are read-outs. |
 
 Your own types, written in the [enclosure editor](../editor/index.md), appear under **Yours** in the same menu.
 

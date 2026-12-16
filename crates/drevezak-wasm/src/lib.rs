@@ -54,6 +54,8 @@ export type Element = (
   | { type: "duct"; a: NodeName; b: NodeName; area: number; length: number }
   | { type: "par"; a: NodeName; b: NodeName; areaA: number; areaB: number; length: number }
   | { type: "radiator"; node: NodeName; area: number; name: string; count?: number;
+      /** Rectangles this high (m), across the way packed cabinets join them; else circles. */
+      side?: number;
       /** Its openings, one cabinet's: section x, y and z along the extrusion (m). */
       at?: [number, number, number][] }
   | { type: "driver"; front: NodeName; rear: NodeName; driver: DriverParams; count?: number }

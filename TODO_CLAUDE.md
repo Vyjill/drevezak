@@ -141,7 +141,8 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 - **Faces as baffles:** decoupled overstates a raised opening's resistance, coupled understates it.
 - **Per-cabinet charts under coupling:** excursion, impedance.
 - **A coupled Cabinet tab:** its N packed cabinets as a real array (decision 3).
-- **Touching mouths:** the monopole mutual impedance is weakest exactly where it matters most, adjacent mouths. Split them into sub-pistons; `joined` is then no longer needed in a stack.
+- **Touching mouths:** the monopole mutual impedance is weakest exactly where it matters most, adjacent mouths: the stack's packing effect differs from the cabinet count by up to 2.6 dB (paraflex) and 1.9 dB (F1) below 120 Hz. Exact mutual terms of coplanar rectangles (inclusion–exclusion over the autocorrelation integral of `acoustics::rect_piston`), or sub-pistons; `joined` is then no longer needed in a stack.
+- **Separate ports in the cabinet count** load no one but themselves: packing changes a bandpass by about 1 dB in the stack, by nothing in the Cabinet tab.
 - **Large mouths:** a 0.6 m slot at 450 Hz is 0.8 λ wide, and one point source misses its directivity. A radiator's `at` already takes several points (the flow splits equally); nothing splits a long mouth on its own yet.
 
 ### Views
@@ -165,7 +166,7 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 ### Validation still to do
 
 - A cardioid end to end, once delay exists: λ/4 spacing with a λ/4 delay through the DSP. The field test builds the delayed sources directly.
-- Packed identical cabinets, the coupled stack versus the Cabinet tab's cabinet count (measured 2026-12-16, four default cabinets on the ground, 20–120 Hz): they agree within 0.7 dB for sealed and vented boxes, where the count models no coupling at all, within 2 dB for the bandpasses and the RLH, 2.7 dB for the paraflex, 3.4 to 3.9 dB for the F1, mirrored X1 and MTB, and 12 dB for the X1 (the stack's level brought back from 10 m to 1 m, so only roughly above 100 Hz). Likely cause: the mouths' air mass where they touch (one joined opening of N× the area versus N monopoles). Explain the gap before trusting either: the exact mutual impedance of two adjacent baffled pistons against the monopole formula, or BEM.
+- Packed identical cabinets: done 2026-12-16 (`docs/sphinx/math/packing.md`; the 12 dB of the X1 came from its joined slot radiating as a circle). Now within 2.6 dB below 120 Hz; what is left is under Coupling: leftovers.
 - Rooms against pyroomacoustics (MIT; Python, image sources for shoebox rooms), in `tests/` like the prototypes. Today `room` is checked against its own image sum.
 - Arrays against a free closed-source tool such as AFMG's EASE Focus. I know of no open-source array simulator coupled to a box model; worth a search before building.
 

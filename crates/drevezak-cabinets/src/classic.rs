@@ -60,7 +60,13 @@ impl Port {
 
     /// Returns the vent for `cabinets` cabinets, each port radiating on its own.
     fn vent(&self, air: &Air, volume: f64, t: f64, cabinets: u32) -> Vent {
-        Vent { area_one: self.area_one(), count: self.count * cabinets, length: self.length(air, volume, t), group: 1 }
+        Vent {
+            area_one: self.area_one(),
+            count: self.count * cabinets,
+            length: self.length(air, volume, t),
+            group: 1,
+            side: None,
+        }
     }
 }
 
@@ -203,7 +209,7 @@ fn build_layout(l: &Layout, names: &Names, driver: &DriverSpec, drive: &Drive, l
     net.part("woofer");
     net.driver(front_node, names.chambers[0], driver, total);
     if single {
-        net.radiator("outside", driver.sd * 1e-4 * f64::from(total), total, "cone");
+        net.radiator("outside", driver.sd * 1e-4 * f64::from(total), total, None, "cone");
     }
     for (i, c) in l.chambers.iter().enumerate() {
         let volume = c.volume * f64::from(n);
@@ -455,7 +461,7 @@ fn drag_layout(l: &Layout, handle: &str, x: f64, y: f64, m: &Mounting, air: &Air
             // keep the gross volume, so the box does not move: the tube's outer volume comes
             // off the net volume, which retunes the port; iterate until the length is `len`
             let (disp, gross) = (l.displacement(m), c.gross(air, l.t, l.displacement(m)));
-            let vent = Vent { area_one: port.area_one(), count: port.count, length: len, group: 1 };
+            let vent = Vent { area_one: port.area_one(), count: port.count, length: len, group: 1, side: None };
             let mut chamber = c;
             for _ in 0..50 {
                 chamber.port = Some(Port { fb: vent.tuning(air, chamber.volume), ..port });

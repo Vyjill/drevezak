@@ -69,7 +69,7 @@ What the solver gets at the defaults, with the RCF LF18G401 and one cabinet. The
 | short path loss, Qp 100 | Resistance | — |
 | bay | Duct | 1441 cm² × 24.4 cm |
 | mouth | Duct | 1728 cm² × 9.8 cm |
-| mouth | Radiator | 1728 cm² |
+| mouth | Radiator | 1728 cm², rectangular, 38.4 cm across |
 
 ## Read-outs
 
@@ -77,7 +77,7 @@ Under the views, at the same defaults:
 
 - **Cabinet (outside)**: 636 × 486 × 596 mm (W × H × D)
 - **Cone chamber**: 17 L
-- **Long path (cone side)**: 109 cm, split in two; resonates with the chamber at 73.0 Hz
-- **Short path (magnet side)**: 54 cm; quarter wave 158.5 Hz
+- **Long path (cone side)**: 109 cm, split in two; resonates with the chamber at 73.1 Hz
+- **Short path (magnet side)**: 54 cm; quarter wave 159.3 Hz
 - **Mouth**: 1728 cm²
 - **Drive per cabinet**: 2.83 V, 1.7 W into Re

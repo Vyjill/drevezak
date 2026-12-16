@@ -34,6 +34,18 @@ const PISTON_R: [(f64, f64); 7] = [
     (40.0, 0.9936980840981208),
 ];
 
+/// Baffled rectangular pistons (w, h, f, R, X) at ρ = 1.205, c = 343: from the rectangle's
+/// autocorrelation in NumPy (2000-point Gauss–Legendre), R also from the far field's power
+/// over the half-space (agree to 1e-12).
+const RECT_PISTON: [(f64, f64, f64, f64, f64); 6] = [
+    (1.14, 0.08, 40.0, 3.463933741243e+01, 3.226403574978e+02),
+    (1.14, 0.08, 300.0, 8.930091077289e+02, 1.533599446737e+03),
+    (0.3, 0.3, 1000.0, 4.761108772559e+03, 6.922503164657e+02),
+    (4.56, 0.08, 150.0, 1.180679107577e+02, 2.476700175535e+02),
+    (0.05, 2.0, 80.0, 1.127440603068e+02, 4.152987317425e+02),
+    (0.6, 0.3, 5.0, 5.517816619887e-01, 4.101750434738e+01),
+];
+
 fn rel(a: f64, b: f64) -> f64 {
     ((a - b) / b).abs()
 }
@@ -70,6 +82,39 @@ fn piston_resistance_matches_mpmath() {
     for (x, want) in PISTON_R {
         assert!(rel(piston_resistance(x), want) < 1e-14, "R({x}): {} vs {want}", piston_resistance(x));
     }
+}
+
+#[test]
+fn rect_piston_matches_numpy() {
+    let air = Air::default();
+    for (w, h, f, r, x) in RECT_PISTON {
+        let z = acoustics::rect_piston(&air, w, h, f);
+        assert!(crel(z, C64::new(r, x)) < 1e-10, "{w} × {h} at {f} Hz: {z} vs {r} + {x}j");
+        assert!(crel(acoustics::rect_piston(&air, h, w, f), z) < 1e-12, "{w} × {h} not symmetric");
+    }
+}
+
+#[test]
+fn rect_piston_limits() {
+    let air = Air::default();
+    for (w, h) in [(0.3, 0.3), (1.14, 0.08), (0.02, 3.0)] {
+        let (s, f) = (w * h, 0.01);
+        let z = acoustics::rect_piston(&air, w, h, f);
+        let w_rad = 2.0 * std::f64::consts::PI * f;
+        let k = air.wavenumber(f);
+        assert!(rel(z.re, air.rho * air.c * k * k / (2.0 * std::f64::consts::PI)) < 1e-6, "{w} × {h}: R {}", z.re);
+        let mass = z.im / w_rad * s / air.rho;
+        assert!(rel(mass, acoustics::flange_end(s, Some(w))) < 1e-6, "{w} × {h}: end {mass}");
+        let z = acoustics::rect_piston(&air, w, h, 40_000.0);
+        assert!(
+            rel(z.re, air.characteristic_impedance(s)) < 0.02 && z.im.abs() < 0.1 * z.re,
+            "{w} × {h}: {z} at 40 kHz"
+        );
+    }
+    let circle = acoustics::flange_end(0.09, None);
+    assert!(rel(acoustics::flange_end(0.09, Some(0.3)), circle) < 0.012, "the square's end is near the circle's");
+    let count = acoustics::radiation_impedance(&air, 0.4, 4, Some(0.2), 80.0);
+    assert!(crel(count, acoustics::rect_piston(&air, 0.2, 0.5, 80.0) / 4.0) < 1e-14);
 }
 
 #[test]
@@ -117,13 +162,14 @@ fn sealed_box_matches_closed_form() {
     let mut net = Network::new(air);
     let (front, rear) = (net.node(), net.node());
     let drv = net.add(Element::Driver { front, rear, driver: d, count: 1 }).unwrap();
-    let rad = net.add(Element::Radiator { node: front, area: d.sd, count: 1, name: "cone".into() }).unwrap();
+    let rad =
+        net.add(Element::Radiator { node: front, area: d.sd, count: 1, side: None, name: "cone".into() }).unwrap();
     net.add(Element::Chamber { node: rear, volume: 0.15 }).unwrap();
     let freqs = acoustics::log_frequencies(10.0, 2000.0, 300);
     let sol = net.solve(&freqs, eg).unwrap();
     for (i, &f) in freqs.iter().enumerate() {
         let s = d.source(eg, f);
-        let zr = acoustics::radiation_impedance(&air, d.sd, 1, f);
+        let zr = acoustics::radiation_impedance(&air, d.sd, 1, None, f);
         let u = s.p / (s.z + zr + acoustics::chamber_impedance(&air, 0.15, f));
         assert!(crel(sol.flow[drv][i], u) < 1e-12);
         assert!(crel(sol.flow[rad][i], u) < 1e-12);
@@ -140,12 +186,13 @@ fn duct_matches_closed_form_even_at_half_wavelength() {
     let (throat, mouth) = (net.node(), net.node());
     let drv = net.add(Element::Driver { front: throat, rear: GROUND, driver: d, count: 1 }).unwrap();
     net.add(Element::Duct { a: throat, b: mouth, area: 0.05, length: 1.0 }).unwrap();
-    let rad = net.add(Element::Radiator { node: mouth, area: 0.05, count: 1, name: "mouth".into() }).unwrap();
+    let rad =
+        net.add(Element::Radiator { node: mouth, area: 0.05, count: 1, side: None, name: "mouth".into() }).unwrap();
     let freqs = [20.0, 171.5, 343.0, 400.0];
     let sol = net.solve(&freqs, eg).unwrap();
     for (i, &f) in freqs.iter().enumerate() {
         let (s, t) = (d.source(eg, f), acoustics::duct(&air, 0.05, 1.0, f));
-        let zr = acoustics::radiation_impedance(&air, 0.05, 1, f);
+        let zr = acoustics::radiation_impedance(&air, 0.05, 1, None, f);
         let u_in = s.p / (s.z + (t.a * zr + t.b) / (t.c * zr + t.d));
         assert!(crel(sol.flow[drv][i], u_in) < 1e-12, "{f} Hz");
         assert!(crel(sol.flow[rad][i], u_in / (t.c * zr + t.d)) < 1e-12, "{f} Hz");
@@ -185,7 +232,7 @@ fn driver_count_equals_separate_drivers() {
             }
         }
         net.add(Element::Chamber { node: rear, volume: 0.2 }).unwrap();
-        net.add(Element::Radiator { node: front, area: 0.3, count: 1, name: "front".into() }).unwrap();
+        net.add(Element::Radiator { node: front, area: 0.3, count: 1, side: None, name: "front".into() }).unwrap();
         net.solve(&[20.0, 50.0, 200.0], 2.83).unwrap()
     };
     let (one, two) = (build(true), build(false));
@@ -207,9 +254,9 @@ fn rejects_invalid_networks() {
     assert_eq!(net.solve(&[10.0], 1.0), Err(Error::NoDriver));
 
     net.add(Element::Driver { front: a, rear: GROUND, driver: d, count: 1 }).unwrap();
-    net.add(Element::Radiator { node: a, area: 0.1, count: 1, name: "out".into() }).unwrap();
+    net.add(Element::Radiator { node: a, area: 0.1, count: 1, side: None, name: "out".into() }).unwrap();
     assert!(matches!(
-        net.add(Element::Radiator { node: a, area: 0.1, count: 1, name: "out".into() }),
+        net.add(Element::Radiator { node: a, area: 0.1, count: 1, side: None, name: "out".into() }),
         Err(Error::InvalidElement(_))
     ));
     assert_eq!(net.solve(&[20.0, 10.0], 1.0), Err(Error::InvalidFrequencies));

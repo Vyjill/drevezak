@@ -31,7 +31,7 @@
 //! let mut net = Network::new(air);
 //! let (front, rear) = (net.node(), net.node());
 //! net.add(Element::Driver { front, rear, driver, count: 1 })?;
-//! net.add(Element::Radiator { node: front, area: driver.sd, count: 1, name: "cone".into() })?;
+//! net.add(Element::Radiator { node: front, area: driver.sd, count: 1, side: None, name: "cone".into() })?;
 //! net.add(Element::Chamber { node: rear, volume: 0.150 })?;
 //!
 //! let freqs = drevezak_core::acoustics::log_frequencies(10.0, 500.0, 200);

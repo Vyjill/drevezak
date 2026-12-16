@@ -56,7 +56,7 @@ The largest change coupling makes, for four cabinets of each type's default pres
 | Sealed | 0.3 dB | 0.4 dB |
 | Vented | 0.7 dB | 3.0 dB |
 | 4th- and 6th-order bandpass | 1.5 to 2.0 dB | 0.5 to 0.8 dB |
-| Rear-loaded horn, paraflex, X1, mirrored X1, MTB, F1 | 0.7 to 2.7 dB | 4.5 to 12.5 dB |
+| Rear-loaded and tapped horns, paraflex, X1, mirrored X1, MTB, F1 | 0.7 to 3.3 dB | 4.7 to 12.7 dB |
 
 - **The ground** gives about half of it below 120 Hz: in free field the change is half as large, or less.
 - **The largest values** sit at the bottom of deep dips, which coupling deepens or shifts a little.

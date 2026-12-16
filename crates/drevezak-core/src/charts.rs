@@ -53,13 +53,13 @@ impl Charts {
         let mut w_total = vec![0.0; nf];
         let mut outlets = Vec::new();
         for i in s.radiator_indices() {
-            let Element::Radiator { area, count, name, .. } = &s.elements[i] else { unreachable!() };
+            let Element::Radiator { area, count, side, name, .. } = &s.elements[i] else { unreachable!() };
             let u = &s.flow[i];
             let mut spl = Vec::with_capacity(nf);
             let mut power = Vec::with_capacity(nf);
             for (fi, (&f, &u)) in s.freqs.iter().zip(u).enumerate() {
                 let p = pressure_1m(&s.air, u, f);
-                let w = acoustics::radiation_impedance(&s.air, *area, *count, f).re * u.norm_sqr();
+                let w = acoustics::radiation_impedance(&s.air, *area, *count, *side, f).re * u.norm_sqr();
                 p_total[fi] += p;
                 w_total[fi] += w;
                 spl.push(db(p));

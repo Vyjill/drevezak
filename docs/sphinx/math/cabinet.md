@@ -275,6 +275,92 @@ plt.show()
 
 Below $ka \approx 0.5$ the opening is a mass with a small resistance rising as $f^2$: that resistance is all the power it radiates. Above $ka \approx 2$ it is a resistance $\rho c/S$.
 
+### Slots and mouths: rectangles
+
+Round ports and cones are circles. A slot, or a mouth that spans the cabinet's width, is a rectangle: `slot(...)` vents and `joined` open ends in the [language](../editor/language.md), and the slots and mouths of the built-in types. Their radiator carries a **side** $h$: the rectangle's extent across the direction packed cabinets join it in. The other side is $w = S/h$.
+
+A flanged piston of any shape, moving as one, has (Rayleigh's integral, averaged over the piston):
+
+$$
+Z = \frac{j\omega\rho}{2\pi S^2} \iint_S \iint_S \frac{e^{-jkR}}{R}\, dA\, dA', \qquad R = |\mathbf{r} - \mathbf{r}'|
+$$
+
+For a $w \times h$ rectangle the four-fold integral depends only on $\mathbf{r} - \mathbf{r}' = (u, v)$, weighted by how often that offset occurs, $(w - |u|)(h - |v|)$. In polar coordinates the radial integral is closed: with $m_n(R) = \int_0^R r^n e^{-jkr} dr$,
+
+$$
+\iint_S \iint_S \frac{e^{-jkR}}{R} = 4 \int_0^{\pi/2} \Big[ wh\, m_0 - (w \sin\theta + h \cos\theta)\, m_1 + \sin\theta \cos\theta\, m_2 \Big]_{R = \rho(\theta)} d\theta
+$$
+
+$\rho(\theta)$ is $w/\cos\theta$ below the diagonal and $h/\sin\theta$ above it. The app integrates over $\theta$ by Gauss–Legendre panels in a variable that keeps long slots smooth. This notebook uses 2000 plain Gauss–Legendre points per half instead, and checks the resistance once more from the far field's power, which shares nothing with it:
+
+$$
+\operatorname{Re} Z = \frac{\rho c k^2}{4\pi^2} \int_\text{half-space} D^2\, d\Omega, \qquad
+D = \operatorname{sinc}\Big(\frac{kw}{2}\sin\theta\cos\varphi\Big)\operatorname{sinc}\Big(\frac{kh}{2}\sin\theta\sin\varphi\Big)
+$$
+
+```{code-cell} ipython3
+from numpy.polynomial.legendre import leggauss
+
+GL = leggauss(2000)
+
+def rectangle(w, h, k):
+    """Radiation impedance of a flanged w × h piston at wavenumbers k."""
+    x, wt = GL
+    total = 0
+    for lo, hi, below in ((0, np.arctan2(h, w), True), (np.arctan2(h, w), np.pi / 2, False)):
+        th = (hi - lo) / 2 * x + (hi + lo) / 2
+        cs, sn = np.cos(th), np.sin(th)
+        R = (w / cs if below else h / sn)[None, :]
+        jk = 1j * np.asarray(k, float)[:, None]
+        e = np.exp(-jk * R)
+        m0 = (1 - e) / jk
+        m1 = (1 - e * (1 + jk * R)) / jk**2
+        m2 = (2 - e * (2 + 2 * jk * R + (jk * R) ** 2)) / jk**3
+        total = total + (hi - lo) / 2 * ((w * h * m0 - (w * sn + h * cs) * m1 + cs * sn * m2) @ wt)
+    return 1j * np.asarray(k) * c * rho / (2 * np.pi * (w * h) ** 2) * 4 * total
+
+def far_resistance(w, h, k, n=1600):
+    x, wt = leggauss(n)
+    T, P = np.meshgrid((x + 1) * np.pi / 4, (x + 1) * np.pi / 4, indexing="ij")
+    D = np.sinc(k * w / 2 * np.sin(T) * np.cos(P) / np.pi) * np.sinc(k * h / 2 * np.sin(T) * np.sin(P) / np.pi)
+    return rho * c * k**2 / np.pi**2 * (np.pi / 4) ** 2 * wt @ (D**2 * np.sin(T)) @ wt
+
+kx = 2 * np.pi * 120 / c
+print(f"1.14 × 0.08 m slot at 120 Hz: Re Z {rectangle(1.14, 0.08, [kx])[0].real:.6f}, "
+      f"from the far field {far_resistance(1.14, 0.08, kx):.6f} Pa·s/m³")
+```
+
+At low frequency the reactance is again a mass, an end correction $\Delta$, now with a closed form. With $d = \sqrt{w^2 + h^2}$:
+
+$$
+\Delta = \frac{1}{2\pi S}\Big[2w^2h \ln\frac{d + h}{w} + 2wh^2 \ln\frac{d + w}{h} + \tfrac{2}{3}\big(w^3 + h^3 - d^3\big)\Big]
+$$
+
+A square's is within 1.2 % of the circle's. A long slot's is far smaller: an equal-area circle would put its air in a lump that a slot spreads out.
+
+```{code-cell} ipython3
+:tags: [hide-input]
+
+def end_rectangle(w, h):
+    d = np.hypot(w, h)
+    return (2 * w * w * h * np.log((d + h) / w) + 2 * w * h * h * np.log((d + w) / h)
+            + 2 / 3 * (w**3 + h**3 - d**3)) / (2 * np.pi * w * h)
+
+aspect = np.logspace(0, 2, 200)
+ratio = end_rectangle(aspect, 1.0) / (8 / (3 * np.pi) * np.sqrt(aspect / np.pi))
+fig, ax = plt.subplots()
+ax.semilogx(aspect, ratio)
+for a_, label in ((1.14 / 0.08, "an X1 slot"), (4.56 / 0.08, "four, joined")):
+    ax.plot(a_, end_rectangle(a_, 1.0) / (8 / (3 * np.pi) * np.sqrt(a_ / np.pi)), "o", color="#e8731a")
+    ax.annotate(label, (a_, end_rectangle(a_, 1.0) / (8 / (3 * np.pi) * np.sqrt(a_ / np.pi))),
+                xytext=(6, 4), textcoords="offset points")
+ax.set(xlabel="w / h", ylabel="Δ rectangle / Δ circle", ylim=(0.3, 1.05),
+       title="End correction of a flanged rectangle, against a circle of its area")
+plt.show()
+```
+
+$n$ separate rectangles are in parallel, $Z = Z_\text{one}/n$, as circles are. Joined ones are one rectangle $n$ times as long: [Packed cabinets](packing.md) shows why that matters.
+
 ### Driver
 
 The pressure source of [the driver as a pressure source](#the-driver-as-a-pressure-source), between the node on the cone's front and the node on its rear.
@@ -284,7 +370,7 @@ The pressure source of [the driver as a pressure source](#the-driver-as-a-pressu
 A vent is not an element of its own but three: its loss branch, a duct, and a radiator at the mouth.
 
 - **The duct** is the tube's length plus the inner end correction of an unflanged pipe, $0.614\,a$, $a$ being the radius of a circle of one vent's area.
-- **The radiator** supplies the outer end correction, $8a/(3\pi)$, through its mass.
+- **The radiator** supplies the outer end correction, $8a/(3\pi)$, through its mass (a slot's: $\Delta$ of [its rectangle](#slots-and-mouths-rectangles)).
 - **The tuning** is the Helmholtz resonance of the chamber's compliance with the vents' mass:
 
 $$
@@ -568,7 +654,7 @@ thermal_limit = spl + 20 * np.log10(v_rated / eg)
 ### Drive level and cabinet count
 
 - **Volts:** $e_g$ is the level. **Watts into Re:** $e_g = \sqrt{P R_e / n}$, $n$ drivers per cabinet in parallel.
-- **$N$ packed cabinets** make one network: every volume, driver and vent multiplied by $N$, the vents still radiating on their own (slots of packed cabinets join into one opening). The charts show the whole array; the impedance is per cabinet.
+- **$N$ packed cabinets** make one network: every volume, driver and vent multiplied by $N$, the vents still radiating on their own. Slots and mouths of packed cabinets join into one opening, a rectangle $N$ times as long. The charts show the whole array; the impedance is per cabinet.
 
 ### The eight charts
 
@@ -638,3 +724,17 @@ for name, (mine, theirs) in checks.items():
 ```
 
 The differences are the rounding of the app's numbers, stored to 12 significant digits.
+
+The rectangles of [Slots and mouths](#slots-and-mouths-rectangles): the app's radiation impedance, read off a driver loaded by one opening (p / U at its node), against `rectangle`:
+
+```{code-cell} ipython3
+pistons = app["pistons"]
+kp = 2 * np.pi * np.array(pistons["freqs"]) / c
+for o in pistons["openings"]:
+    h = o["side"]
+    mine = rectangle(o["area"] / h, h, kp)
+    theirs = np.array([complex(*z) for z in o["z"]])
+    gap = np.abs(mine - theirs) / np.abs(theirs)
+    assert gap.max() <= 1e-8, (o["area"], h)
+    print(f"{o['area'] / h:.2f} × {h:.2f} m: largest relative difference {gap.max():.1e}")
+```

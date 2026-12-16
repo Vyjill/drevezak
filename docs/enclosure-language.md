@@ -225,13 +225,13 @@ Built into the interpreter. The design wrote them in the language, as a prelude;
 - The mouth faces `out=` if given, else the box face the rectangle reaches; the duct runs that way.
 - `per=W`: the slot is made of units of width W (v1's "width per driver"), joined across drivers and cabinets.
 - From a chamber: adds the duct, the radiator, the vent loss in series and the chamber's leakage, both at the tuning (Small's definitions, as in v1). From a bare node: no leakage, and a `volume V` clause gives the volume it tunes.
-- End corrections as in v1: the inner end (0.614·a) on the duct; the outer end is the radiator. The tuning counts both.
+- End corrections as in v1: the inner end (0.614·a) on the duct; the outer end is the radiator. The tuning counts both. A slot's opening radiates as a rectangle, as high as the slot (decided 2026-12-16; v1's circles overstated a long slot's outer end); a round port's as a circle.
 - Clauses: `tuned F` (the losses at another frequency), `length L`, `volume V`, `label`.
 - Fields: `.tuning`, `.area`, `.area_one`, `.count`, `.length`, `.mass`, `.volume`.
 
 **`line NAME = START -> SEGMENTS -> … -> END`**
 - Segments in series: `duct(S, L)`, `par(S1, S2, L)`, or `channel(…)`, one segment per leg. Each takes `label=`.
-- START and END are each `closed`, a chamber or node, or `open "name"` (a radiating mouth, joined across the array unless `joined false`).
+- START and END are each `closed`, a chamber or node, or `open "name"` (a radiating mouth, joined across the array unless `joined false`). A joined mouth spans the extrusion: it radiates as a rectangle, its area over the extrusion high; a separate one as a circle.
 - From a chamber: the inner end correction at the throat (`inner_end false` turns it off), and the leakage and line loss at the chamber's resonance with the line (`line_tuning`, as the v1 folded horn does).
 - From a node: no loss, unless `tuned F` gives the frequency to define it at.
 - A line that ends at a node where exactly one other line starts runs on through it: a shared mouth counts in both paths' lengths, masses and tunings.
@@ -264,11 +264,11 @@ Built into the interpreter. The design wrote them in the language, as a prelude;
 - duct and Par areas × N;
 - branches: N in parallel (R / N, M / N, C × N);
 - driver counts × N;
-- radiators: count × N. `joined` radiators (full-width slots, mouths) are the exception: they become one opening of N times the area, because packed cabinets merge them. A slot spanning the whole extrusion is `joined` by default.
+- radiators: count × N. `joined` radiators (full-width slots, mouths) are the exception: they become one opening of N times the area, because packed cabinets merge them, a rectangle N times as long. A slot spanning the whole extrusion is `joined` by default.
 
 **Volumes, areas, read-outs and warnings are per cabinet;** the section shows one cabinet. The app adds the drive read-out.
 
-**Tunings are the array's, as in v1.** A joined opening tunes lower as the array grows, since its outer end correction grows with N. So `.tuning`, `.quarter_wave` and `.acoustic_length`, and the losses defined at them, are computed for the whole array (decided 2026-12-15: the ported types then match v1 exactly).
+**Tunings are the array's, as in v1.** A joined opening tunes lower as the array grows, since its outer end correction grows with N (slowly: a rectangle's grows far less than a circle's of the same area). So `.tuning`, `.quarter_wave` and `.acoustic_length`, and the losses defined at them, are computed for the whole array (decided 2026-12-15: the ported types then match v1 exactly).
 
 **Floors:** areas and lengths are floored per cabinet (0.1 cm², 0.1 mm), volumes at 0.1 L. Some v1 types floor the array's values instead; the two differ only for geometry that has already closed up.
 
@@ -384,7 +384,7 @@ The editor itself is CodeMirror 6, loaded on demand (see the decision log in `do
 
 ## Examples
 
-The ten built-in types are written in the language, in `crates/drevezak-lang/enclosures/`: `sealed`, `vented`, `bandpass4`, `bandpass6`, `rlh`, `paraflex`, `x1`, `mirrored`, `mtb`, `f1`. They are also the editor's "Built-in: …" templates. Compared with `x1.rs` (327 lines), `x1.dvz` holds the same model in about 140 lines, without the `values()` / `from_values()` plumbing or a hand-written drag inverse.
+The eleven built-in types are written in the language, in `crates/drevezak-lang/enclosures/`: `sealed`, `vented`, `bandpass4`, `bandpass6`, `rlh`, `th`, `paraflex`, `x1`, `mirrored`, `mtb`, `f1`. They are also the editor's "Built-in: …" templates. Compared with `x1.rs` (327 lines), `x1.dvz` holds the same model in about 140 lines, without the `values()` / `from_values()` plumbing or a hand-written drag inverse.
 
 ### Folded rear-loaded horn (network part)
 
@@ -474,7 +474,7 @@ A keyword at column 0 always starts a new declaration; an indented line always c
 | Math | `sqrt cbrt sin cos tan atan2 hypot abs min max clamp round floor`, `pi` |
 | Lists | `sum any all len`, ranges `a..b` |
 | Shapes | `rect poly path segment channel area length mirror translate spread` |
-| Acoustics | `helmholtz(volume, area, acoustic_length)`, `vent_length(volume, fb, area_one, count)`, `line_tuning(volume, segments)`, `sealed_resonance(volume)` (fc, Qtc), `inner_end(area)`, `outer_end(area)` |
+| Acoustics | `helmholtz(volume, area, acoustic_length)`, `vent_length(volume, fb, area_one, count)`, `line_tuning(volume, segments)`, `sealed_resonance(volume)` (fc, Qtc), `inner_end(area)`, `outer_end(area[, side])` (a rectangle with `side`) |
 | Solvers | `solve(f, lo..hi)` (bracketed root), bounded |
 | Inputs | `driver` (datasheet, SI), `air` (ρ, c), `extrusion` |
 
@@ -513,7 +513,7 @@ The acoustic built-ins are thin wrappers over the existing Rust (`build.rs`, `rl
 - Segments: `duct(…)`, `par(…)`, `channel(…)`.
 - Read-outs, warnings with `else` and `on`, handles (Newton), presets.
 - Built-ins: the math, list and shape functions, plus `slot`, `round`, `helmholtz`, `vent_length`, `sealed_resonance`, `inner_end`, `outer_end`.
-- Three templates (sealed box, vented box with round ports, slot-vented box) and the ten built-in types (`ENCLOSURES`).
+- Three templates (sealed box, vented box with round ports, slot-vented box) and the eleven built-in types (`ENCLOSURES`).
 - Editor services (`assist`, docs in `docs.rs`): completions, parameter hints, and hover docs with current values.
 - WASM: `analyze(source)`, `enclosureTemplates()` (templates and built-in types), `evaluate` / `drag` on a project with a `source`, and `complete`, `signatureHelp`, `hover` for the editor.
 

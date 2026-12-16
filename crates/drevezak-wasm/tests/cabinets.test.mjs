@@ -23,7 +23,7 @@ function project(type, cabinets = 1) {
 }
 
 test("schemas list every enclosure type with usable parameters", () => {
-  assert.deepEqual(types.map((t) => t.id), ["sealed", "vented", "bandpass4", "bandpass6", "rlh", "paraflex", "x1", "mirrored", "mtb", "f1"]);
+  assert.deepEqual(types.map((t) => t.id), ["sealed", "vented", "bandpass4", "bandpass6", "rlh", "th", "paraflex", "x1", "mirrored", "mtb", "f1"]);
   for (const t of types) {
     assert.ok(t.params.length > 0 && t.presets.length > 0 && t.description, t.id);
     for (const p of t.params) {

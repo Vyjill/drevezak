@@ -101,7 +101,7 @@
   .brand { font-size: 15px; margin-right: 6px; }
   .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
   .grow { flex: 1; }
-  .file { margin-left: 8px; }
+  .file { margin-left: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .error { color: var(--critical); }
   .tabs { display: flex; border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; }
   .tabs button { border: none; border-radius: 5px; padding: 2px 12px; }

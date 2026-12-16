@@ -262,7 +262,8 @@
     border: 1px solid var(--border); border-radius: 10px; background: var(--page); color: var(--ink);
   }
   dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
-  .layout { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+  .layout { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100%; }
+  header select { min-width: 0; max-width: 100%; }
   header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
   .grow { flex: 1; }
   .bad { color: var(--critical); }
@@ -280,4 +281,9 @@
   .right :global(figure) { border: none; padding: 0; }
   .right.stale > .panel { opacity: 0.5; }
   .empty { align-self: center; justify-self: center; }
+  @media (max-width: 900px) {
+    .body { display: flex; flex-direction: column; overflow-y: auto; }
+    .left { height: 70dvh; flex: none; }
+    .right { grid-template-rows: 280px 280px 280px auto; flex: none; }
+  }
 </style>

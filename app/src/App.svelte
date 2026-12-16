@@ -131,7 +131,7 @@
 
 <style>
   .shell {
-    display: grid; height: 100vh;
+    display: grid; height: 100vh; height: 100dvh;
     grid-template-columns: 330px minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
@@ -148,4 +148,19 @@
   .tab { flex: 1; min-height: 0; }
   .charts { min-height: 0; }
   :global(figure.panel) { background: transparent; }
+
+  /* Narrow screens (900 px, as in StackView and Charts): one column that scrolls, the panels in
+     as many columns as fit, then the views, the read-outs and the charts at fixed heights. */
+  @media (max-width: 900px) {
+    .shell { height: auto; min-height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+    aside { display: block; columns: 300px; column-gap: 8px; overflow: visible; border-right: none; border-bottom: 1px solid var(--border); }
+    aside > :global(*) { break-inside: avoid; margin-bottom: 8px; }
+    main { display: flex; flex-direction: column; }
+    .views { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+    .views > .panel { height: 320px; }
+    .charts { --chart-columns: 2; --chart-row: 230px; }
+  }
+  @media (max-width: 420px) {
+    .charts { --chart-columns: 1; }
+  }
 </style>

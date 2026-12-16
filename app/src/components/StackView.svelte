@@ -80,4 +80,17 @@
   .map { grid-area: map; }
   .heard { grid-area: heard; min-height: 0; }
   .panel { min-height: 0; display: flex; flex-direction: column; }
+
+  /* Narrow screens: one column that scrolls (see App.svelte). */
+  @media (max-width: 900px) {
+    aside { display: block; columns: 300px; column-gap: 8px; overflow: visible; border-right: none; border-bottom: 1px solid var(--border); }
+    aside > :global(*) { break-inside: avoid; margin-bottom: 8px; }
+    main, main.mics { display: flex; flex-direction: column; }
+    .front { height: 280px; }
+    .map { height: 80vh; min-height: 440px; max-height: 760px; }
+    .heard { --chart-columns: 3; --chart-row: 220px; }
+  }
+  @media (max-width: 560px) {
+    .heard { --chart-columns: 1; }
+  }
 </style>

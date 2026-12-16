@@ -302,7 +302,7 @@
   }
   dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
   .layout { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100%; }
-  header, footer { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+  header, footer { display: flex; align-items: center; gap: 10px; padding: 8px 12px; flex-wrap: wrap; }
   header { border-bottom: 1px solid var(--border); }
   footer { border-top: 1px solid var(--border); }
   label { display: flex; align-items: center; gap: 6px; }
@@ -328,4 +328,9 @@
   .preview :global(section.panel) { padding: 6px 8px; }
   .chart { height: 210px; flex: none; }
   .problem { color: var(--critical); }
+  @media (max-width: 900px) {
+    dialog { height: 92dvh; }
+    .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1.4fr); }
+    .list { border-right: none; border-bottom: 1px solid var(--border); }
+  }
 </style>

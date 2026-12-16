@@ -60,7 +60,7 @@
 </dialog>
 
 <style>
-  dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); width: 520px; }
+  dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); width: min(520px, 96vw); }
   dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
   h2 { margin: 0 0 10px; font-size: 15px; }
   .name { display: grid; grid-template-columns: 60px 1fr; align-items: center; margin-bottom: 8px; }
@@ -70,4 +70,7 @@
   .derived { display: flex; flex-wrap: wrap; gap: 4px 14px; font-variant-numeric: tabular-nums; }
   .problems { color: var(--critical); margin: 0 0 8px; padding-left: 18px; }
   .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  @media (max-width: 560px) {
+    .fields { grid-template-columns: 1fr; }
+  }
 </style>

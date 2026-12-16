@@ -55,6 +55,15 @@ The Stack tab: four cabinets in a row, their sound field at 63 Hz, and two mics.
 - **The driver editor** opens from **Edit…** or **New…** in the Driver panel ([Drivers](../cabinet/driver.md#editing-a-driver)).
 - **The manual** and **About drevezak** close with {kbd}`Esc` or their **Close** button.
 
+## Narrow screens
+
+On a screen narrower than 900 px, a phone or an upright tablet, the window becomes one column that scrolls:
+- **Cabinet tab:** the panels, side by side where they fit, then the section and the diagram, the read-outs, and the charts two to a row (one on a phone).
+- **Stack tab:** the panels, then the front view, the map, and the mics' charts.
+- **Dialogs** fill the screen; a chart's full-screen view covers it. Zooming a chart needs a mouse.
+
+On a touch screen, drag cabinets, section handles and mics with a finger. Scrolling over the front view or the section does not move the page: scroll beside them.
+
 ## Light and dark
 
 The app, its charts and this manual follow the system's light or dark setting. The manual also has its own switch, at the top of each page.

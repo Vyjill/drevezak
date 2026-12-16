@@ -57,7 +57,7 @@
 </dialog>
 
 <style>
-  dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); max-width: 680px; padding: 0; }
+  dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); max-width: min(680px, 96vw); padding: 0; }
   dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
   article { padding: 16px 22px; line-height: 1.45; }
   h2 { margin: 0 0 6px; font-size: 17px; }

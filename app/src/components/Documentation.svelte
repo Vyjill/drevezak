@@ -78,8 +78,9 @@
     border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink);
   }
   dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
-  .layout { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
-  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .layout { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100%; }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  header a { white-space: nowrap; }
   .grow { flex: 1; }
   iframe { width: 100%; height: 100%; border: 0; background: #fff; }
 </style>

@@ -439,7 +439,7 @@
 
   <div class="legend">
     <span class="muted">SPL at {field.height.toFixed(2)} m, {hz(field.frequency)} Hz</span>
-    <div class="bands" role="img" aria-label="Colour scale: {BAND_DB} dB per band from {top} dB down">
+    <div class="bands" style:flex-basis="{26 * colours.length}px" role="img" aria-label="Colour scale: {BAND_DB} dB per band from {top} dB down">
       {#each colours as c, k (k)}
         <span class="band" style:background={c}><span class="edge">{!silent && k % 2 === 0 && k < BANDS ? top - k * BAND_DB : ""}</span></span>
       {/each}
@@ -452,7 +452,7 @@
   figure { margin: 0; display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; }
   .controls { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
   .controls label { display: flex; align-items: center; gap: 6px; }
-  .controls .frequency { flex: 1; min-width: 320px; }
+  .controls .frequency { flex: 1; min-width: min(320px, 100%); }
   .frequency input[type="range"] { flex: 1; min-width: 120px; }
   .controls button { padding: 1px 6px; font-size: 10px; }
   .controls input[type="number"] { width: 70px; text-align: right; }
@@ -460,6 +460,8 @@
   canvas, svg, .labels { position: absolute; inset: 0; width: 100%; height: 100%; }
   svg { cursor: crosshair; }
   .labels { pointer-events: none; }
+  /* drags on a touch screen move these, not the page */
+  .mic, .walls-grab, .turn { touch-action: none; }
   .labels span { position: absolute; font-size: 10.5px; color: var(--ink); background: color-mix(in srgb, var(--surface) 75%, transparent); padding: 0 3px; border-radius: 3px; font-variant-numeric: tabular-nums; }
   .xl { transform: translateX(-50%); }
   .zl { transform: translateY(-50%); }
@@ -483,8 +485,9 @@
   .tip.flip { transform: translateX(calc(-100% - 28px)); }
   .empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
   .legend { display: flex; align-items: center; gap: 10px; font-size: 11px; flex-wrap: wrap; }
-  .bands { display: flex; height: 12px; }
-  .band { width: 26px; position: relative; }
+  /* 26 px a band, narrower when the figure is */
+  .bands { display: flex; flex-shrink: 1; min-width: 0; height: 12px; }
+  .band { flex: 1 1 0; position: relative; }
   .edge { position: absolute; left: 0; top: 13px; transform: translateX(-50%); font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 10px; }
   .legend { padding-bottom: 12px; }
 </style>

@@ -16,13 +16,20 @@
   let root: HTMLDivElement;
   let trigger: HTMLButtonElement;
   let list = $state<HTMLDivElement>();
+  /** How far the list moves right to stay on screen (px); a margin, which a translate would not
+   * take out of the page's overflow. */
+  let shift = $state(0);
 
   const items = () => [...(list?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
 
   /** Opens the list and focuses its item at `at` (negative: from the end). */
   async function show(at: number) {
     open = true;
+    shift = 0;
     await tick();
+    const r = list?.getBoundingClientRect();
+    // the page's width: a phone's innerWidth grows with whatever overflows it
+    if (r) shift = Math.max(8 - r.left, Math.min(0, document.documentElement.clientWidth - 8 - r.right));
     items().at(at)?.focus();
   }
 
@@ -72,6 +79,8 @@
       tabindex="-1"
       aria-label={label}
       bind:this={list}
+      style:margin-left={align === "start" ? `${shift}px` : null}
+      style:margin-right={align === "end" ? `${-shift}px` : null}
       onclick={(e) => (e.target as Element).closest('[role="menuitem"]') && hide(true)}
     >
       {@render children()}

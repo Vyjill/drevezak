@@ -348,7 +348,7 @@
 
 <svelte:window onkeydown={closeOnEscape} />
 
-<div class="grid" style:grid-template-columns="repeat({columns}, minmax(0, 1fr))" style:grid-template-rows="repeat({Math.ceil(count / columns)}, minmax(0, 1fr))">
+<div class="grid" style:--columns={columns}>
   {#each { length: count } as _, i (i)}
     <figure class="panel">
       <figcaption>
@@ -375,7 +375,12 @@
 {/if}
 
 <style>
-  .grid { display: grid; gap: 8px; height: 100%; min-height: 0; }
+  /* A parent may set --chart-columns and --chart-row (a row's least height), as the narrow layout does. */
+  .grid {
+    display: grid; gap: 8px; height: 100%; min-height: 0;
+    grid-template-columns: repeat(var(--chart-columns, var(--columns)), minmax(0, 1fr));
+    grid-auto-rows: minmax(var(--chart-row, 0px), 1fr);
+  }
   figure { margin: 0; padding: 6px 8px 4px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   figcaption { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
   .title { cursor: help; }
@@ -387,4 +392,8 @@
   .cell { flex: 1; min-height: 0; position: relative; }
   .plot { position: absolute; inset: 0; overflow: hidden; }
   .plot :global(.uplot) { width: 100%; }
+  @media (max-width: 900px) {
+    .full { position: fixed; inset: 8px; z-index: 30; }
+    .hint { display: none; }
+  }
 </style>

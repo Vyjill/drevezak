@@ -273,6 +273,17 @@ impl Network {
             .filter(|(_, e)| matches!(e, Element::Radiator { .. }))
             .map(|(j, _)| j)
             .collect();
+        let mut drivers: Vec<_> = self
+            .elements
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| match e {
+                Element::Driver { driver, count, .. } => {
+                    Some((i, driver.parallel(*count), Vec::with_capacity(freqs.len() * (1 + radiators.len()))))
+                }
+                _ => None,
+            })
+            .collect();
         let (np, r) = (self.nodes - 1, radiators.len());
         let (n, k) = (np + self.elements.len(), 1 + r);
         let (mut m, mut x, mut rhs) = (vec![C64::ZERO; n * n], vec![C64::ZERO; n], vec![C64::ZERO; n * k]);
@@ -291,10 +302,15 @@ impl Network {
             if !rhs.iter().all(|v| v.is_finite()) {
                 return Err(Error::Singular(f));
             }
+            // The same right-hand sides give each driver's flow per volt and per pascal.
+            for (e, _, row) in &mut drivers {
+                let start = (np + *e) * k;
+                row.extend_from_slice(&rhs[start..start + k]);
+            }
             b.push(radiators.iter().map(|&e| rhs[(np + e) * k]).collect());
             a.push((0..r * r).map(|ij| -rhs[(np + radiators[ij / r]) * k + 1 + ij % r]).collect());
         }
-        Ok(Ports { freqs: freqs.to_vec(), radiators, a, b })
+        Ok(Ports { freqs: freqs.to_vec(), radiators, a, b, drivers })
     }
 
     /// Checks what [`Network::solve`] needs: frequencies, voltage, a driver, no lone node.
@@ -391,6 +407,7 @@ pub struct Ports {
     pub a: Vec<Vec<C64>>,
     /// Per frequency, each radiator's flow (m³/s) per volt with every radiator at ambient pressure.
     pub b: Vec<Vec<C64>>,
+    pub(crate) drivers: Vec<(usize, Driver, Vec<C64>)>,
 }
 
 /// The pressures and flows of a solved network, with what is needed to interpret them.

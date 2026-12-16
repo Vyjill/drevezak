@@ -35,8 +35,7 @@
 //! reactances between faces), and cabinets neither shadow nor scatter. Fine while openings are
 //! small against the wavelength and against their distances. A face counts as an infinite
 //! flange: right between openings close against its size, up to twice the reactance of free
-//! field for openings far apart on a small face. Next to the half-space load of the Cabinet
-//! tab, an opening on the ground gets the same resistance at low frequency (its image doubles
+//! field for openings far apart on a small face. Compared with the isolated half-space load, an opening on the ground gets the same resistance at low frequency (its image doubles
 //! it), plus the mass of its image: without a [`Patch`], that of a point at its equivalent
 //! radius.
 
@@ -217,6 +216,71 @@ pub fn solve(air: &Air, members: &[Member], around: Around) -> Result<Vec<Vec<Ve
 /// Returns the flows as [`solve`] does, the radiators loaded by `load(fi, f)`: the matrix Z
 /// (R × R, row-major, all members' radiators in order) at index `fi` of the frequencies, `f` Hz.
 pub fn solve_with(members: &[Member], load: impl Fn(usize, f64) -> Vec<C64>) -> Result<Vec<Vec<Vec<C64>>>, Error> {
+    solve_observed(members, load, |_, _, _| {})
+}
+
+/// A member's loaded curves. Impedance is undefined at zero drive. Excursion is peak mm per driver.
+#[derive(Clone, Debug)]
+pub struct Response {
+    pub impedance: Vec<C64>,
+    pub excursion: Vec<Vec<f64>>,
+    /// Net acoustic watts delivered by each radiator, including mutual loading.
+    pub power: Vec<Vec<f64>>,
+}
+
+/// Volume velocity by member, radiator and frequency.
+pub type Flows = Vec<Vec<Vec<C64>>>;
+
+/// Solves once and recovers driver motion from the reduced network at the loaded port pressures.
+pub fn responses(air: &Air, members: &[Member], around: Around) -> Result<(Flows, Vec<Response>), Error> {
+    let all: Vec<_> = members.iter().flat_map(|m| m.openings.iter().map(Vec::as_slice)).collect();
+    responses_with(members, |_, f| radiation_matrix(air, f, &all, around))
+}
+
+/// Recovers loaded driver curves for a prescribed radiation matrix.
+fn responses_with(members: &[Member], load: impl Fn(usize, f64) -> Vec<C64>) -> Result<(Flows, Vec<Response>), Error> {
+    let mut curves: Vec<_> = members
+        .iter()
+        .map(|m| Response {
+            impedance: Vec::new(),
+            excursion: vec![Vec::new(); m.ports.drivers.len()],
+            power: vec![Vec::new(); m.openings.len()],
+        })
+        .collect();
+    let flows = solve_observed(members, load, |fi, z, u| {
+        let mut start = 0;
+        for (m, c) in members.iter().zip(&mut curves) {
+            let f = m.ports.freqs[fi];
+            let v = m.drive[fi];
+            let r = m.openings.len();
+            let mut pressure = Vec::with_capacity(r);
+            for (j, power) in c.power.iter_mut().enumerate() {
+                let i = start + j;
+                let p: C64 = z[i * u.len()..(i + 1) * u.len()].iter().zip(u).map(|(z, u)| z * u).sum();
+                power.push((p * u[i].conj()).re);
+                pressure.push(p);
+            }
+            start += r;
+            let mut current = C64::ZERO;
+            for ((_, d, rows), x) in m.ports.drivers.iter().zip(&mut c.excursion) {
+                let row = &rows[fi * (r + 1)..(fi + 1) * (r + 1)];
+                let flow = row[0] * v + row[1..].iter().zip(&pressure).map(|(a, p)| a * p).sum::<C64>();
+                let velocity = flow / d.sd;
+                current += (v - d.bl * velocity) / d.source(1.0, f).zeb;
+                x.push(1e3 * std::f64::consts::SQRT_2 * velocity.norm() / (2.0 * PI * f));
+            }
+            c.impedance.push(if v == C64::ZERO { C64::new(f64::NAN, 0.) } else { v / current });
+        }
+    })?;
+    Ok((flows, curves))
+}
+
+/// Calls `observe` with the frequency index, radiation matrix and solved flows before reuse.
+fn solve_observed(
+    members: &[Member],
+    load: impl Fn(usize, f64) -> Vec<C64>,
+    mut observe: impl FnMut(usize, &[C64], &[C64]),
+) -> Result<Vec<Vec<Vec<C64>>>, Error> {
     let Some(first) = members.first() else { return Ok(Vec::new()) };
     let freqs = &first.ports.freqs;
     for m in members {
@@ -261,6 +325,7 @@ pub fn solve_with(members: &[Member], load: impl Fn(usize, f64) -> Vec<C64>) -> 
         if !x.iter().all(|v| v.is_finite()) {
             return Err(Error::Singular(f));
         }
+        observe(fi, &z, &x);
         for ((m, &s), out) in members.iter().zip(&starts).zip(&mut flows) {
             for (i, fl) in out.iter_mut().enumerate().take(m.ports.radiators.len()) {
                 fl[fi] = x[s + i];
@@ -332,8 +397,13 @@ mod tests {
                 .collect();
             vec![z[0], C64::ZERO, C64::ZERO, z[1]]
         };
-        let flows = solve_with(&[member], isolated).unwrap();
+        let (flows, curves) = responses_with(&[member], isolated).unwrap();
         let s = net.solve(&fs, eg).unwrap();
+        let reference = crate::Charts::new(&s);
+        for (i, z) in reference.impedance.iter().enumerate() {
+            assert!((curves[0].impedance[i] - z).norm() < 1e-10);
+            assert!((curves[0].excursion[0][i] - reference.excursion[0][i]).abs() < 1e-10);
+        }
         for (i, &e) in ports.radiators.iter().enumerate() {
             for (fi, u) in flows[0][i].iter().enumerate() {
                 assert!((u - s.flow[e][fi]).norm() <= 1e-12 * s.flow[e][fi].norm(), "radiator {i} at {} Hz", fs[fi]);

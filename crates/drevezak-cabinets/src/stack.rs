@@ -11,7 +11,7 @@
 //! outline in the section, and the extrusion plus one panel thickness at each end.
 //!
 //! Two ways to get the sources:
-//! - [`sources`]: each design solved alone, under the Cabinet tab's half-space loads, its
+//! - [`sources`]: each design solved alone, under isolated half-space loads, its
 //!   openings then summed (decoupled superposition). Exact while a cabinet's neighbours do not
 //!   change its radiation load; approximate for ports, horns and large mouths, whose loading
 //!   the neighbours (and the ground, and the cabinet's own other openings) change. A
@@ -356,6 +356,26 @@ pub fn coupled_sources(
     around: Around,
     local: impl Fn([f64; 3]) -> [f64; 3],
 ) -> Result<(Vec<usize>, Vec<Vec<Source>>), String> {
+    let result = coupled(air, designs, placed, around, local, false)?;
+    Ok((result.owners, result.sources))
+}
+
+/// Sources in stack coordinates and optional loaded curves indexed by placement.
+pub struct Coupled {
+    pub owners: Vec<usize>,
+    pub sources: Vec<Vec<Source>>,
+    pub responses: Vec<(usize, coupling::Response)>,
+}
+
+/// Like [`coupled_sources`]. If `details`, also recover each cabinet's driver and radiator curves.
+pub fn coupled(
+    air: &Air,
+    designs: &[Option<Reduced>],
+    placed: &[Placement],
+    around: Around,
+    local: impl Fn([f64; 3]) -> [f64; 3],
+    details: bool,
+) -> Result<Coupled, String> {
     let mut members = Vec::new();
     // per member: its placement, its design, and where its openings are in the stack frame
     let mut kept = Vec::new();
@@ -400,7 +420,13 @@ pub fn coupled_sources(
             }
         }
     }
-    let flows = coupling::solve(air, &members, around).map_err(|e| e.to_string())?;
+    let (flows, curves) = if details {
+        coupling::responses(air, &members, around)
+    } else {
+        coupling::solve(air, &members, around).map(|flows| (flows, Vec::new()))
+    }
+    .map_err(|e| e.to_string())?;
+    let responses = kept.iter().map(|(k, _, _)| *k).zip(curves).collect();
     let owners = kept.iter().flat_map(|(k, d, _)| std::iter::repeat_n(*k, d.cabinet.openings.len())).collect();
     let count = kept.first().map_or(0, |(_, d, _)| d.ports.freqs.len());
     let per_frequency = (0..count)
@@ -415,7 +441,7 @@ pub fn coupled_sources(
             out
         })
         .collect();
-    Ok((owners, per_frequency))
+    Ok(Coupled { owners, sources: per_frequency, responses })
 }
 
 /// Returns the patch of each opening of `cabinets`, each a cabinet and its placement, by

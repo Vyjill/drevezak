@@ -4,7 +4,7 @@ How to choose an enclosure type, set its parameters, shape it by its handles, an
 
 ## Enclosure type
 
-Pick it in the **Enclosure** panel, at the top of the left panel; its description shows under it. The built-in types come in two families:
+Pick it in the **Enclosure** card, at the top of the left panel's **General** group; its description shows under it. The built-in types come in two families:
 
 | Family | Types | You set |
 |---|---|---|
@@ -43,7 +43,7 @@ The size next to each design is its outside width × height × depth, in mm.
 
 ## Parameters and presets
 
-The left panel lists the type's parameters, in groups. Each has:
+The left panel's **Parameters** group lists the type's parameters, one card per group of the type. Each parameter has:
 - a **label**: hover it, or the **?** next to it, for what the parameter does;
 - a **slider**, within the parameter's range;
 - a **typed value**, in the unit shown (mm, L, Hz, %, °). Typed values are not held to the slider's range: stay within it unless you know what the type does beyond.

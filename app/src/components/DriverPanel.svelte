@@ -7,6 +7,7 @@
   import { app } from "../lib/state.svelte";
   import { loadLibrary, openText, parseDrivers, saveLibrary } from "../lib/storage";
   import DriverEditor from "./DriverEditor.svelte";
+  import Fold from "./Fold.svelte";
 
   let library = $state<DriverSpec[]>([]);
   let editing = $state<DriverSpec | null>(null);
@@ -56,8 +57,7 @@
   }
 </script>
 
-<section class="panel">
-  <h2>Driver</h2>
+<Fold id="cabinet.driver" title="Driver">
   <select value={selected} onchange={choose} aria-label="Driver" title={app.project.driver.note}>
     {#if selected < 0}<option value={-1}>{app.project.driver.name} (this project)</option>{/if}
     <optgroup label="Built-in">
@@ -80,7 +80,7 @@
     {#if selected >= 0 && all[selected].user}<button onclick={remove} title="Remove from my drivers">Remove</button>{/if}
   </div>
   {#if message}<p class="muted">{message}</p>{/if}
-</section>
+</Fold>
 
 {#if editing}
   <DriverEditor driver={editing} onsave={onSave} oncancel={() => (editing = null)} />

@@ -4,7 +4,7 @@ Two ways to see more than one design on the charts. For anyone weighing two driv
 
 ## Snapshots
 
-A snapshot keeps a design's curves on the charts, dashed, while you go on changing it. It lives in the **Comparison** panel, at the bottom of the left panel.
+A snapshot keeps a design's curves on the charts, dashed, while you go on changing it. It lives in the **Comparison** group, at the bottom of the left panel.
 
 | Control | Does |
 |---|---|

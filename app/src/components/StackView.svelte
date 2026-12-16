@@ -73,7 +73,7 @@
 </main>
 
 <style>
-  aside { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--border); }
+  aside { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 14px; border-right: 1px solid var(--border); }
   main { position: relative; display: grid; grid-template: "front front" minmax(180px, 34%) "map map" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 0.55fr); gap: 8px; padding: 10px; min-height: 0; }
   main.mics { grid-template-areas: "front front" "map heard"; }
   .front { grid-area: front; }
@@ -84,7 +84,7 @@
   /* Narrow screens: one column that scrolls (see App.svelte). */
   @media (max-width: 900px) {
     aside { display: block; columns: 300px; column-gap: 8px; overflow: visible; border-right: none; border-bottom: 1px solid var(--border); }
-    aside > :global(*) { break-inside: avoid; margin-bottom: 8px; }
+    aside > :global(*) { margin-bottom: 8px; }
     main, main.mics { display: flex; flex-direction: column; }
     .front { height: 280px; }
     .map { height: 80vh; min-height: 440px; max-height: 760px; }

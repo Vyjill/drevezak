@@ -1,5 +1,5 @@
 // Display preferences, kept in this browser or app (localStorage), not in projects: how the
-// curves are smoothed, on every chart that offers it.
+// curves are smoothed, on every chart that offers it, and which side-panel sections are folded.
 import { unchanged, type Smoother } from "./charts";
 import { smooth, smoothPhase, type Smoothing } from "./solver";
 
@@ -16,25 +16,46 @@ export const SMOOTHINGS: { key: string; label: string; help: string }[] = [
 /** Returns the smoothing of key `k`, null for none. */
 const of = (k: string): Smoothing | null => (k === "none" ? null : /^\d+$/.test(k) ? Number(k) : (k as Smoothing));
 
-function load(): string {
+interface Display {
+  /** A key of SMOOTHINGS. */
+  smoothing: string;
+  /** The ids of the folded sections (components/Fold). */
+  folded: string[];
+}
+
+function load(): Display {
   try {
-    const k = JSON.parse(localStorage.getItem(KEY) ?? "{}").smoothing;
-    return SMOOTHINGS.some((s) => s.key === k) ? k : "none";
+    const s = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    return {
+      smoothing: SMOOTHINGS.some((x) => x.key === s.smoothing) ? s.smoothing : "none",
+      folded: Array.isArray(s.folded) ? s.folded.filter((k: unknown) => typeof k === "string") : [],
+    };
   } catch {
-    return "none";
+    return { smoothing: "none", folded: [] };
   }
 }
 
-export const display = $state({ smoothing: load() });
+export const display = $state<Display>(load());
+
+function save(): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(display));
+  } catch {
+    // private browsing: the choices last until the page closes
+  }
+}
 
 /** Sets the smoothing to the one of key `k` and saves it. */
 export function setSmoothing(k: string): void {
   display.smoothing = k;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(display));
-  } catch {
-    // private browsing: the choice lasts until the page closes
-  }
+  save();
+}
+
+/** Folds the section of id `id` if `folded`, else unfolds it, and saves it. */
+export function setFolded(id: string, folded: boolean): void {
+  if (display.folded.includes(id) === folded) return;
+  display.folded = folded ? [...display.folded, id] : display.folded.filter((k) => k !== id);
+  save();
 }
 
 /**

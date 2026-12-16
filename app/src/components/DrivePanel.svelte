@@ -1,9 +1,9 @@
 <script lang="ts">
-  // Drive level, cabinet count, frequency range and losses.
-  import { DEFAULT_LOSSES, FREQUENCY_LIMITS, frequencyRange } from "../lib/project";
+  // Drive level, cabinet count and frequency range.
+  import { FREQUENCY_LIMITS, frequencyRange } from "../lib/project";
   import { app } from "../lib/state.svelte";
+  import Fold from "./Fold.svelte";
   import LogRange from "./LogRange.svelte";
-  import ParamRow from "./ParamRow.svelte";
 
   const p = $derived(app.project);
   const CABINETS = [1, 2, 4, 8, 16];
@@ -33,8 +33,7 @@
     "Frequency range of the charts, up to 20 kHz, at 72 points per octave. The model is meant for the bass: see Help for what it leaves out higher up.";
 </script>
 
-<section class="panel">
-  <h2>Drive</h2>
+<Fold id="cabinet.drive" title="Drive">
   <div class="grid">
     <label for="mode" title="Volts rms per cabinet, or power into the DC resistance of one cabinet's drivers in parallel.">Level</label>
     <span class="inline">
@@ -88,25 +87,8 @@
     <input type="checkbox" checked={p.overlay} onchange={(e) => app.change((q) => (q.overlay = (e.target as HTMLInputElement).checked))} />
     Overlay 1 / 2 / 4 / 8 cabinets on SPL
   </label>
-</section>
+</Fold>
 
-<section class="panel">
-  <h2>Losses</h2>
-  {#each [["ql", "Leakage", "Box leakage Ql, Small's definition, at each vented chamber's tuning: a resistance from the chamber to the outside. 7 is typical; higher is tighter. Sealed and distributed chambers get none."], ["qp", "Vent loss", "Vent loss Qp at the chamber's tuning: a resistance in series with each vent. 100 is a good vent; lower is lossier."]] as [key, label, help] (key)}
-    {@const k = key as "ql" | "qp"}
-    <label class="check" title={help}>
-      <input
-        type="checkbox"
-        checked={p.losses[k] !== null}
-        onchange={(e) => app.change((q) => (q.losses[k] = (e.target as HTMLInputElement).checked ? DEFAULT_LOSSES[k] : null))}
-      />
-      {label}
-    </label>
-    {#if p.losses[k] !== null}
-      <ParamRow label="Q{k.slice(1)}" {help} value={p.losses[k]!} min={k === "ql" ? 1 : 5} max={k === "ql" ? 50 : 500} step={k === "ql" ? 0.5 : 5} onchange={(v) => (app.project.losses[k] = v)} />
-    {/if}
-  {/each}
-</section>
 
 <style>
   .grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin-bottom: 8px; }

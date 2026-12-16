@@ -51,7 +51,7 @@ With a cabinet selected, and the focus not in a field:
 
 ## The Cabinet panel
 
-Click a cabinet for its panel on the left:
+Click a cabinet for its card on the left, which unfolds if it was folded:
 
 | Field | Sets |
 |---|---|

@@ -1,8 +1,11 @@
 <script lang="ts">
-  // The stack's designs, the selected cabinet and the mics. A design is the current cabinet
-  // (live: it follows the Cabinet tab) or a frozen copy of one, added through the design
-  // browser. "Place" puts a cabinet of it on the ground, right of the others.
+  // The stack's designs, the selected cabinet, the mics and the room, in two folding groups. A
+  // design is the current cabinet (live: it follows the Cabinet tab) or a frozen copy of one,
+  // added through the design browser. "Place" puts a cabinet of it on the ground, right of the
+  // others.
+  import { untrack } from "svelte";
   import { STACK_DESIGNS, browser } from "../lib/designs.svelte";
+  import { setFolded } from "../lib/display.svelte";
   import { solverInput, type SolverInput } from "../lib/project";
   import { roomAcoustics, schemaOf, type RoomBox, type StackCabinet } from "../lib/solver";
   import {
@@ -24,6 +27,7 @@
     type StackItem,
   } from "../lib/stack";
   import { app } from "../lib/state.svelte";
+  import Fold from "./Fold.svelte";
 
   let { shapes, selected = $bindable() }: { shapes: StackCabinet[]; selected: number | null } = $props();
 
@@ -41,6 +45,23 @@
   const current = $derived(describe(solverInput(app.project)));
   const counts = $derived(stack.designs.map((_, d) => stack.cabinets.filter((c) => c.design === d).length));
   const muted = $derived(stack.cabinets.filter((c) => c.muted).length);
+
+  const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  const GROUNDS = { rigid: "rigid ground", none: "free field", room: "in a room" };
+  /** What the groups hold, shown while they are folded. */
+  const notes = $derived({
+    stack: `${plural(stack.designs.length, "design")} · ${plural(stack.cabinets.length, "cabinet")}`,
+    listening: `${plural(stack.mics.length, "mic")} · ${GROUNDS[stack.field.ground]}`,
+  });
+
+  // a cabinet just picked in the front view or the map shows in its card
+  $effect(() => {
+    if (selected === null) return;
+    untrack(() => {
+      setFolded("stack.stack", false);
+      setFolded("stack.cabinet", false);
+    });
+  });
 
   type Wall = "left" | "right" | "front" | "back" | "height";
   const WALLS: [Wall, string, string][] = [
@@ -224,8 +245,8 @@
   const shownMm = (v: number | null) => (v === null ? "" : String(Math.round(v * 1000)));
 </script>
 
-<section class="panel">
-  <h2>Designs</h2>
+<Fold id="stack.stack" title="Stack" group note={notes.stack}>
+<Fold id="stack.designs" title="Designs">
   <ul class="designs">
     {#each stack.designs as d, i (d.slot)}
       {@const shape = shapes[i]}
@@ -247,10 +268,9 @@
     {/each}
   </ul>
   <button onclick={() => (browser.mode = "add")} disabled={stack.designs.length >= STACK_DESIGNS} title="A frozen copy of any design: the current one, built-in presets, your types, snapshots, private designs, project files (Ctrl+P)">Add a design…</button>
-</section>
+</Fold>
 
-<section class="panel">
-  <h2>Cabinet</h2>
+<Fold id="stack.cabinet" title="Cabinet">
   {#if sel && around}
     <div class="grid">
       <label for="design">Design</label>
@@ -278,14 +298,14 @@
       <label for="setback" title="How far its frontmost face sits behind the stack's front line (Z = 0); for a cabinet turned round, its back panel">Setback (mm)</label>
       <input id="setback" type="number" step="1" value={shownMm(sel.setback)} onchange={(e) => set("setback", e)} />
     </div>
-    <h3>Gaps <span class="muted small">to the neighbours; type one to move the cabinet</span></h3>
+    <h4>Gaps <span class="muted small">to the neighbours; type one to move the cabinet</span></h4>
     <div class="grid">
       {#each [["left", "Left"], ["right", "Right"], ["below", "Below"]] as const as [side, label] (side)}
         <label for="gap-{side}">{label} (mm)</label>
         <input id="gap-{side}" type="number" step="1" min="0" value={shownMm(around[side])} disabled={around[side] === null} placeholder="—" onchange={(e) => setGap(side, e)} />
       {/each}
     </div>
-    <h3>Filters <span class="muted small">before this cabinet's amplifier</span></h3>
+    <h4>Filters <span class="muted small">before this cabinet's amplifier</span></h4>
     <div class="grid">
       {#each SIDES as [side, label] (side)}
         {@const f = sel[side]}
@@ -325,10 +345,11 @@
       <button onclick={() => app.change((q) => q.stack.cabinets.forEach((c) => (c.muted = false)))}>Unmute all</button>
     </div>
   {/if}
-</section>
+</Fold>
+</Fold>
 
-<section class="panel">
-  <h2>Mics</h2>
+<Fold id="stack.listening" title="Listening" group note={notes.listening}>
+<Fold id="stack.mics" title="Mics">
   {#if stack.mics.length}
     <table class="mics">
       <thead><tr><th></th><th>Across</th><th>In front</th><th></th></tr></thead>
@@ -351,12 +372,11 @@
   <div class="actions">
     <button onclick={() => app.change((q) => q.stack.mics.push(newMic(q.stack, centre)))} disabled={stack.mics.length >= 8} title="One more mic, 10 m from the stack: M1 on axis, each next one 30° further round">Add a mic</button>
   </div>
-</section>
+</Fold>
 
 {#if stack.field.ground === "room"}
   {@const room = stack.field.room}
-  <section class="panel">
-    <h2>Room</h2>
+  <Fold id="stack.room" title="Room">
     <div class="grid">
       {#each WALLS as [w, label, title] (w)}
         <label for="room-{w}" {title}>{label} (m)</label>
@@ -365,7 +385,7 @@
       <label for="room-rotation" title="Turns the room about the stack's centre, clockwise seen from above: the stack keeps its place in the room and faces another way. Drag the handle by the back wall on the map too; drag the walls to move the room.">Rotation (°)</label>
       <input id="room-rotation" type="number" step="1" value={room.rotation ?? 0} onchange={setRotation} />
     </div>
-    <h3>Absorption <span class="muted small">coefficient, 0 to 1, at bass frequencies</span></h3>
+    <h4>Absorption <span class="muted small">coefficient, 0 to 1, at bass frequencies</span></h4>
     <div class="grid pairs">
       {#each SURFACES as [k, label] (k)}
         <label for="alpha-{k}">{label}</label>
@@ -382,8 +402,9 @@
     <div class="actions">
       <button onclick={centreRoom} disabled={!stack.cabinets.length} title="Move the side walls so that the stack is halfway between them">Centre on the stack</button>
     </div>
-  </section>
+  </Fold>
 {/if}
+</Fold>
 
 <style>
   ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
@@ -397,7 +418,7 @@
   .grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-items: center; }
   .grid input { width: 100%; text-align: right; }
   .grid.pairs { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); }
-  h3 { font-size: 12px; font-weight: 600; margin: 10px 0 4px; }
+  h4 { font-size: 12px; font-weight: 600; margin: 10px 0 4px; }
   .check { justify-self: start; margin: 0; }
   .filter { display: flex; gap: 4px; align-items: center; min-width: 0; }
   .filter select { flex: 1; min-width: 0; }

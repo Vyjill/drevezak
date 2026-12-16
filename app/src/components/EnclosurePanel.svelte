@@ -8,6 +8,7 @@
   import { enclosureTypes, isBuiltin, schemaOf, sourceSchema, type Values } from "../lib/solver";
   import { app } from "../lib/state.svelte";
   import { confirmLoss } from "../lib/storage";
+  import Fold from "./Fold.svelte";
 
   /**
    * `onedit`: opens the enclosure editor on user type `id`, or on a new type for null: from a
@@ -59,8 +60,7 @@
   }
 </script>
 
-<section class="panel" aria-labelledby="enclosure-heading">
-  <h2 id="enclosure-heading">Enclosure</h2>
+<Fold id="cabinet.enclosure" title="Enclosure">
   <div class="type">
     <select value={id} onchange={choose} aria-label="Enclosure type">
       {#if mine.length}
@@ -94,7 +94,7 @@
     {#if stored}<button onclick={remove} title="Remove from your enclosures; projects that use it keep their copy">Remove</button>{/if}
   </div>
   {#if note?.id === id}<p class="muted note">{note.text}</p>{/if}
-</section>
+</Fold>
 
 <style>
   .type { display: flex; gap: 6px; }

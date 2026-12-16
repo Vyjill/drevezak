@@ -53,7 +53,7 @@ param slot_l "Length" = 300 mm in 18 mm..depth - 50 mm step 1 mm
 ```
 
 - **Parts**: name, label, default, range, and an optional step. The `##` comment is the help text.
-- **`group "…"`** gathers every parameter after it, up to the next `group`, under a heading in the left panel.
+- **`group "…"`** gathers every parameter after it, up to the next `group`, in a card of its own, in the left panel's **Parameters**.
 - **The default's unit is the unit shown**: `150 L` gets a slider in litres. Bare numbers in the range take it: `in 200..1000` reads as millimetres after `= 500 mm`.
 - **Counts**: a default and bounds written as whole numbers without a unit (`= 2 in 1..4`) make a count, rounded and at least 1.
 - **Default steps** by unit: 1 mm, 0.5 L, 0.1 Hz, 0.1°, 1 %, 0.01 for plain numbers, 1 for counts.

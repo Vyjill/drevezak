@@ -10,7 +10,9 @@
   import DriverPanel from "./components/DriverPanel.svelte";
   import EnclosureEditor from "./components/EnclosureEditor.svelte";
   import EnclosurePanel from "./components/EnclosurePanel.svelte";
+  import Fold from "./components/Fold.svelte";
   import Help from "./components/Help.svelte";
+  import LossesPanel from "./components/LossesPanel.svelte";
   import ParamControls from "./components/ParamControls.svelte";
   import Readouts from "./components/Readouts.svelte";
   import Section from "./components/Section.svelte";
@@ -21,8 +23,8 @@
   import { cabinetSpecs, type Overlay, type SnapshotCurves } from "./lib/charts";
   import { browser } from "./lib/designs.svelte";
   import { display, smoother } from "./lib/display.svelte";
-  import { solverInput } from "./lib/project";
-  import { evaluate, type Values } from "./lib/solver";
+  import { currentValues, presetIndex, solverInput } from "./lib/project";
+  import { evaluate, schemaOf, type Values } from "./lib/solver";
   import { timed } from "./lib/debug.svelte";
   import { savePng } from "./lib/image";
   import { app } from "./lib/state.svelte";
@@ -68,6 +70,20 @@
   });
 
   const cache = new Map<string, SnapshotCurves["charts"] | null>();
+  /** What the side panel's groups hold, shown while they are folded. */
+  const notes = $derived.by(() => {
+    const p = app.project;
+    const schema = schemaOf(p.enclosure, p.sources);
+    const preset = presetIndex(schema, currentValues(p));
+    const level = `${p.drive.level} ${p.drive.mode === "volts" ? "V" : "W"}${p.drive.cabinets > 1 ? ` × ${p.drive.cabinets}` : ""}`;
+    const n = p.snapshots.length;
+    return {
+      general: `${schema.name.split(" (")[0]} · ${p.driver.name} · ${level}`,
+      parameters: preset < 0 ? "custom values" : schema.presets[preset].name,
+      comparison: n ? `${n} snapshot${n > 1 ? "s" : ""}` : "none",
+    };
+  });
+
   const snapshots = $derived.by((): SnapshotCurves[] => {
     const freqs = $state.snapshot(app.project.frequencies);
     const out: SnapshotCurves[] = [];
@@ -133,11 +149,18 @@
     <StackView />
   {:else}
     <aside>
-      <EnclosurePanel onedit={(id, copy) => (editing = { id, copy })} />
-      <DriverPanel />
-      <ParamControls />
-      <DrivePanel />
-      <Snapshots />
+      <Fold id="cabinet.general" title="General" group note={notes.general}>
+        <EnclosurePanel onedit={(id, copy) => (editing = { id, copy })} />
+        <DriverPanel />
+        <DrivePanel />
+      </Fold>
+      <Fold id="cabinet.parameters" title="Parameters" group note={notes.parameters}>
+        <ParamControls />
+        <LossesPanel />
+      </Fold>
+      <Fold id="cabinet.comparison" title="Comparison" group note={notes.comparison}>
+        <Snapshots />
+      </Fold>
     </aside>
     <main>
       <div class="views">
@@ -180,7 +203,7 @@
     grid-template-rows: auto minmax(0, 1fr);
   }
   .shell > :global(header) { grid-column: 1 / -1; }
-  aside { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--border); }
+  aside { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 14px; border-right: 1px solid var(--border); }
   /* Positioned: a chart opened full screen covers it. */
   main { position: relative; display: grid; grid-template-rows: minmax(220px, 36%) auto minmax(0, 1fr); gap: 8px; padding: 10px; min-height: 0; }
   .views { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 8px; min-height: 0; }
@@ -206,7 +229,7 @@
   @media (max-width: 900px) {
     .shell { height: auto; min-height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
     aside { display: block; columns: 300px; column-gap: 8px; overflow: visible; border-right: none; border-bottom: 1px solid var(--border); }
-    aside > :global(*) { break-inside: avoid; margin-bottom: 8px; }
+    aside > :global(*) { margin-bottom: 8px; }
     main { display: flex; flex-direction: column; }
     .views { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
     .views > .panel { height: 320px; }

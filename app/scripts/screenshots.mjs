@@ -89,7 +89,7 @@ async function designs(page) {
 
 /** Enclosure editor: the slot-vented template, the cursor on its vent. */
 async function editor(page) {
-  await page.getByRole("region", { name: "Enclosure" }).getByRole("button", { name: "New…" }).click();
+  await page.getByRole("group", { name: "Enclosure" }).getByRole("button", { name: "New…" }).click();
   await page.locator(".cm-editor").waitFor();
   await page.getByLabel("Start from a template").selectOption({ label: "Slot-vented box" });
   await page.waitForTimeout(SETTLE);

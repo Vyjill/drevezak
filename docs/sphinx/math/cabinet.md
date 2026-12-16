@@ -599,7 +599,7 @@ group_delay = -np.gradient(np.unwrap(np.angle(p_total)), w) * 1e3  # ms
 
 ### Electrical impedance
 
-Each driver element draws $i = (e_g - Bl\,U/S_d)/Z_{eb}$; the amplifier sees $Z = e_g / \sum i$. The chart shows it per cabinet: with $N$ packed cabinets (**Cabinets** in the Drive panel), the network holds them all, every driver in parallel, and the chart multiplies by $N$.
+Each driver element draws $i = (e_g - Bl\,U/S_d)/Z_{eb}$; the amplifier sees $Z = e_g / \sum i$. The chart shows it per cabinet: with $N$ packed cabinets (**Cabinets** in the Drive card), the network holds them all, every driver in parallel, and the chart multiplies by $N$.
 
 ```{code-cell} ipython3
 drivers = [i for i, e in enumerate(elements) if e["type"] == "driver"]

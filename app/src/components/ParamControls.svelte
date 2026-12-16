@@ -3,6 +3,7 @@
   import { currentValues } from "../lib/project";
   import { schemaOf } from "../lib/solver";
   import { app } from "../lib/state.svelte";
+  import Fold from "./Fold.svelte";
   import ParamRow from "./ParamRow.svelte";
 
   const schema = $derived(schemaOf(app.project.enclosure, app.project.sources));
@@ -15,8 +16,7 @@
 </script>
 
 {#each groups as [group, params] (group)}
-  <section class="panel">
-    <h2>{group}</h2>
+  <Fold id="cabinet.param.{group}" title={group}>
     {#each params as p (p.key)}
       <ParamRow
         label={p.label}
@@ -30,5 +30,5 @@
         onchange={(v) => app.setValues({ [p.key]: p.step === 1 && p.scale === 1 ? Math.round(v) : v })}
       />
     {/each}
-  </section>
+  </Fold>
 {/each}

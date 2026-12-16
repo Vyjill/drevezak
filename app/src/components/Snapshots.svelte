@@ -35,8 +35,7 @@
   }
 </script>
 
-<section class="panel">
-  <h2>Comparison</h2>
+<div class="panel">
   <button onclick={add} disabled={!free.length} title="Keeps the current design's curves on the charts, dashed">Add snapshot</button>
   <ul>
     {#each snaps as s, i (s.slot)}
@@ -55,7 +54,7 @@
     {/each}
   </ul>
   {#if !snaps.length}<p class="muted">Snapshots keep a design's curves on the charts while you change it.</p>{/if}
-</section>
+</div>
 
 <style>
   ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }

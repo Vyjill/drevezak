@@ -37,6 +37,8 @@ The Stack tab's mics use the same range.
 
 A real box leaks and its ports lose energy. drevezak follows Small's definitions: each loss is a Q, the ratio of stored to lost energy at the chamber's tuning. Lower is lossier.
 
+The **Losses** card closes the **Parameters** group: like the dimensions, they describe how the cabinet is built.
+
 | Loss | Default | Range | Simulated as |
 |---|---|---|---|
 | **Leakage** (Ql) | 7 | 1–50 | A resistance from each vented chamber to the outside air |

@@ -9,9 +9,9 @@ Open work, as work items: the goal, what exists today, the steps, the decisions 
 | 1 | Smaller app download | Hours | — |
 | 3 | Paraflex: other layouts, and the diagram's loops | Days | — |
 | 5 | Enclosure language: switch the app to it | Days | your decision on the Rust types |
-| 7 | Stacks: DSP, grounds, open rooms, coupling's leftovers, views, people, 3D | Weeks | — |
+| 7 | Stacks: DSP, grounds, open rooms, coupling's leftovers, views, people | Weeks | — |
 | 9 | Neovim: a language server (later), `.dvz` files in the app | A day | — |
-| 11 | Later: a music video of the field; 3D standing waves | Days to weeks | 7's 3D view |
+| 11 | Later: a music video of the field; 3D standing waves | Days to weeks | — |
 
 ---
 
@@ -44,7 +44,7 @@ Open work, as work items: the goal, what exists today, the steps, the decisions 
    ```
 3. Run `wasm-opt -Oz` (binaryen) in `scripts/build-wasm.mjs`. Typical gain: 10–30 %. CI needs binaryen too.
 4. Optionally `opt-level = "s"` for the WASM build, through a custom profile. Check that a 500-frequency solve stays around 1 ms: size-optimised numeric code can be slower.
-5. Lazy-load `View3D` (three.js, most of the JS bundle) with `import()`, as the editor already is. It is imported statically by `App.svelte` and `EnclosureEditor.svelte`.
+5. Lazy-load `View3D` and `Stack3D` (three.js, most of the JS bundle) with `import()`, as the editor already is. They are imported statically by `App.svelte`, `EnclosureEditor.svelte` and `FieldMap.svelte`.
 
 ---
 
@@ -162,7 +162,6 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 
 ### Views
 
-- **A 3D view of the stack:** the cabinets as boxes with their openings, the mics, the room's walls, the map plane coloured by the field. three.js and `View3D.svelte` already draw the single cabinet.
 - **The phase on the map:** a cyclic colour map of the phase at the map's frequency, relative to the stack's first sounding opening (as the mics leave out time of flight); or, more readable, the field's real part animated over one period, Re(p·e^(jωt)), which shows the waves travelling and standing.
 - **Facing sideways** (a turn about the vertical): left out until an array needs it.
 - **Map band average** (1/3 octave, summing |p|²): single-frequency maps are noisy. Distances do not depend on frequency: cache them across the band.
@@ -212,7 +211,7 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 - **Each frame** is Re of the sum over frequencies of H(x, f) times the music's short-time spectrum (STFT, overlap-add); or each pixel's impulse response convolved with the music. About 3 M multiplications per frame, 16 G for 3 minutes at 30 frames per second: fine offline, in Rust.
 - **Encoding:** WebCodecs with an MIT muxer (mp4-muxer, webm-muxer) in the browser and WebView2; WebKitGTK's support is uncertain. Or the ffmpeg CLI, an LGPL build only: GPL builds are excluded by the licence policy.
 
-**3D standing waves.** In a room, the field on a 3D grid, drawn as isosurfaces (marching cubes; three.js ships an MIT example) or as stacked slices. Builds on the 3D view of the stack (item 7).
+**3D standing waves.** In a room, the field on a 3D grid, drawn as isosurfaces (marching cubes; three.js ships an MIT example) or as stacked slices. Builds on the 3D view of the stack (`Stack3D.svelte`): a slice is its plane, at another height or turned upright.
 
 ---
 

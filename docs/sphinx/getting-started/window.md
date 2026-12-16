@@ -52,7 +52,7 @@ The Stack tab: four cabinets in a row, their sound field at 63 Hz, and two mics.
 - **Stack**: **Designs** (what can be placed) and **Cabinet** (the selected cabinet, exactly). Picking a cabinet unfolds its card.
 - **Listening**: **Mics**, and **Room** when the stack is in a room.
 
-**Main area:** the front view, where cabinets are dragged; the map of the sound field seen from above; the mics' charts once there are mics. See [The Stack tab](../stack/index.md).
+**Main area:** the front view, where cabinets are dragged; the map of the sound field, seen from above or in 3D; the mics' charts once there are mics. See [The Stack tab](../stack/index.md).
 
 ## Dialogs
 

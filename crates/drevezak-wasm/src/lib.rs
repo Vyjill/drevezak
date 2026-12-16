@@ -11,7 +11,7 @@
 //! evaluating on every slider move leaks nothing. The TypeScript types are in `TS_TYPES`
 //! and end up in `drevezak_wasm.d.ts`. Errors are thrown as JS `Error`s.
 
-use drevezak_cabinets::stack::{Cabinet, Design, Placement, Reduced, coupled_sources, sources};
+use drevezak_cabinets::stack::{Cabinet, Design, Placement, Reduced, coupled_sources, frame, sources};
 use drevezak_cabinets::{
     self as cabinets, AirSpec, Build, Drive, DriverParams, DriverSpec, Losses, NetworkSpec, Values,
 };
@@ -209,8 +209,17 @@ export interface Filter { kind: "butterworth" | "linkwitz-riley"; order: number;
  * enclosure gives no position, and the opening sits at the front face's centre.
  */
 export interface CabinetOpening { name: string; at: [number, number, number]; placed: boolean }
-/** A design as a stack sees it: outer width, height and depth (m), and its openings; error if it does not build. */
-export interface StackCabinet { size: [number, number, number]; openings: CabinetOpening[]; error: string | null }
+/**
+ * A design as a stack sees it: outer width, height and depth (m), its openings, and its
+ * section; error, and no section, if it does not build. frame: the map from the section's
+ * coordinates to the cabinet's frame, three rows of four (across, up, forward), row-major:
+ * cabinet coordinate k of section point p is frame[4k]·p[0] + frame[4k+1]·p[1] +
+ * frame[4k+2]·p[2] + frame[4k+3], z running along the extrusion.
+ */
+export interface StackCabinet {
+  size: [number, number, number]; openings: CabinetOpening[];
+  section: Section | null; frame: Float64Array | null; error: string | null;
+}
 /** Where the stack plays: over a rigid ground (the plane y = 0), in free field, or in a room. */
 export type Ground = "rigid" | "none" | RoomBox;
 /**
@@ -871,11 +880,15 @@ pub fn stack_cabinets(
                 }
                 set(&o, "size", floats(&c.size));
                 set(&o, "openings", openings);
+                set(&o, "section", to_js(&b.section)?);
+                set(&o, "frame", floats(frame(&b.section).as_flattened()));
                 set(&o, "error", JsValue::NULL);
             }
             Err(e) => {
                 set(&o, "size", floats(&[0.0; 3]));
                 set(&o, "openings", Array::new());
+                set(&o, "section", JsValue::NULL);
+                set(&o, "frame", JsValue::NULL);
                 set(&o, "error", e);
             }
         }

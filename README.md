@@ -220,7 +220,7 @@ A stack is several cabinets, each a placement of one of a list of projects. Each
 import { roomAcoustics, stackCabinets, stackField, stackResponse } from "drevezak-wasm";
 
 const designs = [project];                                    // built-in types run through their language ports
-const [box] = stackCabinets(designs);                         // outer size (m) and openings, in the cabinet's frame
+const [box] = stackCabinets(designs);                         // outer size (m) and openings, in the cabinet's frame; its section, and the frame mapping it there
 const placements = [{ design: 0, x: 0, y: 0, setback: 0, reversed: false },
                     { design: 0, x: 0, y: 0, setback: 1, reversed: true }];   // a rear cabinet, turned round
 const map = stackField(designs, placements, { frequency: 63, height: 1.2, ground: "rigid",

@@ -2,7 +2,7 @@
 // and the settings of the sound field around them. Saved in the project. Geometry here is
 // layout only (snapping, gaps); every acoustic number comes from the solver.
 import type { SolverInput } from "./project";
-import type { Filter, Ground, Placement, RoomBox, StackCabinet } from "./solver";
+import type { FieldMap, FieldPlane, Filter, Ground, Placement, RoomBox, StackCabinet } from "./solver";
 
 /** A design the stack places: a copy of a cabinet project, or (no `input`) the current one. */
 export interface StackDesign {
@@ -310,6 +310,14 @@ export const nextOnGround = (boxes: Box[]): number => Math.max(0, ...boxes.filte
 
 /** Rounds `v` (m) to the micrometre: flush faces stay flush (see `collide`), files stay tidy. */
 export const micro = (v: number): number => Math.round(v * 1e6) / 1e6;
+
+/** A map as the Stack tab shows it: the plane it was computed on, the result, and the view (stack frame, m) and room it was asked for. */
+export interface ShownMap {
+  plane: FieldPlane;
+  map: FieldMap;
+  view: { x: [number, number]; z: [number, number] };
+  room: RoomBox | null;
+}
 
 /**
  * The map's colours, by 3 dB band from the loudest, then the colour below the last band:

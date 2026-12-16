@@ -13,7 +13,7 @@ Four cabinets in a row, their field at 63 Hz over a rigid ground, and two mics.
 1. **Designs**: list what can be placed. The current Cabinet-tab design is there already; add copies of others, built-in types, snapshots or project files. → [Designs](designs.md)
 2. **Place** cabinets, then drag them in the front view. Faces snap together; set exact positions, setbacks, facing and rotation in the **Cabinet** panel. → [Placing cabinets](placing.md)
 3. **Filter** each cabinet with a high- and a low-pass, as a DSP would. → [Filters](filters.md)
-4. **Read the map**: the level all around the stack at one frequency, seen from above, over a rigid ground, in free field or in a room. → [The map](map.md), [Rooms](room.md)
+4. **Read the map**: the level all around the stack at one frequency, seen from above or in 3D, over a rigid ground, in free field or in a room. → [The map](map.md), [Rooms](room.md)
 5. **Put mics** where you want the full response: SPL, phase and group delay. → [Mics](mics.md)
 
 Everything is saved in the project, with the Cabinet tab's design.

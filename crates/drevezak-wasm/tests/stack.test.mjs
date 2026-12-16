@@ -24,6 +24,7 @@ test("every built-in type places all its openings", () => {
     assert.equal(c.error, null, types[i].id);
     assert.ok(c.size.every((x) => x > 0.2 && x < 2), types[i].id);
     assert.ok(c.openings.length > 0 && c.openings.every((o) => o.placed), types[i].id);
+    assert.ok(c.section.shapes.length > 0 && c.frame.length === 12, types[i].id);
   }
 });
 

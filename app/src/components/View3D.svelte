@@ -1,15 +1,15 @@
 <script lang="ts">
-  // Cheap 3D: the section extruded along z. Panels and walls become slabs of their real
-  // thickness, vents translucent volumes, drivers a basket and a magnet; the near side panel
-  // is left off so the inside shows. A top view (section.plan) is stood up: its z becomes the
-  // height, and the open side the top. Part `highlight` is drawn in the accent colour, its air
-  // as a translucent volume. Rebuilt on every change; the camera is kept unless the enclosure
-  // type changes.
+  // Cheap 3D: the section extruded along z (lib/model3d), the near side panel left off so the
+  // inside shows. A top view (section.plan) is stood up: its z becomes the height, and the
+  // open side the top. Part `highlight` is drawn in the accent colour, its air as a
+  // translucent volume. Rebuilt on every change; the camera is kept unless the enclosure type
+  // changes.
   import { onMount } from "svelte";
   import * as THREE from "three";
   import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
-  import type { Section, Shape } from "../lib/solver";
+  import { cabinetModel, disposeModel, disposePalette, outline, palette, type Palette } from "../lib/model3d";
+  import type { Section } from "../lib/solver";
 
   let { section, kind, highlight = null }: { section: Section; kind: string; highlight?: string | null } = $props();
 
@@ -23,109 +23,17 @@
   let framed = "";
   let failed = $state(false);
 
-  const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
-  const probe = document.createElement("canvas").getContext("2d");
-
-  /** Returns CSS colour `color` as an opaque rgb() or #rrggbb that three.js parses. Goes through
-   * a canvas because the minifier rewrites rgba() as #rrggbbaa, which three.js rejects. */
-  function opaque(color: string): string {
-    if (!probe) return color;
-    probe.fillStyle = color;
-    return String(probe.fillStyle).replace(/rgba\(([^)]+),\s*[\d.]+\)/, "rgb($1)");
-  }
-
-  /** The materials of the current build, disposed with it. */
-  let materials: THREE.Material[] = [];
-
-  function material(color: string, opacity = 1): THREE.Material {
-    const c = new THREE.Color().setStyle(opaque(color));
-    const m = new THREE.MeshStandardMaterial({ color: c, transparent: opacity < 1, opacity, roughness: 0.8, metalness: 0.05, depthWrite: opacity === 1 });
-    materials.push(m);
-    return m;
-  }
-
-  /** Returns the z ranges of `sh`: its own, or the whole depth. */
-  const ranges = (sh: Shape, depth: number): [number, number][] => (sh.z?.length ? (sh.z as [number, number][]) : [[0, depth]]);
-
-  function slab(a: number[], b: number[], thickness: number, z: [number, number], mat: THREE.Material): THREE.Mesh {
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(dx, dy), thickness, z[1] - z[0]), mat);
-    mesh.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (z[0] + z[1]) / 2);
-    mesh.rotation.z = Math.atan2(dy, dx);
-    return mesh;
-  }
-
-  function prism(points: number[][], z: [number, number], mat: THREE.Material): THREE.Mesh {
-    const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: z[1] - z[0], bevelEnabled: false });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.z = z[0];
-    return mesh;
-  }
+  /** The palette of the current build, disposed with it. */
+  let mats: Palette | null = null;
 
   function rebuild(s: Section, highlight: string | null) {
-    content.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose();
-    });
+    disposeModel(content);
     content.clear();
-    materials.forEach((m) => m.dispose());
-    materials = [];
+    if (mats) disposePalette(mats);
+    mats = palette();
     // a top view's y runs from the front to the back: turn it so z points up and y away
     content.rotation.x = s.plan ? -Math.PI / 2 : 0;
-    const mats = {
-      panel: material(css("--panel")),
-      wall: material(css("--wall")),
-      warn: material(css("--critical")),
-      port: material(css("--air-port"), 0.45),
-      basket: material(css("--basket"), 0.9),
-      magnet: material(css("--magnet")),
-      lit: material(css("--accent")),
-      litAir: material(css("--accent"), 0.5),
-    };
-    const t = s.thickness;
-    for (const sh of s.shapes) {
-      const lit = highlight !== null && sh.part === highlight;
-      if (sh.kind === "panel" || sh.kind === "wall") {
-        const mat = lit ? mats.lit : sh.warn ? mats.warn : mats[sh.kind];
-        for (const z of ranges(sh, s.depth)) {
-          for (let i = 1; i < sh.points.length; i++) content.add(slab(sh.points[i - 1], sh.points[i], t, z, mat));
-        }
-      } else if (sh.kind === "port" || (lit && (sh.kind === "front" || sh.kind === "rear"))) {
-        for (const z of ranges(sh, s.depth)) content.add(prism(sh.points, z, lit ? mats.litAir : mats.port));
-      }
-    }
-    // the far side panel, over the outer outline
-    const [x0, y0, x1, y1] = outline(s);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, t), mats.panel);
-    back.position.set((x0 + x1) / 2, (y0 + y1) / 2, -t / 2);
-    content.add(back);
-    for (const m of s.mounts) {
-      const lit = highlight !== null && m.part === highlight;
-      const n = new THREE.Vector3(m.normal[0], m.normal[1], 0).normalize();
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
-      const r = m.cutout / 2;
-      for (const z of m.z) {
-        const base = new THREE.Vector3(m.centre[0], m.centre[1], z);
-        const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.38 * r, r, 0.6 * m.depth, 32, 1, true), lit ? mats.lit : mats.basket);
-        basket.quaternion.copy(q);
-        basket.position.copy(base.clone().addScaledVector(n, 0.3 * m.depth));
-        const magnet = new THREE.Mesh(new THREE.CylinderGeometry(0.47 * r, 0.47 * r, 0.4 * m.depth, 32), lit ? mats.lit : mats.magnet);
-        magnet.quaternion.copy(q);
-        magnet.position.copy(base.clone().addScaledVector(n, 0.8 * m.depth));
-        content.add(basket, magnet);
-      }
-    }
-  }
-
-  /** The outer outline of the panels: x0, y0, x1, y1. */
-  function outline(s: Section): [number, number, number, number] {
-    const p = s.shapes.filter((x) => x.kind === "panel").flatMap((x) => x.points);
-    const xs = p.map((q) => q[0]);
-    const ys = p.map((q) => q[1]);
-    const h = s.thickness / 2;
-    return [Math.min(...xs) - h, Math.min(...ys) - h, Math.max(...xs) + h, Math.max(...ys) + h];
+    content.add(cabinetModel(s, mats, false, highlight));
   }
 
   function frame(s: Section) {
@@ -192,7 +100,8 @@
     return () => {
       ro.disconnect();
       controls.dispose();
-      materials.forEach((m) => m.dispose());
+      disposeModel(content);
+      if (mats) disposePalette(mats);
       renderer?.dispose();
       renderer = null;
     };

@@ -5,13 +5,16 @@
   // "Disable coupling"), and their openings add as point sources. Maps are computed on a
   // background thread: a coarse one after every change, a fine one 180 ms after the last.
   // Hovering reads the level under the pointer; clicking a footprint selects its cabinet.
-  // Mics show as markers: drag one to move it, double-click the map to add one.
+  // Mics show as markers: drag one to move it, double-click the map to add one. The 3D tab
+  // shows the same field on its plane under the stack (Stack3D), with the same controls.
   import { Lane } from "../lib/background";
   import { debug, record } from "../lib/debug.svelte";
+  import { display, setMapView } from "../lib/display.svelte";
   import type { SolverInput } from "../lib/project";
   import type { FieldMap, FieldPlane, Placement, RoomBox, StackCabinet } from "../lib/solver";
-  import { BAND_COLOURS, BAND_DB, BANDS, FIELD_LIMITS, allMuted, box, fromRoom, holds, inRoom, intoRoom, moveRoom, roomCorners, roomOf, surroundings, turnRoom, micName, micro, newMic, scaleTop, sourceCount, tickStep } from "../lib/stack";
+  import { BAND_COLOURS, BAND_DB, BANDS, FIELD_LIMITS, allMuted, type ShownMap, box, fromRoom, holds, inRoom, intoRoom, moveRoom, roomCorners, roomOf, surroundings, turnRoom, micName, micro, newMic, scaleTop, sourceCount, tickStep } from "../lib/stack";
   import { app } from "../lib/state.svelte";
+  import Stack3D from "./Stack3D.svelte";
 
   let {
     designs,
@@ -74,11 +77,9 @@
     return { frequency: f.frequency, height: f.height, ground: surroundings(f), x: [...x], z: [...z], nx: Math.max(2, Math.round(xw / cell)), nz: Math.max(2, Math.round(zw / cell)), coupled: !debug.noCoupling };
   }
 
-  /** A map as shown: its plane, the region it was asked for, and the room its grid is in. */
-  type Shown = { plane: FieldPlane; map: FieldMap; view: { x: [number, number]; z: [number, number] }; room: RoomBox | null };
   const lane = new Lane("stackField");
   $effect(() => () => lane.stop());
-  let shown = $state.raw<Shown | null>(null);
+  let shown = $state.raw<ShownMap | null>(null);
   let error = $state("");
 
   /** Asks for the map on `p`; shows it when it comes, unless a newer one replaced it. `name`: its timing's. */
@@ -109,7 +110,7 @@
   const colours = BAND_COLOURS;
 
   /** Returns the level (dB) at (`x`, `z`) m of the stack frame, interpolated between the cells of `s`; NaN outside its room. */
-  function level(s: Shown, x: number, z: number): number {
+  function level(s: ShownMap, x: number, z: number): number {
     if (s.room) {
       [x, z] = inRoom(s.room, x, z);
       if (x < s.room.x[0] || x > s.room.x[1] || z < s.room.z[0] || z > s.room.z[1]) return NaN;
@@ -123,8 +124,12 @@
     return (1 - v) * ((1 - u) * at(i, j) + u * at(i + 1, j)) + v * ((1 - u) * at(i, j + 1) + u * at(i + 1, j + 1));
   }
 
-  let canvas: HTMLCanvasElement;
+  /** What the area shows: the map from above, or the stack in 3D with the map's plane. */
+  const mode = $derived(display.mapView);
+
+  let canvas = $state<HTMLCanvasElement>();
   $effect(() => {
+    if (!canvas) return;
     const ctx = canvas.getContext("2d")!;
     const [w, h] = [Math.max(1, Math.round(width)), Math.max(1, Math.round(height))];
     canvas.width = w;
@@ -137,7 +142,7 @@
    * Returns map `s` painted over `w` × `h` pixels: each pixel's level interpolated between the
    * cells, then coloured by its band below `top` (dB) in `colours`, loudest first.
    */
-  function paint(s: Shown, w: number, h: number, top: number, colours: string[]): ImageData {
+  function paint(s: ShownMap, w: number, h: number, top: number, colours: string[]): ImageData {
     const { nx, nz } = s.plane;
     const spl = s.map.spl;
     // RGBA as one little-endian word per pixel
@@ -174,7 +179,7 @@
    * Returns map `s` painted as [`paint`] does, its grid being in `room`'s frame: each pixel
    * turned into it, clear outside the room. `rgba`: the band colours as pixels.
    */
-  function paintTurned(s: Shown, room: RoomBox, w: number, h: number, top: number, rgba: number[]): ImageData {
+  function paintTurned(s: ShownMap, room: RoomBox, w: number, h: number, top: number, rgba: number[]): ImageData {
     const { nx, nz, x, z } = s.plane;
     const spl = s.map.spl;
     const [c, sn] = [Math.cos((room.rotation ?? 0) * (Math.PI / 180)), Math.sin((room.rotation ?? 0) * (Math.PI / 180))];
@@ -336,96 +341,104 @@
         <option value="room">Room (a box)</option>
       </select>
     </label>
+    <div class="views" role="tablist">
+      <button role="tab" aria-selected={mode === "map"} class:on={mode === "map"} onclick={() => setMapView("map")} title="The field seen from above: drag the mics and the room">Map</button>
+      <button role="tab" aria-selected={mode === "3d"} class:on={mode === "3d"} onclick={() => (setMapView("3d"), (hover = null))} title="The stack, the mics and the room in 3D, the map's plane coloured by the field">3D</button>
+    </div>
   </div>
 
   <div class="area" bind:this={area} bind:clientWidth={width} bind:clientHeight={height}>
-    <canvas bind:this={canvas}></canvas>
-    <svg
-      viewBox="{extent.x[0]} {extent.z[0]} {extent.x[1] - extent.x[0]} {extent.z[1] - extent.z[0]}"
-      preserveAspectRatio="none"
-      role="img"
-      aria-label="Sound pressure level seen from above, at {hz(field.frequency)} Hz and {field.height} m"
-      onpointermove={(e) => (hover = at(e))}
-      onpointerleave={() => (hover = null)}
-      ondblclick={addMic}
-    >
-      <line x1={extent.x[0]} x2={extent.x[1]} y1="0" y2="0" class="front" stroke-dasharray="{6 * mPerPx} {4 * mPerPx}" />
-      {#if room}
-        {@const corners = roomCorners(room).map((c) => c.join(",")).join(" ")}
-        <polygon points={corners} class="walls" />
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <polygon points={corners} class="walls-grab" onpointerdown={dragRoom}><title>Drag the walls to move the room</title></polygon>
-        {#if handle}
-          {@const [mx, mz] = fromRoom(room, (room.x[0] + room.x[1]) / 2, room.z[1])}
-          <line x1={mx} y1={mz} x2={handle[0]} y2={handle[1]} class="walls-stem" />
+    {#if mode === "3d"}
+      <Stack3D {shapes} {shown} top={silent ? NaN : top} bind:selected />
+    {:else}
+      <canvas bind:this={canvas}></canvas>
+      <svg
+        viewBox="{extent.x[0]} {extent.z[0]} {extent.x[1] - extent.x[0]} {extent.z[1] - extent.z[0]}"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="Sound pressure level seen from above, at {hz(field.frequency)} Hz and {field.height} m"
+        onpointermove={(e) => (hover = at(e))}
+        onpointerleave={() => (hover = null)}
+        ondblclick={addMic}
+      >
+        <line x1={extent.x[0]} x2={extent.x[1]} y1="0" y2="0" class="front" stroke-dasharray="{6 * mPerPx} {4 * mPerPx}" />
+        {#if room}
+          {@const corners = roomCorners(room).map((c) => c.join(",")).join(" ")}
+          <polygon points={corners} class="walls" />
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <circle cx={handle[0]} cy={handle[1]} r={6 * mPerPx} class="turn" onpointerdown={spinRoom}>
-            <title>Drag to turn the room about the stack ({room.rotation ?? 0}°); Shift: by 15°</title>
-          </circle>
+          <polygon points={corners} class="walls-grab" onpointerdown={dragRoom}><title>Drag the walls to move the room</title></polygon>
+          {#if handle}
+            {@const [mx, mz] = fromRoom(room, (room.x[0] + room.x[1]) / 2, room.z[1])}
+            <line x1={mx} y1={mz} x2={handle[0]} y2={handle[1]} class="walls-stem" />
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <circle cx={handle[0]} cy={handle[1]} r={6 * mPerPx} class="turn" onpointerdown={spinRoom}>
+              <title>Drag to turn the room about the stack ({room.rotation ?? 0}°); Shift: by 15°</title>
+            </circle>
+          {/if}
         {/if}
-      {/if}
-      {#each shown?.map.footprints ?? [] as f, i (i)}
-        {@const c = stack.cabinets[i]}
-        {#if c}
-          <rect
-            x={f[0]}
-            y={f[1]}
-            width={f[2] - f[0]}
-            height={f[3] - f[1]}
-            class="footprint"
-            class:selected={c.id === selected}
-            class:muted={c.muted}
-            style:--colour="var(--series-{stack.designs[c.design]?.slot ?? 1})" />
+        {#each shown?.map.footprints ?? [] as f, i (i)}
+          {@const c = stack.cabinets[i]}
+          {#if c}
+            <rect
+              x={f[0]}
+              y={f[1]}
+              width={f[2] - f[0]}
+              height={f[3] - f[1]}
+              class="footprint"
+              class:selected={c.id === selected}
+              class:muted={c.muted}
+              style:--colour="var(--series-{stack.designs[c.design]?.slot ?? 1})" />
+          {/if}
+        {/each}
+        {#each shown?.map.sources ?? [] as s, i (i)}
+          <circle cx={s.at[0]} cy={s.at[2]} r={3 * mPerPx} class="source" />
+        {/each}
+        {#each shown?.map.footprints ?? [] as f, i (i)}
+          {@const c = stack.cabinets[i]}
+          {#if c}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <rect x={f[0]} y={f[1]} width={f[2] - f[0]} height={f[3] - f[1]} class="hit" onclick={() => (selected = c.id)}>
+              <title>{stack.designs[c.design]?.name}{c.muted ? " (muted)" : ""}: click to select</title>
+            </rect>
+          {/if}
+        {/each}
+        {#each ticks(extent.x[0], extent.x[1], xstep) as t (t)}
+          <line x1={t} x2={t} y1={extent.z[0]} y2={extent.z[0] + 5 * mPerPx} class="tick" />
+        {/each}
+        {#each ticks(extent.z[0], extent.z[1], zstep) as t (t)}
+          <line x1={extent.x[0]} x2={extent.x[0] + 5 * mPerPx} y1={t} y2={t} class="tick" />
+        {/each}
+        {#if hover}
+          <line x1={hover.x} x2={hover.x} y1={extent.z[0]} y2={extent.z[1]} class="cross" />
+          <line x1={extent.x[0]} x2={extent.x[1]} y1={hover.z} y2={hover.z} class="cross" />
+        {/if}
+      </svg>
+      <div class="labels" aria-hidden="true">
+        {#each inner(extent.x, xstep) as t (t)}
+          <span style:left="{((t - extent.x[0]) / (extent.x[1] - extent.x[0])) * 100}%" style:top="7px" class="xl">{t} m</span>
+        {/each}
+        {#each inner(extent.z, zstep) as t (t)}
+          {#if t !== 0}<span style:top="{((t - extent.z[0]) / (extent.z[1] - extent.z[0])) * 100}%" style:left="8px" class="zl">{t} m</span>{/if}
+        {/each}
+      </div>
+      {#each stack.mics as m, i (m.slot)}
+        {@const [left, top] = [((m.x - extent.x[0]) / (extent.x[1] - extent.x[0])) * 100, ((m.z - extent.z[0]) / (extent.z[1] - extent.z[0])) * 100]}
+        {#if left >= 0 && left <= 100 && top >= 0 && top <= 100}
+          <button
+            class="mic"
+            class:outside={!holds(room, m.x, field.height, m.z)}
+            style:left="{left}%"
+            style:top="{top}%"
+            style:--colour="var(--series-{m.slot})"
+            title="{micName(m)}: {m.x.toFixed(2)} m across, {m.z.toFixed(2)} m {m.z < 0 ? 'behind' : 'in front'}. Drag to move."
+            onpointerdown={(e) => dragMic(e, i)}
+            onpointermove={(e) => (hover = at(e))}
+          >
+            <span class="dot"></span>{micName(m)}
+          </button>
         {/if}
       {/each}
-      {#each shown?.map.sources ?? [] as s, i (i)}
-        <circle cx={s.at[0]} cy={s.at[2]} r={3 * mPerPx} class="source" />
-      {/each}
-      {#each shown?.map.footprints ?? [] as f, i (i)}
-        {@const c = stack.cabinets[i]}
-        {#if c}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <rect x={f[0]} y={f[1]} width={f[2] - f[0]} height={f[3] - f[1]} class="hit" onclick={() => (selected = c.id)}>
-            <title>{stack.designs[c.design]?.name}{c.muted ? " (muted)" : ""}: click to select</title>
-          </rect>
-        {/if}
-      {/each}
-      {#each ticks(extent.x[0], extent.x[1], xstep) as t (t)}
-        <line x1={t} x2={t} y1={extent.z[0]} y2={extent.z[0] + 5 * mPerPx} class="tick" />
-      {/each}
-      {#each ticks(extent.z[0], extent.z[1], zstep) as t (t)}
-        <line x1={extent.x[0]} x2={extent.x[0] + 5 * mPerPx} y1={t} y2={t} class="tick" />
-      {/each}
-      {#if hover}
-        <line x1={hover.x} x2={hover.x} y1={extent.z[0]} y2={extent.z[1]} class="cross" />
-        <line x1={extent.x[0]} x2={extent.x[1]} y1={hover.z} y2={hover.z} class="cross" />
-      {/if}
-    </svg>
-    <div class="labels" aria-hidden="true">
-      {#each inner(extent.x, xstep) as t (t)}
-        <span style:left="{((t - extent.x[0]) / (extent.x[1] - extent.x[0])) * 100}%" style:top="7px" class="xl">{t} m</span>
-      {/each}
-      {#each inner(extent.z, zstep) as t (t)}
-        {#if t !== 0}<span style:top="{((t - extent.z[0]) / (extent.z[1] - extent.z[0])) * 100}%" style:left="8px" class="zl">{t} m</span>{/if}
-      {/each}
-    </div>
-    {#each stack.mics as m, i (m.slot)}
-      {@const [left, top] = [((m.x - extent.x[0]) / (extent.x[1] - extent.x[0])) * 100, ((m.z - extent.z[0]) / (extent.z[1] - extent.z[0])) * 100]}
-      {#if left >= 0 && left <= 100 && top >= 0 && top <= 100}
-        <button
-          class="mic"
-          class:outside={!holds(room, m.x, field.height, m.z)}
-          style:left="{left}%"
-          style:top="{top}%"
-          style:--colour="var(--series-{m.slot})"
-          title="{micName(m)}: {m.x.toFixed(2)} m across, {m.z.toFixed(2)} m {m.z < 0 ? 'behind' : 'in front'}. Drag to move."
-          onpointerdown={(e) => dragMic(e, i)}
-          onpointermove={(e) => (hover = at(e))}
-        >
-          <span class="dot"></span>{micName(m)}
-        </button>
-      {/if}
-    {/each}
+    {/if}
     {#if error}<p class="error-line">The map failed: {error}</p>{/if}
     {#if hover && shown && !silent && Number.isFinite(level(shown, hover.x, hover.z))}
       <div class="tip" style:left="{hover.px + 14}px" style:top="{hover.py + 14}px" class:flip={hover.px > width - 170}>
@@ -456,6 +469,9 @@
   .frequency input[type="range"] { flex: 1; min-width: 120px; }
   .controls button { padding: 1px 6px; font-size: 10px; }
   .controls input[type="number"] { width: 70px; text-align: right; }
+  .views { display: flex; gap: 4px; margin-left: auto; }
+  .controls .views button { border-radius: 6px; padding: 2px 10px; font-size: 12px; }
+  .views button.on { background: var(--accent); color: #fff; border-color: transparent; }
   .area { flex: 1; min-height: 0; position: relative; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
   canvas, svg, .labels { position: absolute; inset: 0; width: 100%; height: 100%; }
   svg { cursor: crosshair; }

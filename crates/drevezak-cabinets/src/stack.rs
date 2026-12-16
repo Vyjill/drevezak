@@ -62,17 +62,10 @@ impl Cabinet {
     /// Returns the cabinet `b` builds, which must be built for one cabinet.
     pub fn of(b: &Build) -> Self {
         let s = &b.section;
-        let (forward, up) = s.front.axes();
-        let across = cross(up, forward);
-        let (lo, hi) = outline(s);
-        // the box's extent along each of the cabinet's axes, all along a section axis
-        let extent = |v: [f64; 3]| {
-            let k = (0..3).find(|&k| v[k] != 0.0).expect("an axis");
-            if v[k] > 0.0 { [lo[k], hi[k]] } else { [-hi[k], -lo[k]] }
-        };
-        let [a, u, f] = [extent(across), extent(up), extent(forward)];
+        let ([across, up, forward], [a, u, f]) = axes(s);
         let size = [a[1] - a[0], u[1] - u[0], f[1] - f[0]];
-        let local = |p: &[f64; 3]| [dot(*p, across) - a[0], dot(*p, up) - u[0], dot(*p, forward) - f[1]];
+        let m = frame(s);
+        let local = |p: &[f64; 3]| m.map(|r| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3]);
         // the cabinet axis the extrusion runs along
         let along = [across[2], up[2], forward[2]].iter().position(|&c| c != 0.0).expect("an axis");
         let face = |p: [f64; 3]| {
@@ -108,6 +101,30 @@ impl Cabinet {
         }
         Self { size, openings }
     }
+}
+
+/// Returns the map from `s`'s section coordinates to its cabinet's frame, as three rows:
+/// across, up and forward. Cabinet coordinate k of section point p is
+/// `r[0]·p[0] + r[1]·p[1] + r[2]·p[2] + r[3]`, `r` being row k. A rotation and a shift: the
+/// section's outer box lands on 0..width, 0..height, −depth..0.
+pub fn frame(s: &Section) -> [[f64; 4]; 3] {
+    let ([across, up, forward], [a, u, f]) = axes(s);
+    let row = |v: [f64; 3], shift: f64| [v[0], v[1], v[2], -shift];
+    [row(across, a[0]), row(up, u[0]), row(forward, f[1])]
+}
+
+/// Returns the cabinet's across, up and forward directions in `s`'s section coordinates, and
+/// the outer box's extent along each (m, section coordinates along that direction).
+fn axes(s: &Section) -> ([[f64; 3]; 3], [[f64; 2]; 3]) {
+    let (forward, up) = s.front.axes();
+    let across = cross(up, forward);
+    let (lo, hi) = outline(s);
+    // each cabinet axis runs along a section axis, one way or the other
+    let extent = |v: [f64; 3]| {
+        let k = (0..3).find(|&k| v[k] != 0.0).expect("an axis");
+        if v[k] > 0.0 { [lo[k], hi[k]] } else { [-hi[k], -lo[k]] }
+    };
+    ([across, up, forward], [extent(across), extent(up), extent(forward)])
 }
 
 /// Returns the lowest and highest corner of `s`'s outer box, section coordinates: panels and
@@ -154,6 +171,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
+#[cfg(test)]
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -606,6 +624,27 @@ mod tests {
         assert_eq!(p.highpass, Some(Filter::new(Kind::LinkwitzRiley, 4, 30.0).unwrap()));
         assert_eq!(p.lowpass, None);
         assert!(read(r#"{"design":0,"x":0,"y":0,"setback":0,"reversed":false,"highpass":{"kind":"linkwitz-riley","order":3,"frequency":30}}"#).is_err());
+    }
+
+    /// The frame turns the section's outer box onto the cabinet's, without mirroring it: the
+    /// 3D view of a stack draws each cabinet's section through it.
+    #[test]
+    fn the_frame_lays_the_section_on_the_box() {
+        for e in crate::enclosures() {
+            let b = build(e);
+            let (m, size) = (frame(&b.section), Cabinet::of(&b).size);
+            let rot: Vec<[f64; 3]> = m.iter().map(|r| [r[0], r[1], r[2]]).collect();
+            assert_eq!(dot(rot[0], cross(rot[1], rot[2])), 1.0, "{}", e.schema().id);
+            let (lo, hi) = outline(&b.section);
+            let corners: Vec<[f64; 3]> =
+                (0..8).map(|i| [0, 1, 2].map(|k| if i >> k & 1 == 0 { lo[k] } else { hi[k] })).collect();
+            for (k, r) in m.iter().enumerate() {
+                let along = corners.iter().map(|p| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3]);
+                let (min, max) = along.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
+                let want = if k == 2 { [-size[2], 0.0] } else { [0.0, size[k]] };
+                assert!((min - want[0]).abs() < 1e-12 && (max - want[1]).abs() < 1e-12, "{} axis {k}", e.schema().id);
+            }
+        }
     }
 
     #[test]

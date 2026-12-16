@@ -24,6 +24,32 @@ Above the map:
 | **Height** | The height of the map's plane above the ground, 0 to 10 m, and under the ceiling in a room; the mics sit on it. Drag its line in the front view too. Ears are at about 1.2 m seated, 1.7 m standing. |
 | **Range** | How far in front of the stack the map reaches, 5 to 200 m; it shows a quarter of that behind. Not in a room: the map then shows the room. |
 | Ground menu | What surrounds the stack, below |
+| **Map** / **3D** | The map from above, or the same field in 3D, below |
+
+## In 3D
+
+```{figure} ../_static/screenshots/stack-3d.png
+:alt: The 3D view: four cabinets on the ground, two mics on stems, the map's plane coloured by the field around them.
+
+The 3D view of the same stack: the map's plane at 1.2 m, the mics on it.
+```
+
+**3D**, at the right of the controls, shows the stack in space: the same field and controls, seen from any side.
+
+- **Cabinets** are their designs' models, as the Cabinet tab's 3D view draws them, but closed: vents and mouths are openings, and a driver facing out shows its cone. Each is outlined in its design's colour. A muted cabinet is see-through, its inside showing; the selected one glows, outlined in black (white in dark mode).
+- **The map's plane** carries the map's colours, at the **Height** set above. The cabinets and mics show through it.
+- **Mics** are balls on stems, at the plane's height.
+- **The ground** is a grid, and a floor over a rigid ground; in a room, its walls are drawn as edges.
+
+| Gesture | Does |
+|---|---|
+| Drag | Turns the view round the stack |
+| Right-drag | Moves the view |
+| Wheel | Zooms towards the pointer |
+| Click a cabinet | Selects it |
+| Double-click | Frames everything again: the stack and the mics, or the room |
+
+The view keeps its angle while you change the stack; it frames everything again when the stack goes into a room or comes out. Mics and the room move only on the map.
 
 ## Ground
 

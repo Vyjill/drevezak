@@ -46,7 +46,7 @@ async function cabinet(page) {
   await views.screenshot({ path: join(out, "views.png") });
 }
 
-/** Stack tab: four Vented cabinets and two mics; then filters on all four; then a room. */
+/** Stack tab: four Vented cabinets and two mics, then their map in 3D; then filters on all four; then a room. */
 async function stack(page) {
   await choose(page.getByLabel("Enclosure type"), "Vented");
   await page.getByRole("tab", { name: "Stack" }).click();
@@ -57,6 +57,12 @@ async function stack(page) {
   await page.mouse.move(1430, 890);
   await page.waitForTimeout(SETTLE * 2);
   await page.screenshot({ path: join(out, "stack.png") });
+
+  await page.getByRole("tab", { name: "3D" }).click();
+  await page.mouse.move(1430, 890);
+  await page.waitForTimeout(SETTLE);
+  await page.locator(".panel.map").screenshot({ path: join(out, "stack-3d.png") });
+  await page.getByRole("tab", { name: "Map" }).click();
 
   await page.locator("g.cabinet rect").first().click();
   await choose(page.locator("select#highpass"), "BW 24");

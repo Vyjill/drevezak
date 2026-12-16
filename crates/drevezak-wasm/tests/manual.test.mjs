@@ -124,7 +124,8 @@ function stackData() {
     designs,
     voltage: ported.voltage,
     network: ported.network,
-    cabinets: stackCabinets(designs),
+    // what the notebook reads: the 3D view's section and frame stay out
+    cabinets: stackCabinets(designs).map(({ size, openings, error }) => ({ size, openings, error })),
     placements,
     map: { plane, ...stackField(designs, placements, plane) },
     mics: {

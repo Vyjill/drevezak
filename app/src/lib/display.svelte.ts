@@ -1,5 +1,6 @@
 // Display preferences, kept in this browser or app (localStorage), not in projects: how the
-// curves are smoothed, on every chart that offers it, and which side-panel sections are folded.
+// curves are smoothed, on every chart that offers it, which side-panel sections are folded, and
+// whether the Stack tab shows its map from above or in 3D.
 import { unchanged, type Smoother } from "./charts";
 import { smooth, smoothPhase, type Smoothing } from "./solver";
 
@@ -21,6 +22,8 @@ interface Display {
   smoothing: string;
   /** The ids of the folded sections (components/Fold). */
   folded: string[];
+  /** The Stack tab's map: from above, or the stack in 3D. */
+  mapView: "map" | "3d";
 }
 
 function load(): Display {
@@ -29,9 +32,10 @@ function load(): Display {
     return {
       smoothing: SMOOTHINGS.some((x) => x.key === s.smoothing) ? s.smoothing : "none",
       folded: Array.isArray(s.folded) ? s.folded.filter((k: unknown) => typeof k === "string") : [],
+      mapView: s.mapView === "3d" ? "3d" : "map",
     };
   } catch {
-    return { smoothing: "none", folded: [] };
+    return { smoothing: "none", folded: [], mapView: "map" };
   }
 }
 
@@ -48,6 +52,12 @@ function save(): void {
 /** Sets the smoothing to the one of key `k` and saves it. */
 export function setSmoothing(k: string): void {
   display.smoothing = k;
+  save();
+}
+
+/** Shows the Stack tab's map as `view` and saves it. */
+export function setMapView(view: Display["mapView"]): void {
+  display.mapView = view;
   save();
 }
 

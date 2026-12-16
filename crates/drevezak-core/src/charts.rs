@@ -115,6 +115,22 @@ pub fn power_db(air: &Air, w: f64) -> f64 {
     10.0 * (w.max(1e-30) * air.rho * air.c / (2.0 * PI) / 4e-10).log10()
 }
 
+/// Subdivides room sweep intervals towards 0.125 Hz, bounded to 16 subdivisions
+/// for wide sweeps. Returns the exact indices of the original display frequencies.
+pub fn room_grid(display: &[f64]) -> (Vec<f64>, Vec<usize>) {
+    let mut dense = Vec::new();
+    let mut indices = Vec::new();
+    for (i, &f) in display.iter().enumerate() {
+        indices.push(dense.len());
+        dense.push(f);
+        if let Some(&next) = display.get(i + 1) {
+            let steps = ((next - f) * 8.).ceil().clamp(1., 16.) as usize;
+            dense.extend((1..steps).map(|j| f + (next - f) * j as f64 / steps as f64));
+        }
+    }
+    (dense, indices)
+}
+
 /// Returns phase `p` (rad) with its 2π jumps removed, as `numpy.unwrap` does.
 pub fn unwrap(p: &[f64]) -> Vec<f64> {
     let mut out = p.to_vec();
@@ -243,10 +259,16 @@ pub fn smooth(freqs: &[f64], db: &[f64], smoothing: Smoothing) -> Vec<f64> {
 /// smoothed, ±π per deep null at most, and late sound keeps the turns it adds: unlike the
 /// complex pressure's mean, which would leave the early sound only. NaN values are left out.
 pub fn smooth_phase(freqs: &[f64], phase: &[f64], smoothing: Smoothing) -> (Vec<f64>, Vec<f64>) {
+    fit_phase(freqs, phase, smoothing, false)
+}
+
+/// Fits phase in degrees. If `continuous`, preserve turns resolved on a denser grid.
+pub fn fit_phase(freqs: &[f64], phase: &[f64], smoothing: Smoothing, continuous: bool) -> (Vec<f64>, Vec<f64>) {
     let n = freqs.len().min(phase.len());
     let finite: Vec<usize> = (0..n).filter(|&j| phase[j].is_finite()).collect();
     let mut unwrapped = vec![f64::NAN; n];
-    let turned = unwrap(&finite.iter().map(|&j| phase[j].to_radians()).collect::<Vec<_>>());
+    let radians = finite.iter().map(|&j| phase[j].to_radians()).collect::<Vec<_>>();
+    let turned = if continuous { radians } else { unwrap(&radians) };
     for (&j, a) in finite.iter().zip(turned) {
         unwrapped[j] = a;
     }

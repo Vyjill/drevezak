@@ -76,5 +76,5 @@ export function setFolded(id: string, folded: boolean): void {
 export function smoother(freqs: ArrayLike<number> | null | undefined, k: string): Smoother {
   const how = of(k);
   if (how === null || !freqs) return unchanged;
-  return { level: (db) => smooth(freqs, db, how), phase: (phase) => smoothPhase(freqs, phase, how) };
+  return { level: (db) => smooth(freqs, db, how), phase: (phase, _, unwrapped) => smoothPhase(freqs, unwrapped ?? phase, how, !!unwrapped) };
 }

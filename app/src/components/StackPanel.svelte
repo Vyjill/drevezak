@@ -289,7 +289,7 @@
         <option value={2}>180°: upside down</option>
         <option value={3}>270°: on its left side</option>
       </select>
-      <label for="muted" title="A muted cabinet stays in place but is not heard (M)">Muted</label>
+      <label for="muted" title="A muted cabinet has no drive. Other cabinets can still move its cone (M)">Muted</label>
       <input id="muted" type="checkbox" class="check" checked={sel.muted ?? false} onchange={(e) => app.change((q) => (q.stack.cabinets[index].muted = (e.target as HTMLInputElement).checked))} />
       <label for="x" title="Left edge, seen from the front">Left edge (mm)</label>
       <input id="x" type="number" step="1" value={shownMm(sel.x)} onchange={(e) => set("x", e)} />
@@ -337,7 +337,7 @@
   {:else if stack.cabinets.length}
     <p class="muted small">Click a cabinet in the front view to place it exactly. Drag to move: faces snap together and to the ground. Arrows nudge by 10 mm, Shift+arrows by 100 mm; R turns it a quarter turn, M mutes it.</p>
   {:else}
-    <p class="muted small">Place cabinets of a design above. The map shows their sound field from above: each cabinet is solved alone and its openings add as point sources.</p>
+    <p class="muted small">Place cabinets of a design above. The map shows their sound field from above: openings radiate as point sources.</p>
   {/if}
   {#if muted}
     <div class="actions">

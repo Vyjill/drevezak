@@ -79,8 +79,8 @@ export const smooth = (freqs: ArrayLike<number>, db: ArrayLike<number>, how: Smo
   wasm.smooth(freqs as Float64Array, db as Float64Array, how);
 
 /** Returns phase `phase` over `freqs` smoothed as `how` says, keeping its turns, and its group delay (core `charts::smooth_phase`). */
-export const smoothPhase = (freqs: ArrayLike<number>, phase: ArrayLike<number>, how: Smoothing): SmoothedPhase =>
-  wasm.smoothPhase(freqs as Float64Array, phase as Float64Array, how);
+export const smoothPhase = (freqs: ArrayLike<number>, phase: ArrayLike<number>, how: Smoothing, continuous = false): SmoothedPhase =>
+  wasm.smoothPhase(freqs as Float64Array, phase as Float64Array, how, continuous);
 export const evaluate = (p: Project): Evaluation => wasm.evaluate(p);
 export const drag = (p: Project, handle: string, x: number, y: number): Values => wasm.drag(p, handle, x, y);
 export const driverInfo = (d: DriverSpec): DriverInfo => wasm.driverInfo(d);

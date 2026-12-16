@@ -76,10 +76,20 @@ async function stack(page) {
   await page.waitForTimeout(SETTLE * 2);
   await page.screenshot({ path: join(out, "stack-filters.png") });
 
+  await page.getByRole("button", { name: /^Cabinet [0-9]+$/ }).click();
+  await page.getByText("Impedance (Ω)", { exact: true }).first().waitFor();
+  await page.waitForTimeout(SETTLE);
+  await page.screenshot({ path: join(out, "stack-load.png") });
+  await page.locator("#muted").check();
+  await page.getByText("Muted. No drive impedance.").waitFor();
+  await page.locator("#muted").uncheck();
+  await page.getByRole("button", { name: "Mics", exact: true }).click();
+
   await page.keyboard.press("Escape");
   await page.getByLabel("Ground").selectOption("room");
   await page.mouse.move(1430, 890);
-  await page.waitForTimeout(SETTLE * 3);
+  await page.locator('.mics[aria-busy="false"] .uplot').first().waitFor({ timeout: 120_000 });
+  await page.waitForTimeout(SETTLE);
   await page.screenshot({ path: join(out, "stack-room.png") });
 }
 

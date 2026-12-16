@@ -11,7 +11,7 @@
 //! evaluating on every slider move leaks nothing. The TypeScript types are in `TS_TYPES`
 //! and end up in `drevezak_wasm.d.ts`. Errors are thrown as JS `Error`s.
 
-use drevezak_cabinets::stack::{Cabinet, Design, Placement, Reduced, coupled_sources, frame, sources};
+use drevezak_cabinets::stack::{Cabinet, Design, Placement, Reduced, coupled, frame, sources};
 use drevezak_cabinets::{
     self as cabinets, AirSpec, Build, Drive, DriverParams, DriverSpec, Losses, NetworkSpec, Values,
 };
@@ -191,8 +191,7 @@ export interface Evaluation {
  * its frontmost face is; reversed: turned round to face backwards (its back panel then sits at
  * the setback); rotation: quarter turns clockwise seen from the front, after turning round
  * (1 or 3 lay it on its side; 0 when left out); highpass, lowpass: the filters before its
- * amplifier, none when null or left out; muted: silent, left out of the field (but not of
- * the footprints).
+ * amplifier, none when null or left out; muted: undriven, still loaded by other cabinets when coupled.
  */
 export interface Placement {
   design: number; x: number; y: number; setback: number; reversed: boolean; rotation?: number;
@@ -263,9 +262,14 @@ export interface FieldMap {
  * The stack heard at one point: SPL (dB), phase (°) and group delay (ms) per frequency. flight
  * (ms): the time sound takes from the nearest opening, taken out of phase and group delay.
  */
-export interface PointResponse { spl: Float64Array; phase: Float64Array; groupDelay: Float64Array; flight: number }
+export interface PointResponse { unwrapped?: Float64Array; spl: Float64Array; phase: Float64Array; groupDelay: Float64Array; flight: number }
 /** The stack heard at several points, over one set of frequencies (Hz). */
-export interface StackResponse { freqs: Float64Array; points: PointResponse[] }
+export interface StackResponse {
+  freqs: Float64Array;
+  points: PointResponse[];
+  /** Loaded cabinets in coupled mode. Muted placements have no driven impedance. */
+  cabinets: { placement: number; impedance: Float64Array | null; excursion: Float64Array[] }[];
+}
 
 /** A problem in an enclosure source; from and to are UTF-16 offsets, as editors count. */
 export interface Diagnostic { from: number; to: number; severity: "error" | "warning"; message: string }
@@ -395,8 +399,9 @@ pub fn smooth_phase(
     freqs: &[f64],
     phase: &[f64],
     #[wasm_bindgen(unchecked_param_type = "Smoothing")] smoothing: JsValue,
+    unwrapped: Option<bool>,
 ) -> Result<JsValue, JsError> {
-    let (phase, delay) = core::charts::smooth_phase(freqs, phase, smoothing_of(&smoothing)?);
+    let (phase, delay) = core::charts::fit_phase(freqs, phase, smoothing_of(&smoothing)?, unwrapped == Some(true));
     let out = Object::new();
     set(&out, "phase", floats(&phase));
     set(&out, "groupDelay", floats(&delay));
@@ -722,6 +727,7 @@ fn solve_all(ds: &[Project], freqs: &[f64]) -> Vec<Option<Design>> {
 /// A stack solved over a frequency list: each design's cabinet (None if it failed), the
 /// placement each source comes from, and the sources at each frequency.
 struct Solved {
+    responses: Vec<(usize, core::coupling::Response)>,
     cabinets: Vec<Option<Cabinet>>,
     owners: Vec<usize>,
     sources: Vec<Vec<Source>>,
@@ -734,24 +740,30 @@ fn solve_stack(
     placed: &[Placement],
     freqs: &[f64],
     space: &Space,
-    coupled: bool,
+    is_coupled: bool,
+    details: bool,
 ) -> Result<Solved, JsError> {
-    if coupled {
+    if is_coupled {
         let reduced: Vec<Option<Reduced>> =
             ds.iter().map(|p| build_one(p).and_then(|b| Reduced::of(&b, freqs)).ok()).collect();
         let around = match space {
             Space::Open(g) => Around::Open(*g),
             Space::Room(room, _) => Around::Room(room),
         };
-        let (owners, sources) = coupled_sources(&core::Air::default(), &reduced, placed, around, |p| space.local(p))
+        let result = coupled(&core::Air::default(), &reduced, placed, around, |p| space.local(p), details)
             .map_err(|e| JsError::new(&e))?;
         let cabinets = reduced.into_iter().map(|r| r.map(|r| r.cabinet)).collect();
-        return Ok(Solved { cabinets, owners, sources });
+        return Ok(Solved { cabinets, owners: result.owners, sources: result.sources, responses: result.responses });
     }
     let solved = solve_all(ds, freqs);
     let sources = (0..freqs.len()).map(|fi| sources(&solved, placed, fi)).collect();
     let owners = owners(placed, &solved);
-    Ok(Solved { cabinets: solved.into_iter().map(|d| d.map(|d| d.cabinet)).collect(), owners, sources })
+    Ok(Solved {
+        responses: Vec::new(),
+        cabinets: solved.into_iter().map(|d| d.map(|d| d.cabinet)).collect(),
+        owners,
+        sources,
+    })
 }
 
 /// Where the stack plays, as the frontend sends it: a ground's name, or a room.
@@ -926,8 +938,8 @@ pub fn stack_field(
         return Err(JsError::new("the plane needs a frequency above 0 and at least one cell"));
     }
     let space = pl.ground.space()?;
-    let Solved { cabinets, owners, sources: mut by_f } =
-        solve_stack(&ds, &placed, &[pl.frequency], &space, pl.coupled)?;
+    let Solved { cabinets, owners, sources: mut by_f, .. } =
+        solve_stack(&ds, &placed, &[pl.frequency], &space, pl.coupled, false)?;
     let srcs = by_f.pop().unwrap_or_default();
     let (xs, zs) = (cells(pl.x, pl.nx), cells(pl.z, pl.nz));
     // the sources in the grid's frame: the room's in a room
@@ -1026,7 +1038,7 @@ pub fn stack_scale(
         return Err(JsError::new("the scale needs frequencies above 0 and at least one cell"));
     }
     let space = pl.ground.space()?;
-    let Solved { owners, sources, .. } = solve_stack(&ds, &placed, frequencies, &space, pl.coupled)?;
+    let Solved { owners, sources, .. } = solve_stack(&ds, &placed, frequencies, &space, pl.coupled, false)?;
     let (xs, zs) = (cells(pl.x, pl.nx), cells(pl.z, pl.nz));
     let heights: Vec<f64> = match &space {
         Space::Room(room, _) => {
@@ -1052,6 +1064,8 @@ pub fn stack_scale(
 /// Returns what `placements` of `designs` give at each of `points` (stack frame, m) over
 /// `ground`, over the frequency range `frequencies`. The designs are solved once for all points:
 /// together if `coupled` (see `drevezak_core::coupling`), else each alone.
+/// Room sweeps refine phase and delay internally unless `refine` is false.
+/// Coupled sweeps include per-placement driver responses even with an empty mic list.
 #[wasm_bindgen(js_name = stackResponse, unchecked_return_type = "StackResponse")]
 pub fn stack_response(
     #[wasm_bindgen(unchecked_param_type = "Project[]")] designs_js: JsValue,
@@ -1060,6 +1074,7 @@ pub fn stack_response(
     #[wasm_bindgen(unchecked_param_type = "Ground")] ground_js: JsValue,
     #[wasm_bindgen(unchecked_param_type = "FrequencyRange")] frequencies: JsValue,
     coupled: Option<bool>,
+    refine: Option<bool>,
 ) -> Result<JsValue, JsError> {
     let ds = designs(designs_js)?;
     let placed: Vec<Placement> = serde_wasm_bindgen::from_value(placements).map_err(js_error)?;
@@ -1067,7 +1082,31 @@ pub fn stack_response(
     let space = serde_wasm_bindgen::from_value::<Surroundings>(ground_js).map_err(js_error)?.space()?;
     let f: FrequencyRange = serde_wasm_bindgen::from_value(frequencies).map_err(js_error)?;
     let freqs = core::acoustics::log_frequencies(f.min, f.max, f.points);
-    let Solved { owners, sources: srcs, .. } = solve_stack(&ds, &placed, &freqs, &space, coupled == Some(true))?;
+    let display = freqs;
+    let (freqs, indices) = if matches!(space, Space::Room(..)) && refine != Some(false) && !points.is_empty() {
+        core::charts::room_grid(&display)
+    } else {
+        (display.clone(), (0..display.len()).collect())
+    };
+    let samples = |values: &[f64]| floats(&indices.iter().map(|&i| values[i]).collect::<Vec<_>>());
+    let Solved { owners, sources: srcs, responses, .. } =
+        solve_stack(&ds, &placed, &freqs, &space, coupled == Some(true), true)?;
+    let cabinets = Array::new();
+    for (k, c) in responses {
+        let o = Object::new();
+        set(&o, "placement", k as u32);
+        set(
+            &o,
+            "impedance",
+            if placed[k].muted {
+                JsValue::NULL
+            } else {
+                samples(&c.impedance.iter().map(|z| z.norm()).collect::<Vec<_>>()).into()
+            },
+        );
+        set(&o, "excursion", c.excursion.iter().map(|x| samples(x)).collect::<Array>());
+        cabinets.push(&o);
+    }
     let air = core::Air::default();
     if let (Some(s), Space::Room(room, _)) = (srcs.first(), &space) {
         space.check(&space.localised(s), &owners)?;
@@ -1100,16 +1139,21 @@ pub fn stack_response(
         // the phase with the time of flight taken out, as a measurement's delay compensation does
         let angle: Vec<f64> =
             p.iter().zip(&omega).map(|(p, w)| (p * Complex64::from_polar(1.0, w * flight)).arg()).collect();
-        let delay = core::charts::gradient(&core::charts::unwrap(&angle), &omega);
+        let unwrapped = core::charts::unwrap(&angle);
+        let delay = core::charts::gradient(&unwrapped, &omega);
         let o = Object::new();
-        set(&o, "spl", floats(&p.iter().map(|&p| core::charts::db(p)).collect::<Vec<_>>()));
-        set(&o, "phase", floats(&angle.iter().map(|a| a.to_degrees()).collect::<Vec<_>>()));
-        set(&o, "groupDelay", floats(&delay.iter().map(|g| -g * 1e3).collect::<Vec<_>>()));
+        if display.len() != freqs.len() {
+            set(&o, "unwrapped", samples(&unwrapped.iter().map(|a| a.to_degrees()).collect::<Vec<_>>()));
+        }
+        set(&o, "spl", samples(&p.iter().map(|&p| core::charts::db(p)).collect::<Vec<_>>()));
+        set(&o, "phase", samples(&angle.iter().map(|a| a.to_degrees()).collect::<Vec<_>>()));
+        set(&o, "groupDelay", samples(&delay.iter().map(|g| -g * 1e3).collect::<Vec<_>>()));
         set(&o, "flight", flight * 1e3);
         list.push(&o);
     }
     let out = Object::new();
-    set(&out, "freqs", floats(&freqs));
+    set(&out, "freqs", floats(&display));
+    set(&out, "cabinets", cabinets);
     set(&out, "points", list);
     Ok(out.into())
 }

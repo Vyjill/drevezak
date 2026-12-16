@@ -120,6 +120,11 @@ function stackData() {
   const mics = [[0, 1.2, 10], [10, 1.2, 0], [0, 1.2, -10]];
   const roomMics = [[0, 1.2, 10], [6, 1.2, 4]];
   const designs = [design];
+  // The independent notebook differentiates on its own explicit 80-point grid.
+  const response = (points, ground, coupled = false) => {
+    const { freqs, points: curves } = stackResponse(designs, placements, points, ground, design.frequencies, coupled, false);
+    return { freqs, points: curves };
+  };
   return {
     designs,
     voltage: ported.voltage,
@@ -130,22 +135,22 @@ function stackData() {
     map: { plane, ...stackField(designs, placements, plane) },
     mics: {
       at: mics,
-      rigid: stackResponse(designs, placements, mics, "rigid", design.frequencies),
-      none: stackResponse(designs, placements, mics, "none", design.frequencies),
+      rigid: response(mics, "rigid"),
+      none: response(mics, "none"),
     },
     coupled: {
       map: stackField(designs, placements, { ...plane, coupled: true }),
-      rigid: stackResponse(designs, placements, mics, "rigid", design.frequencies, true),
-      none: stackResponse(designs, placements, mics, "none", design.frequencies, true),
+      rigid: response(mics, "rigid", true),
+      none: response(mics, "none", true),
     },
     room: {
       box: room,
       acoustics: roomAcoustics(room),
       map: { plane: roomPlane, ...stackField(designs, placements, roomPlane) },
-      mics: { at: roomMics, ...stackResponse(designs, placements, roomMics, room, design.frequencies) },
+      mics: { at: roomMics, ...response(roomMics, room) },
       coupled: {
         map: stackField(designs, placements, { ...roomPlane, coupled: true }),
-        mics: stackResponse(designs, placements, roomMics, room, design.frequencies, true),
+        mics: response(roomMics, room, true),
       },
     },
   };

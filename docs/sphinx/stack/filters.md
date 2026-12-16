@@ -35,6 +35,6 @@ The front view shows each cabinet's filters in its box when they fit ("HP LR24 3
 - **Analog prototypes.** At bass frequencies, a 48 kHz DSP's filter has the same response as its analog prototype.
 - **Not in the Cabinet tab.** The Cabinet tab's charts show the unfiltered cabinet; filters belong to the cabinets placed in the stack.
 
-Each cabinet still plays at its design's drive level: the filter only shapes it. Excursion and port velocity are not charted in the Stack tab; check them in the Cabinet tab.
+Each cabinet still plays at its design's drive level: the filter only shapes it. Select a cabinet to check its loaded excursion and impedance. Cabinet shows vent speed for the unfiltered array.
 
 drevezak has no delay, polarity, gain or parametric EQ per cabinet yet.

@@ -4,6 +4,7 @@
   // and, once there are mics, what they hear.
   // Keys: Delete removes the selected cabinet, arrows nudge it 10 mm (Shift: 100 mm), R turns
   // it a quarter turn clockwise (Shift+R: anticlockwise), Escape deselects.
+  import { debug } from "../lib/debug.svelte";
   import { solverInput } from "../lib/project";
   import { stackCabinets } from "../lib/solver";
   import { designInputs, micro, placements as placementsOf, rotate } from "../lib/stack";
@@ -19,7 +20,7 @@
   const designs = $derived(designInputs($state.snapshot(app.project.stack.designs), current));
   const shapes = $derived(stackCabinets(designs));
   const placements = $derived(placementsOf(app.project.stack));
-  const mics = $derived(app.project.stack.mics.length > 0);
+  const mics = $derived(app.project.stack.mics.length > 0 || (selected !== null && !debug.noCoupling));
 
   $effect(() => {
     if (selected !== null && !app.project.stack.cabinets.some((c) => c.id === selected)) selected = null;
@@ -69,7 +70,7 @@
 <main class:mics>
   <div class="panel front"><StackFront {shapes} bind:selected /></div>
   <div class="panel map"><FieldMap {designs} {placements} {shapes} bind:selected /></div>
-  {#if mics}<div class="heard"><MicCharts {designs} {placements} /></div>{/if}
+  {#if mics}<div class="heard"><MicCharts {designs} {placements} selected={app.project.stack.cabinets.findIndex((c) => c.id === selected)} /></div>{/if}
 </main>
 
 <style>

@@ -40,7 +40,7 @@ export interface Smoother {
   /** Returns level `db` smoothed. */
   level(db: ArrayLike<number>): ArrayLike<number>;
   /** Returns phase `phase` smoothed, and its group delay: `delay`, unsmoothed. */
-  phase(phase: ArrayLike<number>, delay: ArrayLike<number>): { phase: ArrayLike<number>; groupDelay: ArrayLike<number> };
+  phase(phase: ArrayLike<number>, delay: ArrayLike<number>, unwrapped?: ArrayLike<number>): { phase: ArrayLike<number>; groupDelay: ArrayLike<number> };
 }
 
 /** The smoother that changes nothing. */
@@ -186,7 +186,7 @@ export const micSpecs =
     const lines = (pick: (k: number) => ArrayLike<number>): Line[] =>
       mics.map((m, k) => ({ label: m.name, values: pick(k), color: colors.series[m.slot - 1] }));
     const at = { value: mark, label: "map" };
-    const phases = r.points.map((p) => smoothed.phase(p.phase, p.groupDelay));
+    const phases = r.points.map((p) => smoothed.phase(p.phase, p.groupDelay, p.unwrapped));
     return [
       {
         title: "SPL at the mics (dB)",
@@ -214,3 +214,21 @@ export const micSpecs =
       },
     ];
   };
+
+
+/** Loaded curves of the selected placement. A muted cabinet has no drive impedance. */
+export const loadSpecs = (cabinet: StackResponse["cabinets"][number]) => (colors: Colors): Spec[] => {
+  const specs: Spec[] = [{
+    title: "Cone excursion (mm peak)",
+    help: "Each driver element in this cabinet, including motion induced by neighbouring cabinets.",
+    lines: cabinet.excursion.map((values, i) => ({ label: `Driver ${i + 1}`, values, color: colors.series[i % colors.series.length] })),
+    range: upTo(12),
+  }];
+  if (cabinet.impedance) specs.push({
+    title: "Impedance (Ω)",
+    help: "Drive voltage divided by total voice-coil current in this cabinet, including mutual loading.",
+    lines: [{ label: "|Z|", values: cabinet.impedance, color: colors.series[0] }],
+    range: upTo(10),
+  });
+  return specs;
+};

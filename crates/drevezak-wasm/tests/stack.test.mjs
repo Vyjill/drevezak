@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { builtinDrivers, enclosureTypes, evaluate, initSync, roomAcoustics, stackCabinets, stackField, stackResponse, stackScale } from "../pkg/drevezak_wasm.js";
+import { charts as isolated, smoothPhase, builtinDrivers, enclosureTypes, evaluate, initSync, roomAcoustics, stackCabinets, stackField, stackResponse, stackScale } from "../pkg/drevezak_wasm.js";
 
 initSync({ module: readFileSync(new URL("../pkg/drevezak_wasm_bg.wasm", import.meta.url)) });
 const types = enclosureTypes();
@@ -45,7 +45,8 @@ test("far away in free field, one cabinet is its charts less distance and half-s
   const d = design("sealed");
   const [cab] = stackCabinets([d]);
   const cone = cab.openings[0].at;
-  const charts = evaluate(d).charts;
+  const ev = evaluate(d);
+  const charts = isolated(ev.network, ev.charts.freqs, ev.voltage);
   const r = stackResponse([d], [at(0)], [[cone[0], cone[1], 200], [cone[0], cone[1], 100]], "none", frequencies);
   assert.equal(r.points.length, 2);
   // free field at 200 m: 46 dB below 1 m, 6 dB below half-space; twice as near, 6 dB more
@@ -217,4 +218,37 @@ test("a design that does not build is reported and left out", () => {
   assert.ok(c.error);
   const m = stackField([bad], [at(0)], { frequency: 50, height: 1, ground: "none", x: [-1, 1], z: [-1, 1], nx: 2, nz: 2 });
   assert.equal(m.sources.length, 0);
+});
+
+test("a muted neighbour still moves but has no driven impedance", () => {
+  const d = [design("vented")];
+  const r = stackResponse(d, [at(0), { ...at(0, 0.8), muted: true }], [], "rigid", frequencies, true);
+  const [active, passive] = r.cabinets;
+  assert.ok(active.impedance.every((v) => v > 0));
+  assert.equal(passive.impedance, null);
+  assert.ok(Math.max(...passive.excursion[0]) > 0.001);
+  const alone = stackResponse(d, [at(0)], [], "rigid", frequencies, true).cabinets[0];
+  assert.ok(active.impedance.some((z, i) => Math.abs(z - alone.impedance[i]) > 1e-4));
+});
+
+test("room phase retains the dense sweep's turns and local slope at display frequencies", () => {
+  const room = { ...hall(0.15), x: [-8, 8], z: [-2, 18], height: 6 };
+  room.absorption.floor = 0.02;
+  const sweep = (n, refine) => stackResponse([design("vented")], [at(0)], [[2, 1.2, 9]], room,
+    { min: 60, max: 120, points: n + 1 }, true, refine).points[0];
+  const turns = (p) => p.phase.reduce((s, v, i, a) => i ? s + ((v - a[i - 1] + 540) % 360 - 180) / 360 : 0, 0);
+  const display = sweep(72), dense = sweep(1152), finer = sweep(2304);
+  assert.equal(display.phase.length, 73);
+  assert.ok(Math.abs(turns(display) - turns(dense)) > 2);
+  assert.ok(Math.abs(turns(dense) - turns(finer)) < 1e-8);
+  assert.ok(Math.abs((display.unwrapped.at(-1) - display.unwrapped[0]) / 360 - turns(finer)) < 1e-8);
+  assert.ok(Math.abs(display.groupDelay[36] - finer.groupDelay[1152]) < 2);
+  assert.ok(Math.abs(dense.groupDelay[576] - finer.groupDelay[1152]) < 0.3);
+});
+
+test("smoothing a decimated phase keeps rotations larger than half a turn per point", () => {
+  const f = Float64Array.from({ length: 72 }, (_, i) => 60 * 2 ** (i / 72));
+  const angle = f.map((_, i) => -270 * i);
+  const fit = smoothPhase(f, angle, "erb", true);
+  assert.ok(fit.groupDelay.every((v) => v > 0));
 });

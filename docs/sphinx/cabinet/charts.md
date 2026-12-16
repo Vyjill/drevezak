@@ -26,7 +26,7 @@ Notes:
 
 ## Smoothing
 
-The SPL and power charts, and the Stack tab's SPL at the mics, have a smoothing menu in their header. One choice applies to all of them, and the app remembers it.
+The SPL, power, phase and group delay charts, and the Stack tab's mic charts, have a smoothing menu in their header. One choice applies to all of them, and the app remembers it.
 
 | Choice | Width | Use |
 |---|---|---|
@@ -37,10 +37,13 @@ The SPL and power charts, and the Stack tab's SPL at the mics, have a smoothing 
 
 These are REW's choices. What drevezak does where REW's documentation says nothing:
 - **The window** is a Gaussian in log frequency, with the area of a rectangle of the chosen width.
-- **The mean** is of the power (pressure squared), so a narrow dip fills in and a peak stays. Psychoacoustic takes a cubic mean of the pressure instead.
-- **At the ends** of the frequency range the window is cut short: the mean is over what is left.
+- **Levels** (SPL, power) average the power (pressure squared), so a narrow dip fills in and a peak stays. Psychoacoustic takes a cubic mean of the pressure instead.
+- **Phase** is unwrapped, then fitted with a straight line under the window, read at its centre. It keeps its turns: count them on the smoothed curve as on the raw one. Group delay follows from its slope.
+- **At the ends** of the frequency range the window is cut short: the levels' mean is over what is left, and the phase's line keeps the trend.
 
-Phase, group delay and the other charts are never smoothed.
+Averaging the complex pressure instead, as some tools do, would cancel late sound, whose phase turns quickly with frequency: the turns of a horn's delayed path or of a room's reflections would go with it.
+
+The other charts are never smoothed.
 
 ## Full screen
 

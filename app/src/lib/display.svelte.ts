@@ -1,6 +1,7 @@
 // Display preferences, kept in this browser or app (localStorage), not in projects: how the
-// SPL and power curves are smoothed, on every chart that offers it.
-import { smooth, type Smoothing } from "./solver";
+// curves are smoothed, on every chart that offers it.
+import { unchanged, type Smoother } from "./charts";
+import { smooth, smoothPhase, type Smoothing } from "./solver";
 
 const KEY = "drevezak.display";
 
@@ -37,10 +38,12 @@ export function setSmoothing(k: string): void {
 }
 
 /**
- * Returns what smooths a curve over `freqs` by the smoothing of key `k` (the display's, passed
- * so that callers depend on it): unchanged when unsmoothed.
+ * Returns what smooths curves over `freqs` by the smoothing of key `k` (the display's, passed
+ * so that callers depend on it): levels by their power, phases unwrapped, keeping their turns.
+ * Unchanged when unsmoothed.
  */
-export function smoother(freqs: ArrayLike<number> | null | undefined, k: string): (db: ArrayLike<number>) => ArrayLike<number> {
+export function smoother(freqs: ArrayLike<number> | null | undefined, k: string): Smoother {
   const how = of(k);
-  return how === null || !freqs ? (db) => db : (db) => smooth(freqs, db, how);
+  if (how === null || !freqs) return unchanged;
+  return { level: (db) => smooth(freqs, db, how), phase: (phase) => smoothPhase(freqs, phase, how) };
 }

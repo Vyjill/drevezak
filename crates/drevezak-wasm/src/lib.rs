@@ -31,6 +31,9 @@ export type NodeName = string;
 /** How `smooth` averages a curve: N for 1/N octave, or REW's psychoacoustic or ERB smoothing. */
 export type Smoothing = number | "psychoacoustic" | "erb";
 
+/** `smoothPhase`'s result: phase in degrees, group delay in ms. */
+export interface SmoothedPhase { phase: Float64Array; groupDelay: Float64Array }
+
 /** Air density (kg/m³) and speed of sound (m/s). Default: 1.205, 343. */
 export interface Air { rho: number; c: number }
 
@@ -355,6 +358,16 @@ pub fn log_frequencies(lo: f64, hi: f64, n: usize) -> Vec<f64> {
     core::acoustics::log_frequencies(lo, hi, n)
 }
 
+/// Returns `smoothing` (N for 1/N octave, N > 0, "psychoacoustic" or "erb") as the core's.
+fn smoothing_of(smoothing: &JsValue) -> Result<core::charts::Smoothing, JsError> {
+    match (smoothing.as_f64(), smoothing.as_string().as_deref()) {
+        (Some(n), _) if n > 0.0 => Ok(core::charts::Smoothing::Octaves(1.0 / n)),
+        (_, Some("psychoacoustic")) => Ok(core::charts::Smoothing::Psychoacoustic),
+        (_, Some("erb")) => Ok(core::charts::Smoothing::Erb),
+        _ => Err(JsError::new("smoothing is N > 0 (1/N octave), \"psychoacoustic\" or \"erb\"")),
+    }
+}
+
 /// Returns curve `db` (dB of a pressure or a power, over `freqs`: Hz, increasing) smoothed by
 /// `smoothing`: N for 1/N octave (N > 0), "psychoacoustic" or "erb". See `charts::smooth`.
 #[wasm_bindgen]
@@ -363,13 +376,22 @@ pub fn smooth(
     db: &[f64],
     #[wasm_bindgen(unchecked_param_type = "Smoothing")] smoothing: JsValue,
 ) -> Result<Vec<f64>, JsError> {
-    let how = match (smoothing.as_f64(), smoothing.as_string().as_deref()) {
-        (Some(n), _) if n > 0.0 => core::charts::Smoothing::Octaves(1.0 / n),
-        (_, Some("psychoacoustic")) => core::charts::Smoothing::Psychoacoustic,
-        (_, Some("erb")) => core::charts::Smoothing::Erb,
-        _ => return Err(JsError::new("smoothing is N > 0 (1/N octave), \"psychoacoustic\" or \"erb\"")),
-    };
-    Ok(core::charts::smooth(freqs, db, how))
+    Ok(core::charts::smooth(freqs, db, smoothing_of(&smoothing)?))
+}
+
+/// Returns phase `phase` (° over `freqs`) smoothed by `smoothing`, as `smooth` takes it, and its
+/// group delay (ms): the unwrapped phase, so it keeps its turns. See `charts::smooth_phase`.
+#[wasm_bindgen(js_name = smoothPhase, unchecked_return_type = "SmoothedPhase")]
+pub fn smooth_phase(
+    freqs: &[f64],
+    phase: &[f64],
+    #[wasm_bindgen(unchecked_param_type = "Smoothing")] smoothing: JsValue,
+) -> Result<JsValue, JsError> {
+    let (phase, delay) = core::charts::smooth_phase(freqs, phase, smoothing_of(&smoothing)?);
+    let out = Object::new();
+    set(&out, "phase", floats(&phase));
+    set(&out, "groupDelay", floats(&delay));
+    Ok(out.into())
 }
 
 /// Solves `spec` over `freqs` (Hz, > 0, strictly increasing) with every driver at `eg`

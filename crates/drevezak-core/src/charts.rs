@@ -150,7 +150,10 @@ pub fn gradient(y: &[f64], x: &[f64]) -> Vec<f64> {
     g
 }
 
-/// How [`smooth`] averages a curve over frequency, as REW's smoothing options do.
+/// How [`smooth`] and [`smooth_phase`] average a curve over frequency, as REW's smoothing options
+/// do: under a Gaussian window in log frequency, its area that of a rectangle [`Self::width`]
+/// wide, truncated at ±4σ (where points entering it weigh 0.03 %: no visible steps on steep
+/// slopes), cut short near the ends of the curve, where the mean is over what is left.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Smoothing {
     /// A fixed width, in octaves: 1/3 for third-octave smoothing.
@@ -185,45 +188,90 @@ impl Smoothing {
     }
 }
 
-/// Returns curve `db` (dB, of a pressure or of a power, over `freqs`: Hz, increasing) smoothed
-/// by `smoothing`. At each frequency: the mean of the pressure squared (cubed for
-/// [`Smoothing::Psychoacoustic`]) under a Gaussian window in log frequency, its area that of
-/// a rectangle `smoothing`'s width wide, truncated at ±4σ (where points entering it weigh 0.03 %:
-/// no visible steps on steep slopes). Near the ends the window is cut short and the mean taken
-/// over what is left. NaN values are left out; a point with nothing left to
-/// average is NaN. Phase-free: complex smoothing would cancel what differs in phase.
-pub fn smooth(freqs: &[f64], db: &[f64], smoothing: Smoothing) -> Vec<f64> {
-    let n = freqs.len().min(db.len());
-    if n < 2 {
-        return db[..n].to_vec();
-    }
-    let x: Vec<f64> = freqs[..n].iter().map(|f| f.log2()).collect();
+/// Returns `mean(i, window)` at each of `freqs` (Hz, increasing): `window` lists the points
+/// under `smoothing`'s window at point `i`, as (index, offset from `i` in octaves, weight); the
+/// point alone, at weight 1, where the width is not positive.
+fn windowed(freqs: &[f64], smoothing: Smoothing, mean: impl Fn(usize, &[(usize, f64, f64)]) -> f64) -> Vec<f64> {
+    let n = freqs.len();
+    let x: Vec<f64> = freqs.iter().map(|f| f.log2()).collect();
     // each point's share of the axis: half the gaps on either side
     let dx: Vec<f64> = (0..n).map(|i| (x[(i + 1).min(n - 1)] - x[i.saturating_sub(1)]) / 2.0).collect();
-    let q = smoothing.exponent();
+    let mut window = Vec::new();
     (0..n)
         .map(|i| {
+            window.clear();
             let sigma = smoothing.width(freqs[i]) / (2.0 * PI).sqrt();
-            if sigma.is_nan() || sigma <= 0.0 {
-                return db[i];
-            }
-            let (mut sum, mut weight) = (0.0, 0.0);
-            let from = x.partition_point(|&v| v < x[i] - 4.0 * sigma);
-            for j in from..n {
-                let d = (x[j] - x[i]) / sigma;
-                if d > 4.0 {
-                    break;
+            if n < 2 || sigma.is_nan() || sigma <= 0.0 {
+                window.push((i, 0.0, 1.0));
+            } else {
+                let from = x.partition_point(|&v| v < x[i] - 4.0 * sigma);
+                for j in from..n {
+                    let d = (x[j] - x[i]) / sigma;
+                    if d > 4.0 {
+                        break;
+                    }
+                    window.push((j, x[j] - x[i], (-0.5 * d * d).exp() * dx[j]));
                 }
-                if db[j].is_nan() {
-                    continue;
-                }
-                let g = (-0.5 * d * d).exp() * dx[j];
-                sum += g * 10f64.powf(q * db[j] / 20.0);
-                weight += g;
             }
-            if weight > 0.0 { 20.0 / q * (sum / weight).log10() } else { f64::NAN }
+            mean(i, &window)
         })
         .collect()
+}
+
+/// Returns curve `db` (dB, of a pressure or of a power, over `freqs`: Hz, increasing) smoothed
+/// by `smoothing`: at each frequency, the mean of the pressure squared (cubed for
+/// [`Smoothing::Psychoacoustic`]) under its window. NaN values are left out; a point with
+/// nothing left to average is NaN. The power, not the complex pressure: what differs in phase
+/// would cancel, and a reflection would lower the level.
+pub fn smooth(freqs: &[f64], db: &[f64], smoothing: Smoothing) -> Vec<f64> {
+    let n = freqs.len().min(db.len());
+    let q = smoothing.exponent();
+    windowed(&freqs[..n], smoothing, |_, window| {
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for &(j, _, g) in window.iter().filter(|(j, ..)| !db[*j].is_nan()) {
+            sum += g * 10f64.powf(q * db[j] / 20.0);
+            weight += g;
+        }
+        if weight > 0.0 { 20.0 / q * (sum / weight).log10() } else { f64::NAN }
+    })
+}
+
+/// Returns phase `phase` (°, over `freqs`: Hz, increasing) smoothed by `smoothing`, and its
+/// group delay (ms). The phase is unwrapped first, as the group delay's slope takes it, then
+/// fitted with a straight line in log frequency under the window, read at its centre: the
+/// mean inside the range, a trend kept to the ends. So it turns as many times as the curve
+/// smoothed, ±π per deep null at most, and late sound keeps the turns it adds: unlike the
+/// complex pressure's mean, which would leave the early sound only. NaN values are left out.
+pub fn smooth_phase(freqs: &[f64], phase: &[f64], smoothing: Smoothing) -> (Vec<f64>, Vec<f64>) {
+    let n = freqs.len().min(phase.len());
+    let finite: Vec<usize> = (0..n).filter(|&j| phase[j].is_finite()).collect();
+    let mut unwrapped = vec![f64::NAN; n];
+    let turned = unwrap(&finite.iter().map(|&j| phase[j].to_radians()).collect::<Vec<_>>());
+    for (&j, a) in finite.iter().zip(turned) {
+        unwrapped[j] = a;
+    }
+    let angle = windowed(&freqs[..n], smoothing, |_, window| {
+        // weighted least squares of y = a + b·t, t the offset: a at the centre
+        let mut s = [0.0; 5];
+        for &(j, t, g) in window.iter().filter(|(j, ..)| !unwrapped[*j].is_nan()) {
+            let y = unwrapped[j];
+            for (k, v) in [g, g * t, g * t * t, g * y, g * t * y].into_iter().enumerate() {
+                s[k] += v;
+            }
+        }
+        let det = s[0] * s[2] - s[1] * s[1];
+        if s[0] <= 0.0 {
+            f64::NAN
+        } else if det > 1e-9 * s[0] * s[2] {
+            (s[2] * s[3] - s[1] * s[4]) / det
+        } else {
+            s[3] / s[0]
+        }
+    });
+    let omega: Vec<f64> = freqs[..n].iter().map(|f| 2.0 * PI * f).collect();
+    let delay = gradient(&angle, &omega).into_iter().map(|g| -g * 1e3).collect();
+    let wrapped = angle.iter().map(|a| (a + PI).rem_euclid(2.0 * PI) - PI).map(f64::to_degrees).collect();
+    (wrapped, delay)
 }
 
 #[cfg(test)]
@@ -296,5 +344,76 @@ mod tests {
         let out = smooth(&f, &db, Smoothing::Octaves(1.0 / 6.0));
         assert!(out.iter().all(|v| (v - 80.0).abs() < 1e-9));
         assert!(smooth(&f, &vec![f64::NAN; f.len()], Smoothing::Erb).iter().all(|v| v.is_nan()));
+        let mut phase = vec![30.0; f.len()];
+        phase[20] = f64::NAN;
+        let (ph, gd) = smooth_phase(&f, &phase, Smoothing::Octaves(1.0 / 6.0));
+        assert!(ph.iter().all(|v| (v - 30.0).abs() < 1e-9) && gd.iter().all(|v| v.abs() < 1e-9));
+    }
+
+    /// Returns the turns of phase `deg` (°) from its first point to its last, unwrapped.
+    fn turns(deg: &[f64]) -> f64 {
+        deg.windows(2).map(|w| (w[1] - w[0] + 180.0).rem_euclid(360.0) - 180.0).sum::<f64>() / 360.0
+    }
+
+    /// The exact phase and group delay of 1/(1 + jf/fc) at 20 Hz to 2 kHz, every 1/96 octave.
+    fn low_pass(fc: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+        let f = acoustics::log_frequencies(20.0, 2000.0, 638);
+        let h: Vec<C64> = f.iter().map(|f| 1.0 / C64::new(1.0, f / fc)).collect();
+        let delay = f.iter().map(|f| 1e3 / (2.0 * PI * fc) / (1.0 + (f / fc).powi(2))).collect();
+        (h.iter().map(|&h| db(h)).collect(), h.iter().map(|h| h.arg().to_degrees()).collect(), delay, f)
+    }
+
+    /// Smooth curves keep their phase and group delay under narrow windows, to the ends.
+    #[test]
+    fn a_smooth_phase_stays() {
+        let (_, phase, _, f) = low_pass(100.0);
+        let (ph, gd) = smooth_phase(&f, &phase, Smoothing::Octaves(1.0 / 48.0));
+        // the unsmoothed slope, as the charts take it
+        let (_, delay) = smooth_phase(&f, &phase, Smoothing::Octaves(0.0));
+        for i in 0..f.len() {
+            assert!((ph[i] - phase[i]).abs() < 0.01, "{} Hz: {}° vs {}°", f[i], ph[i], phase[i]);
+            assert!((gd[i] - delay[i]).abs() < 0.005, "{} Hz: {} vs {} ms", f[i], gd[i], delay[i]);
+        }
+    }
+
+    /// A reflection 50 ms late, at half the direct sound's pressure: its ripples average out
+    /// under a third of an octave, leaving the direct sound's phase and group delay.
+    #[test]
+    fn late_sound_cancels() {
+        let (level, phase, delay, f) = low_pass(100.0);
+        let p: Vec<C64> = level
+            .iter()
+            .zip(&phase)
+            .zip(&f)
+            .map(|((l, a), f)| {
+                C64::from_polar(10f64.powf(l / 20.0), a.to_radians()) * (1.0 + 0.5 * C64::cis(-2.0 * PI * f * 0.05))
+            })
+            .collect();
+        let pr: Vec<f64> = p.iter().map(|p| p.arg().to_degrees()).collect();
+        let (ph, gd) = smooth_phase(&f, &pr, Smoothing::Octaves(1.0 / 3.0));
+        let (_, raw) = smooth_phase(&f, &pr, Smoothing::Octaves(0.0));
+        for i in (0..f.len()).filter(|&i| (200.0..1000.0).contains(&f[i])) {
+            assert!((ph[i] - phase[i]).abs() < 0.5, "{} Hz: {}° vs {}°", f[i], ph[i], phase[i]);
+            assert!((gd[i] - delay[i]).abs() < 0.05, "{} Hz: {} vs {} ms", f[i], gd[i], delay[i]);
+        }
+        assert!(raw.iter().fold(0.0f64, |m, g| m.max(*g)) > 15.0);
+    }
+
+    /// Smoothing keeps the turns: a 5 ms delay turns 10 times from 20 Hz to 2 kHz, and an echo
+    /// twice as loud as the direct sound adds one turn per ripple.
+    #[test]
+    fn the_turns_stay() {
+        let f = acoustics::log_frequencies(20.0, 2000.0, 638);
+        let curves: [Vec<f64>; 2] = [
+            f.iter().map(|f| (-2.0 * PI * f * 0.005).to_degrees()).collect(),
+            f.iter().map(|f| (1.0 + 2.0 * C64::cis(-2.0 * PI * f * 0.005)).arg().to_degrees()).collect(),
+        ];
+        for phase in curves {
+            assert!((turns(&phase) + 9.9).abs() < 0.1, "{}", turns(&phase));
+            for s in ALL {
+                let (ph, _) = smooth_phase(&f, &phase, s);
+                assert!((turns(&ph) - turns(&phase)).abs() < 0.1, "{s:?}: {} vs {}", turns(&ph), turns(&phase));
+            }
+        }
     }
 }

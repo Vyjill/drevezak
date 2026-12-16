@@ -21,7 +21,7 @@ Once there is a mic, three charts appear beside the map, one line per mic, over 
 | **Phase (°)** | The phase at each mic, less the time sound takes from the nearest opening |
 | **Group delay (ms)** | The group delay at each mic, less that same time of flight. Spikes at deep nulls are clipped. |
 
-They open full screen and zoom like the Cabinet tab's charts, and the SPL takes the same [smoothing](../cabinet/charts.md#smoothing). See [Full screen](../cabinet/charts.md#full-screen).
+They open full screen and zoom like the Cabinet tab's charts, and take the same [smoothing](../cabinet/charts.md#smoothing). See [Full screen](../cabinet/charts.md#full-screen).
 
 ## Why the time of flight is left out
 
@@ -30,6 +30,10 @@ At 15 m, sound takes about 44 ms to arrive: the raw phase would wrap dozens of t
 - The phase between cabinets at one mic is untouched: two cabinets arriving apart still show it.
 - Far away and on axis, one cabinet's group delay then equals its Cabinet tab chart.
 - In a room, the reflections arrive later than the direct sound and stay in.
+
+## Phase in a room
+
+Above the room's Schroeder frequency (the Room panel gives it), the phase turns faster than the curves' 72 points per octave can follow: the raw phase looks like noise, and the turns it shows, raw or [smoothed](../cabinet/charts.md#smoothing), fall short of the room's. In the default room, from 60 to 120 Hz, it shows 8.5 turns where 8 times the points show 12.7, and still rising. Below that frequency, where the modes stand apart, the count holds to about a turn.
 
 ## Typical uses
 

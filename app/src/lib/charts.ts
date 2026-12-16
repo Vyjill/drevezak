@@ -31,13 +31,20 @@ export interface Spec {
   limit?: { value: number; label: string };
   /** A frequency drawn as a dashed vertical line. */
   mark?: { value: number; label: string };
-  /** Whether its lines are levels the display's smoothing applies to. */
+  /** Whether the display's smoothing applies to its lines: levels, phases, group delays. */
   smoothable?: boolean;
 }
 
-/** What smooths a level curve over the chart's frequencies (`smoother` in lib/display). */
-export type Smoother = (db: ArrayLike<number>) => ArrayLike<number>;
-const unchanged: Smoother = (db) => db;
+/** What smooths curves over the chart's frequencies (`smoother` in lib/display). */
+export interface Smoother {
+  /** Returns level `db` smoothed. */
+  level(db: ArrayLike<number>): ArrayLike<number>;
+  /** Returns phase `phase` smoothed, and its group delay: `delay`, unsmoothed. */
+  phase(phase: ArrayLike<number>, delay: ArrayLike<number>): { phase: ArrayLike<number>; groupDelay: ArrayLike<number> };
+}
+
+/** The smoother that changes nothing. */
+export const unchanged: Smoother = { level: (db) => db, phase: (phase, groupDelay) => ({ phase, groupDelay }) };
 
 export interface Overlay {
   /** SPL of 1, 2, 4 and 8 cabinets. */
@@ -82,7 +89,7 @@ const upTo = (minTop: number) => (lines: Line[]): [number, number] => {
  * Returns the Cabinet tab's eight charts of `c`, none if null. Series colours follow the
  * categorical slots: 1 the whole cabinet, 2–3 its outlets, 4–8 the `snapshots` (dashed); the
  * 1/2/4/8-cabinet `overlay` is a gray ordinal ramp. `xmax` (mm) marks the excursion chart.
- * `smoothed` applies to every line of the SPL and power charts.
+ * `smoothed` applies to every line of the SPL, power, phase and group delay charts.
  */
 export const cabinetSpecs =
   (c: Charts | null, xmax: number, overlay: Overlay | null, snapshots: SnapshotCurves[], smoothed: Smoother = unchanged) =>
@@ -91,18 +98,20 @@ export const cabinetSpecs =
     const s = colors.series;
     const outlets = c.outlets.length > 1 ? c.outlets : [];
     const vents = c.outlets.filter((o) => o.name !== "cone");
-    const snap = (pick: (c: Charts) => ArrayLike<number>): Line[] =>
-      snapshots.map((x) => ({ label: `${x.name}`, values: pick(x.charts), color: s[x.slot], width: 1.5, dash: [6, 4] }));
+    const snap = (pick: (c: Charts, k: number) => ArrayLike<number>): Line[] =>
+      snapshots.map((x, k) => ({ label: `${x.name}`, values: pick(x.charts, k), color: s[x.slot], width: 1.5, dash: [6, 4] }));
+    const phase = smoothed.phase(c.phase, c.groupDelay);
+    const snapPhases = snapshots.map(({ charts: x }) => smoothed.phase(x.phase, x.groupDelay));
     const minLimit = (c: Charts) => c.xmaxLimit.map((v, i) => Math.min(v, c.thermalLimit[i]));
     return [
       {
         title: "SPL at 1 m (dB)",
         help: "Sound pressure at 1 m in half-space, all outlets summed as if at one point.",
         lines: [
-          { label: "combined", values: smoothed(c.spl), color: s[0] },
-          ...outlets.map((o, i) => ({ label: o.name, values: smoothed(o.spl), color: s[i + 1], width: 1.5 })),
-          ...(overlay?.spl.map((v, i) => ({ label: `${OVERLAY_COUNTS[i]} cab.`, values: smoothed(v), color: colors.ordinal[i], width: 1.25 })) ?? []),
-          ...snap((x) => smoothed(x.spl)),
+          { label: "combined", values: smoothed.level(c.spl), color: s[0] },
+          ...outlets.map((o, i) => ({ label: o.name, values: smoothed.level(o.spl), color: s[i + 1], width: 1.5 })),
+          ...(overlay?.spl.map((v, i) => ({ label: `${OVERLAY_COUNTS[i]} cab.`, values: smoothed.level(v), color: colors.ordinal[i], width: 1.25 })) ?? []),
+          ...snap((x) => smoothed.level(x.spl)),
         ],
         range: fromTop(60, 5),
         smoothable: true,
@@ -111,9 +120,9 @@ export const cabinetSpecs =
         title: "Acoustic power (dB, as SPL at 1 m)",
         help: "Power radiated by each outlet, as the SPL it would give at 1 m in half-space.",
         lines: [
-          { label: "combined", values: smoothed(c.power), color: s[0] },
-          ...outlets.map((o, i) => ({ label: o.name, values: smoothed(o.power), color: s[i + 1], width: 1.5 })),
-          ...snap((x) => smoothed(x.power)),
+          { label: "combined", values: smoothed.level(c.power), color: s[0] },
+          ...outlets.map((o, i) => ({ label: o.name, values: smoothed.level(o.power), color: s[i + 1], width: 1.5 })),
+          ...snap((x) => smoothed.level(x.power)),
         ],
         range: fromTop(60, 5),
         smoothable: true,
@@ -121,14 +130,16 @@ export const cabinetSpecs =
       {
         title: "Phase (°)",
         help: "Phase of the combined pressure.",
-        lines: [{ label: "phase", values: c.phase, color: s[0] }, ...snap((x) => x.phase)],
+        lines: [{ label: "phase", values: phase.phase, color: s[0] }, ...snap((_, k) => snapPhases[k].phase)],
         range: () => [-180, 180],
+        smoothable: true,
       },
       {
         title: "Group delay (ms)",
         help: "Group delay of the combined pressure. Spikes at deep nulls are clipped.",
-        lines: [{ label: "group delay", values: c.groupDelay, color: s[0] }, ...snap((x) => x.groupDelay)],
+        lines: [{ label: "group delay", values: phase.groupDelay, color: s[0] }, ...snap((_, k) => snapPhases[k].groupDelay)],
         range: robust(true),
+        smoothable: true,
       },
       {
         title: "Impedance per channel (Ω)",
@@ -166,7 +177,7 @@ export const cabinetSpecs =
 /**
  * Returns the Stack tab's three charts of response `r`, one line per mic of `mics`, in the
  * mic's colour slot (1–8); none if null. `mark` (Hz) is the map's frequency, marked on each.
- * `smoothed` applies to the SPL.
+ * `smoothed` applies to every chart.
  */
 export const micSpecs =
   (r: StackResponse | null, mics: { name: string; slot: number }[], mark: number, smoothed: Smoother = unchanged) =>
@@ -175,11 +186,12 @@ export const micSpecs =
     const lines = (pick: (k: number) => ArrayLike<number>): Line[] =>
       mics.map((m, k) => ({ label: m.name, values: pick(k), color: colors.series[m.slot - 1] }));
     const at = { value: mark, label: "map" };
+    const phases = r.points.map((p) => smoothed.phase(p.phase, p.groupDelay));
     return [
       {
         title: "SPL at the mics (dB)",
         help: "Sound pressure at each mic: every opening of every cabinet as a point source, with the map's ground.",
-        lines: lines((k) => smoothed(r.points[k].spl)),
+        lines: lines((k) => smoothed.level(r.points[k].spl)),
         range: fromTop(60, 5),
         mark: at,
         smoothable: true,
@@ -187,16 +199,18 @@ export const micSpecs =
       {
         title: "Phase (°)",
         help: "Phase of the pressure at each mic, less the time sound takes from the nearest opening, as a measurement's delay compensation does.",
-        lines: lines((k) => r.points[k].phase),
+        lines: lines((k) => phases[k].phase),
         range: () => [-180, 180],
         mark: at,
+        smoothable: true,
       },
       {
         title: "Group delay (ms)",
         help: "Group delay at each mic, less the time sound takes from the nearest opening. Spikes at deep nulls are clipped.",
-        lines: lines((k) => r.points[k].groupDelay),
+        lines: lines((k) => phases[k].groupDelay),
         range: robust(true),
         mark: at,
+        smoothable: true,
       },
     ];
   };

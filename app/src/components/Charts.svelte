@@ -407,7 +407,8 @@
   figure { margin: 0; padding: 6px 8px 4px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   figcaption { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
   .title { cursor: help; margin-right: auto; }
-  .smoothing { font-size: 11px; font-weight: 400; padding: 0 2px; max-width: 110px; }
+  /* as wide as the chosen label where field-sizing is supported; elsewhere up to max-width */
+  .smoothing { font-size: 11px; font-weight: 400; padding: 0 2px; max-width: 110px; field-sizing: content; }
   .icon { margin: -2px -4px -2px 0; padding: 2px; border-color: transparent; background: none; color: var(--ink-2); display: grid; }
   .icon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; }
   .full { position: absolute; inset: 10px; z-index: 10; padding: 10px 12px; background: var(--surface); box-shadow: 0 4px 24px rgba(0, 0, 0, 0.18); }

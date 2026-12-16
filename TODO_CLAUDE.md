@@ -126,6 +126,7 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 - Pitfall: coupling in a room takes its near images as rigid walls' (`Room::reflections`): absorption per band or soft walls must reach them too, or stay small.
 - Speed: coupled mics in a large room cost about twice the decoupled ones (2.5 s for 8 cabinets in a 30 000 m³ arena, 282 frequencies), the modal sum over openings growing as volume × f³. If it lags: fewer frequencies above the Schroeder frequency, where single modes no longer show.
 - Out of scope at first: non-rectangular rooms (visibility checks on each image, or BEM).
+- **Phase at the mics above the Schroeder frequency:** the curves' 72 points per octave are coarser than a room's phase changes, so the turns shown there, raw or smoothed, fall short (default room, 60–120 Hz: 8.5 turns at 72 points per octave, 12.7 at 576 and still rising; the mics page says so). Fix: a denser grid for the mics in a room only (the map is one frequency). Measure the cost first: a room solve grows with the points. Showing it at 72 and decimating would keep the charts light.
 
 ### Coupling: leftovers
 

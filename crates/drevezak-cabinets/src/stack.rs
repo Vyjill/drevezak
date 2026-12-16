@@ -8,15 +8,22 @@
 //!   the audience.
 //!
 //! The section's [`Front`](crate::Front) says how it maps onto the cabinet. The outer box is the panels'
-//! outline in the section, and the extrusion plus one panel thickness at each end. Each
-//! cabinet is solved alone, its openings then summed as sources (decoupled superposition):
-//! exact while a cabinet's neighbours do not change its radiation load, as for direct
-//! radiators; approximate for horns and large mouths, whose loading the neighbours change.
-//! A cabinet's high- and low-pass scale its openings' flows: the network is linear.
+//! outline in the section, and the extrusion plus one panel thickness at each end.
+//!
+//! Two ways to get the sources:
+//! - [`sources`]: each design solved alone, under the Cabinet tab's half-space loads, its
+//!   openings then summed (decoupled superposition). Exact while a cabinet's neighbours do not
+//!   change its radiation load; approximate for ports, horns and large mouths, whose loading
+//!   the neighbours (and the ground, and the cabinet's own other openings) change. A
+//!   cabinet's high- and low-pass scale its openings' flows: the network is linear.
+//! - [`coupled_sources`]: every opening of every cabinet loads every other one, over the
+//!   ground, in free field or in a room ([`drevezak_core::coupling`]). Each design is reduced once to its
+//!   radiators ([`Reduced`]); the filters scale the drive, and a muted cabinet still moves.
 
+use drevezak_core::coupling::{self, Around, Member};
 use drevezak_core::dsp::{Filter, Kind};
 use drevezak_core::field::Source;
-use drevezak_core::{Complex64 as C64, Network};
+use drevezak_core::{Air, Complex64 as C64, Element, Network, Ports};
 use serde::{Deserialize, Deserializer};
 
 use crate::build::{Build, Section, ShapeKind};
@@ -250,6 +257,104 @@ pub fn sources(designs: &[Option<Design>], placed: &[Placement], fi: usize) -> V
     out
 }
 
+/// A design reduced to its radiators over a frequency list, for a coupled stack.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reduced {
+    pub cabinet: Cabinet,
+    pub ports: Ports,
+    /// Drive voltage per cabinet (V rms).
+    pub voltage: f64,
+    /// The area (m²) of each of `cabinet.openings`: its radiator's area times its share.
+    pub areas: Vec<f64>,
+    /// How many separate openings each of `cabinet.openings` stands for: its radiator's count
+    /// times its share, so that a radiator drawn at fewer points than it has openings keeps its
+    /// air mass. At least 1: points that split one opening are each an opening of their own area.
+    pub pistons: Vec<f64>,
+}
+
+impl Reduced {
+    /// Reduces `b`, built for one cabinet, over `freqs` (Hz, increasing). Fails with the
+    /// solver's message if the network cannot be solved.
+    pub fn of(b: &Build, freqs: &[f64]) -> Result<Self, String> {
+        let (net, _): (Network, _) = b.network.to_network()?;
+        let ports = net.ports(freqs).map_err(|e| e.to_string())?;
+        let cabinet = Cabinet::of(b);
+        let (areas, pistons) = cabinet
+            .openings
+            .iter()
+            .map(|o| match &net.elements()[o.element] {
+                Element::Radiator { area, count, .. } => (area * o.share, (f64::from(*count) * o.share).max(1.0)),
+                _ => unreachable!("openings come from radiators"),
+            })
+            .unzip();
+        Ok(Self { cabinet, ports, voltage: b.voltage, areas, pistons })
+    }
+}
+
+/// Returns the sources of the cabinets `placed` at each frequency the `designs` were reduced
+/// over, solved together: every opening loads every other one `around` them (see
+/// [`drevezak_core::coupling`]), `local` taking a point of the stack frame into the frame of
+/// `around` (a room's). Each cabinet's filters scale its drive. A muted cabinet's drivers get
+/// no signal, but its openings still move with the others' pressure, and radiate. A cabinet
+/// whose design is `None` (it failed) or missing is left out.
+///
+/// Returns the placement each source comes from, then the sources per frequency (in the stack
+/// frame): cabinet by cabinet, each one's openings in its order. Fails if the equations are
+/// singular.
+pub fn coupled_sources(
+    air: &Air,
+    designs: &[Option<Reduced>],
+    placed: &[Placement],
+    around: Around,
+    local: impl Fn([f64; 3]) -> [f64; 3],
+) -> Result<(Vec<usize>, Vec<Vec<Source>>), String> {
+    let mut members = Vec::new();
+    // per member: its placement, its design, and where its openings are in the stack frame
+    let mut kept = Vec::new();
+    for (k, p) in placed.iter().enumerate() {
+        let Some(Some(d)) = designs.get(p.design) else { continue };
+        let at: Vec<[f64; 3]> = d.cabinet.openings.iter().map(|o| p.place(d.cabinet.size, o.at)).collect();
+        let openings = d
+            .ports
+            .radiators
+            .iter()
+            .map(|&e| {
+                d.cabinet
+                    .openings
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, o)| o.element == e)
+                    .map(|(i, o)| coupling::Opening {
+                        at: local(at[i]),
+                        area: d.areas[i],
+                        share: o.share,
+                        pistons: d.pistons[i],
+                    })
+                    .collect()
+            })
+            .collect();
+        let drive = d.ports.freqs.iter().map(|&f| if p.muted { C64::ZERO } else { d.voltage * p.gain(f) }).collect();
+        members.push(Member { ports: &d.ports, drive, openings });
+        kept.push((k, d, at));
+    }
+    let flows = coupling::solve(air, &members, around).map_err(|e| e.to_string())?;
+    let owners = kept.iter().flat_map(|(k, d, _)| std::iter::repeat_n(*k, d.cabinet.openings.len())).collect();
+    let count = kept.first().map_or(0, |(_, d, _)| d.ports.freqs.len());
+    let per_frequency = (0..count)
+        .map(|fi| {
+            let mut out = Vec::new();
+            for ((_, d, at), u) in kept.iter().zip(&flows) {
+                for (o, at) in d.cabinet.openings.iter().zip(at) {
+                    let r = d.ports.radiators.iter().position(|&e| e == o.element).expect("a radiator");
+                    out.push(Source { at: *at, u: u[r][fi] * o.share });
+                }
+            }
+            out
+        })
+        .collect();
+    Ok((owners, per_frequency))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +362,11 @@ mod tests {
     use crate::{
         Bandpass4, Bandpass6, Drive, DriveMode, Enclosure, Losses, Paraflex, Rlh, Sealed, Vented, builtin_drivers,
     };
+
+    use drevezak_core::field::Ground;
+    use drevezak_core::room::Room;
+
+    const OPEN: Around<'static> = Around::Open(Ground::Rigid);
 
     fn build(e: &dyn Enclosure) -> Build {
         let v = e.schema().presets[0].values.clone();
@@ -362,5 +472,89 @@ mod tests {
             assert_eq!(dot(a, a), 1.0);
             assert_eq!(dot(a, fw), 0.0);
         }
+    }
+
+    /// One sealed cabinet on the ground, alone: its image doubles the free-field resistance
+    /// of its cone, which the Cabinet tab's half-space load gives too.
+    #[test]
+    fn a_lone_sealed_cabinet_on_the_ground_sounds_as_in_half_space_at_low_frequency() {
+        let b = build(&Sealed);
+        let fs = [15.0, 25.0, 40.0];
+        let air = Air::default();
+        let solo = [Some(Design::solve(&b, &fs).unwrap())];
+        let (owners, coupled) =
+            coupled_sources(&air, &[Some(Reduced::of(&b, &fs).unwrap())], &[Placement::default()], OPEN, |p| p)
+                .unwrap();
+        assert_eq!(owners, vec![0]);
+        for (fi, &f) in fs.iter().enumerate() {
+            let at = [0.3, 1.2, 10.0];
+            let a = drevezak_core::field::pressure(
+                &air,
+                f,
+                &sources(&solo, &[Placement::default()], fi),
+                Ground::Rigid,
+                at,
+            );
+            let c = drevezak_core::field::pressure(&air, f, &coupled[fi], Ground::Rigid, at);
+            assert!((c.norm() / a.norm()).log10().abs() * 20.0 < 0.05, "{f} Hz");
+        }
+    }
+
+    /// The Rust types give no positions: the two ports of the default Vented box sit at one
+    /// point, which stands for both.
+    #[test]
+    fn an_opening_stands_for_as_many_vents_as_its_share_of_the_radiator_s() {
+        let b = build(&Vented);
+        let r = Reduced::of(&b, &[40.0]).unwrap();
+        let counts: Vec<f64> = r
+            .cabinet
+            .openings
+            .iter()
+            .map(|o| match &b.network.elements[o.element] {
+                ElementSpec::Radiator { count, .. } => f64::from(*count),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert!(counts.iter().any(|&n| n > 1.0), "a radiator of several vents");
+        assert_eq!(r.pistons, counts);
+    }
+
+    /// The room's frame is the stack's turned a quarter turn: `local` turns the openings with it.
+    #[test]
+    fn a_turned_room_with_its_frame_gives_the_same_flows() {
+        let r = Some(Reduced::of(&build(&Vented), &[31.0, 57.0, 104.0]).unwrap());
+        let placed = [Placement::default(), Placement { x: 0.7, setback: 0.4, ..Placement::default() }];
+        let absorption = [[0.1; 2]; 3];
+        let room = Room::new([-4.0, 0.0, -2.0], [6.0, 4.0, 9.0], absorption).unwrap();
+        // x' = z, z' = −x: the same walls
+        let turned = Room::new([-2.0, 0.0, -6.0], [9.0, 4.0, 4.0], absorption).unwrap();
+        let air = Air::default();
+        let (_, a) = coupled_sources(&air, std::slice::from_ref(&r), &placed, Around::Room(&room), |p| p).unwrap();
+        let (_, b) = coupled_sources(&air, &[r], &placed, Around::Room(&turned), |p| [p[2], p[1], -p[0]]).unwrap();
+        for (a, b) in a.iter().flatten().zip(b.iter().flatten()) {
+            assert_eq!(a.at, b.at);
+            assert!((a.u - b.u).norm() < 1e-9 * a.u.norm());
+        }
+    }
+
+    #[test]
+    fn a_muted_cabinet_still_moves_when_coupled() {
+        let b = build(&Vented);
+        let r = Some(Reduced::of(&b, &[40.0]).unwrap());
+        let on = Placement::default();
+        let off = Placement { muted: true, x: 0.7, ..on };
+        let (owners, s) = coupled_sources(&Air::default(), &[r], &[on, off], OPEN, |p| p).unwrap();
+        assert_eq!(owners, vec![0, 0, 1, 1]);
+        let (playing, silent) = (s[0][0].u.norm(), s[0][2].u.norm());
+        assert!(silent > 0.0 && silent < 0.1 * playing, "cone flows {playing:e}, {silent:e}");
+    }
+
+    #[test]
+    fn coupled_cabinets_out_of_the_stack_are_left_out() {
+        let r = Some(Reduced::of(&build(&Sealed), &[40.0]).unwrap());
+        let placed = [Placement::default(), Placement { design: 1, x: 1.0, ..Placement::default() }];
+        let (owners, s) =
+            coupled_sources(&Air::default(), &[r, None], &placed, Around::Open(Ground::None), |p| p).unwrap();
+        assert_eq!((owners, s[0].len()), (vec![0], 1));
     }
 }

@@ -69,7 +69,7 @@ function cabinetData() {
   return { project: p, voltage: ev.voltage, network: ev.network, readouts: ev.readouts, charts: ev.charts };
 }
 
-/** A stack of four default Vented boxes: inputs, placed openings, a map and mics outdoors and in a room. */
+/** A stack of four default Vented boxes: inputs, placed openings, a map and mics outdoors and in a room, decoupled and coupled. */
 function stackData() {
   const design = { ...project(), frequencies: { min: 20, max: 200, points: 80 } };
   // the network the stack solves: the built-in type's port to the language, for one cabinet
@@ -110,11 +110,20 @@ function stackData() {
       rigid: stackResponse(designs, placements, mics, "rigid", design.frequencies),
       none: stackResponse(designs, placements, mics, "none", design.frequencies),
     },
+    coupled: {
+      map: stackField(designs, placements, { ...plane, coupled: true }),
+      rigid: stackResponse(designs, placements, mics, "rigid", design.frequencies, true),
+      none: stackResponse(designs, placements, mics, "none", design.frequencies, true),
+    },
     room: {
       box: room,
       acoustics: roomAcoustics(room),
       map: { plane: roomPlane, ...stackField(designs, placements, roomPlane) },
       mics: { at: roomMics, ...stackResponse(designs, placements, roomMics, room, design.frequencies) },
+      coupled: {
+        map: stackField(designs, placements, { ...roomPlane, coupled: true }),
+        mics: stackResponse(designs, placements, roomMics, room, design.frequencies, true),
+      },
     },
   };
 }
@@ -173,4 +182,39 @@ test("the drive page quotes the default read-out", () => {
   const page = readFileSync(new URL("cabinet/drive.md", docs), "utf8");
   const drive = evaluate(project()).readouts.find((r) => r.label === "Drive per cabinet");
   assert.ok(page.includes(`"Drive per cabinet: ${drive.value}"`), drive.value);
+});
+
+test("the map page quotes what coupling changes", () => {
+  const page = readFileSync(new URL("stack/map.md", docs), "utf8");
+  // the largest |coupled − decoupled| (dB) for four default cabinets of type `id` side by side on
+  // the ground, at a mic on the ground 10 m ahead: [20–120 Hz, 120–500 Hz]
+  const change = (id, ground) => {
+    const design = { ...project(), enclosure: id, values: enclosureTypes().find((t) => t.id === id).presets[0].values };
+    const [box] = stackCabinets([design]);
+    const placements = [0, 1, 2, 3].map((i) => ({
+      design: 0, x: (i - 2) * box.size[0], y: 0, setback: 0, reversed: false, rotation: 0, muted: false,
+    }));
+    const at = (coupled) => stackResponse([design], placements, [[0, 0, 10]], ground, DEFAULT_RANGE, coupled);
+    const [alone, together] = [at(false), at(true)];
+    const worst = (lo, hi) => Math.max(...Array.from(alone.freqs).flatMap((f, i) =>
+      f >= lo && f <= hi ? [Math.abs(together.points[0].spl[i] - alone.points[0].spl[i])] : []));
+    return [worst(20, 120), worst(120, 500)];
+  };
+  const db = (xs) => {
+    const [lo, hi] = [Math.min(...xs), Math.max(...xs)].map((x) => x.toFixed(1));
+    return lo === hi ? `${lo} dB` : `${lo} to ${hi} dB`;
+  };
+  const rows = [
+    ["Sealed", ["sealed"]],
+    ["Vented", ["vented"]],
+    ["4th- and 6th-order bandpass", ["bandpass4", "bandpass6"]],
+    ["Rear-loaded horn, paraflex, X1, mirrored X1, MTB, F1", ["rlh", "paraflex", "x1", "mirrored", "mtb", "f1"]],
+  ];
+  for (const [label, ids] of rows) {
+    const rigid = ids.map((id) => change(id, "rigid"));
+    const row = `| ${label} | ${db(rigid.map((c) => c[0]))} | ${db(rigid.map((c) => c[1]))} |`;
+    assert.ok(page.includes(row), `stack/map.md should say: ${row}`);
+    // "in free field the change is half as large, or less" (below 120 Hz)
+    ids.forEach((id, i) => assert.ok(change(id, "none")[0] <= 0.6 * rigid[i][0], id));
+  }
 });

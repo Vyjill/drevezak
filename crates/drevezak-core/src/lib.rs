@@ -11,7 +11,8 @@
 //! [`Charts::new`] turns them into the curves the GUI plots; [`field`] adds up the
 //! openings of several cabinets as point sources, for the stack view, and [`dsp`] gives
 //! the responses of the high- and low-passes before each of them; [`room`] puts them in a
-//! closed rectangular room instead.
+//! closed rectangular room instead. [`coupling`] solves several networks together, their
+//! radiators loading each other through the air, from each one's [`Ports`].
 //!
 //! SI units everywhere except in [`Charts`]. Small-signal and lossless: no damping or
 //! leakage unless modelled with a [`Element::Branch`], no port compression, no driver
@@ -41,6 +42,7 @@
 
 pub mod acoustics;
 pub mod charts;
+pub mod coupling;
 pub mod driver;
 pub mod dsp;
 pub mod field;
@@ -52,5 +54,5 @@ pub mod special;
 pub use acoustics::Air;
 pub use charts::{Charts, OutletCurves};
 pub use driver::{Driver, ThieleSmall};
-pub use network::{Element, Error, GROUND, Network, Node, Solution};
+pub use network::{Element, Error, GROUND, Network, Node, Ports, Solution};
 pub use num_complex::Complex64;

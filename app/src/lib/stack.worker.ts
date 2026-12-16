@@ -17,9 +17,10 @@ function buffers(v: unknown, out = new Set<ArrayBuffer>()): Set<ArrayBuffer> {
 self.onmessage = async ({ data: { fn, args } }: MessageEvent<{ fn: Call; args: unknown[] }>) => {
   await ready;
   try {
+    const t0 = performance.now();
     const result = (calls[fn] as (...a: unknown[]) => unknown)(...args);
     // the arrays move to the main thread instead of being copied
-    self.postMessage({ result }, { transfer: [...buffers(result)] });
+    self.postMessage({ result, ms: performance.now() - t0 }, { transfer: [...buffers(result)] });
   } catch (e) {
     self.postMessage({ error: e instanceof Error ? e.message : String(e) });
   }

@@ -136,7 +136,8 @@ export function parseProject(text: string): ProjectState {
     throw new Error(`Unknown enclosure type "${raw.enclosure}"`);
   }
   const base = newProject();
-  const field = { ...base.stack.field, ...raw.stack?.field };
+  // `coupled`, saved on 2026-12-16 only, is now a debug option
+  const { coupled: _, ...field } = { ...base.stack.field, ...raw.stack?.field };
   field.room = { ...base.stack.field.room, ...field.room, absorption: { ...base.stack.field.room.absorption, ...field.room?.absorption } };
   const stack = { ...base.stack, ...raw.stack, field };
   stack.cabinets = stack.cabinets.map((c: StackItem) => ({ rotation: 0, ...c }));

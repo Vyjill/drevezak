@@ -24,7 +24,7 @@ The ten built-in enclosure types: what each is, and how to choose. For anyone pi
 
 - **Start simple.** A sealed and a vented box of the same driver, as two snapshots, show what a port buys.
 - **Look at the driver's Qts.** Low-Qts drivers (about 0.2 to 0.35) suit vented boxes and bandpasses; higher ones suit sealed boxes and lines.
-- **Mind the limits.** Horns and long lines rely on the model's exact tubes; the stack's sound field does not include the coupling between their mouths. See [The model](../reference/model.md).
+- **Mind the limits.** Horns and long lines rely on the model's exact tubes; in the Stack tab their mouths load each other as point sources, a rough model for large mouths packed together. See [The model](../reference/model.md).
 
 ## Your own types
 

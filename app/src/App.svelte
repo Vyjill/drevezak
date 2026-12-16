@@ -22,6 +22,7 @@
   import { browser } from "./lib/designs.svelte";
   import { solverInput } from "./lib/project";
   import { evaluate, type Values } from "./lib/solver";
+  import { timed } from "./lib/debug.svelte";
   import { app } from "./lib/state.svelte";
 
   let toolbar: Toolbar;
@@ -37,7 +38,7 @@
   const hover = (part: string | null) => (hovered = part);
 
   const input = $derived(solverInput($state.snapshot(app.project)));
-  const ev = $derived(evaluate(input));
+  const ev = $derived(timed("Cabinet", () => evaluate(input)));
 
   const overlay = $derived.by((): Overlay | null => {
     if (!app.project.overlay) return null;

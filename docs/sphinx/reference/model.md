@@ -81,13 +81,14 @@ When a volume, area or length closes up to nothing, the solver floors it (0.1 L,
 ## The stack's sound field
 
 In the Stack tab:
-- **Each design is solved alone**, as one cabinet, at its drive level.
 - **Each opening is a monopole**, a point source of its flow, at its place in its cabinet: p = jωρ · U · e^(−jkr) / (4πr).
 - **Rigid ground**: each source adds its mirror image under the ground. A cabinet on the ground then gives, at 1 m, the half-space pressure the Cabinet tab charts.
-- **Filters** multiply each cabinet's flows by their response. The network is linear, so this is exact without solving again. They are analog prototypes, which a 48 kHz DSP matches at bass frequencies.
+- **The cabinets are solved together.** Each design's network is reduced to its radiators, exactly (it is linear). The pressure in front of each opening, from every opening, its image and in a room the walls, then loads it; all the flows solve one system per frequency. An opening's own load: a monopole's resistance, so that the power put out is the power carried away, and the reactance of the flanged pistons it stands for, so that tunings stay as the Cabinet tab reads them.
+- **Filters** scale each cabinet's drive. They are analog prototypes, which a 48 kHz DSP matches at bass frequencies.
 - **Mics** leave out the time of flight from the nearest sounding opening in their phase and group delay.
+- **Disable coupling** (debug options) solves each design alone, as one cabinet at its drive level, under the Cabinet tab's half-space loads; filters then multiply its flows.
 
-Not modelled: coupling between cabinets (exact for direct radiators; approximate for horns and large mouths, whose loading changes when they are packed), directivity, the cabinets' shadow and diffraction, air absorption, soft grounds (grass, loose earth) whose reflection depends on frequency and angle.
+Not modelled: the cabinets' faces as baffles (an opening's own load is a point source's at any height), directivity, the cabinets' shadow and diffraction, air absorption, soft grounds (grass, loose earth) whose reflection depends on frequency and angle.
 
 ## Rooms
 
@@ -98,7 +99,9 @@ A room is a closed box with rigid walls, made lossy:
 - Checked against image sources, within 0.05 dB.
 - **Reverberation time** is Sabine's; the **Schroeder frequency** 2000 · √(T / V).
 
-The cabinets neither shadow nor scatter, and the room does not load them: each design is solved in the open, then placed in the room.
+- **Between openings**, for coupling: the room's field less the open air's over its floor, split as Ewald sums are. The modes give every image of a source as a Gaussian of width 1 m at most; the rest of each image's field, which vanishes a few widths away, comes from its closed form for the images that near.
+
+The cabinets neither shadow nor scatter.
 
 ## Limits
 

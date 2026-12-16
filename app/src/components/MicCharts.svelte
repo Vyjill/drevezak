@@ -4,6 +4,7 @@
   // thread after every change; the last result stays on screen until the next one comes.
   import { Lane } from "../lib/background";
   import { micSpecs } from "../lib/charts";
+  import { debug, record } from "../lib/debug.svelte";
   import type { SolverInput } from "../lib/project";
   import type { Placement, StackResponse } from "../lib/solver";
   import { allMuted, holds, micName, roomOf, surroundings } from "../lib/stack";
@@ -35,10 +36,13 @@
       return;
     }
     const names = mics.map((m) => ({ name: micName(m), slot: m.slot }));
-    lane.run(args[0], args[1], mics.map((m) => [m.x, m.height, m.z]), ground, args[2]).then((got) => {
+    lane.run(args[0], args[1], mics.map((m) => [m.x, m.height, m.z]), ground, args[2], !debug.noCoupling).then((got) => {
       if (!got) return;
       if ("error" in got) error = got.error;
-      else [shown, error] = [{ r: got.ok, mics: names }, ""];
+      else {
+        record("Mics", got.ms);
+        [shown, error] = [{ r: got.ok, mics: names }, ""];
+      }
     });
   });
 </script>

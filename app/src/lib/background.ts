@@ -3,6 +3,7 @@
 // replaces it (the replaced call resolves to null without running). Calls finish in the order
 // asked, so the last result is always the newest. Arguments must be plain data: snapshot
 // Svelte state first. If the worker cannot start, the lane runs its calls on the main thread.
+// A result comes with its run time, measured where it ran.
 import * as wasm from "drevezak-wasm";
 
 import type { FieldMap, FieldPlane, FrequencyRange, Ground, Placement, Project, StackResponse } from "./solver";
@@ -11,13 +12,13 @@ import type { Call } from "./stack.worker";
 interface Calls {
   stackField: { args: [designs: Project[], placements: Placement[], plane: FieldPlane]; result: FieldMap };
   stackResponse: {
-    args: [designs: Project[], placements: Placement[], points: [number, number, number][], ground: Ground, frequencies: FrequencyRange];
+    args: [designs: Project[], placements: Placement[], points: [number, number, number][], ground: Ground, frequencies: FrequencyRange, coupled: boolean];
     result: StackResponse;
   };
 }
 
-/** What a call gives: its result, or the error it threw. */
-export type Outcome<T> = { ok: T } | { error: string };
+/** What a call gives: its result and how long it ran (ms), or the error it threw. */
+export type Outcome<T> = { ok: T; ms: number } | { error: string };
 
 interface Pending<C extends Call> {
   args: Calls[C]["args"];
@@ -58,7 +59,7 @@ export class Lane<C extends Call> {
     const w = (this.#worker ??= new Worker(new URL("./stack.worker.ts", import.meta.url), { type: "module" }));
     w.onmessage = ({ data }) => {
       this.#busy = false;
-      call.done("error" in data ? { error: data.error } : { ok: data.result });
+      call.done("error" in data ? { error: data.error } : { ok: data.result, ms: data.ms });
       this.#next();
     };
     // only a worker that fails to load or crashes gets here: the solver's errors come as messages
@@ -76,7 +77,9 @@ export class Lane<C extends Call> {
   /** Runs `call` on the main thread. */
   #here(call: Pending<C>): void {
     try {
-      call.done({ ok: (wasm[this.fn] as (...a: unknown[]) => Calls[C]["result"])(...call.args) });
+      const t0 = performance.now();
+      const ok = (wasm[this.fn] as (...a: unknown[]) => Calls[C]["result"])(...call.args);
+      call.done({ ok, ms: performance.now() - t0 });
     } catch (e) {
       call.done({ error: e instanceof Error ? e.message : String(e) });
     }

@@ -233,6 +233,67 @@ impl Network {
     /// is not > 0, if a node has no element, if there is no driver, or if the equations
     /// are singular at some frequency.
     pub fn solve(&self, freqs: &[f64], eg: f64) -> Result<Solution, Error> {
+        self.check(freqs, eg)?;
+        let np = self.nodes - 1;
+        let n = np + self.elements.len();
+        let (mut m, mut x) = (vec![C64::ZERO; n * n], vec![C64::ZERO; n]);
+        let mut pressure = vec![vec![C64::ZERO; freqs.len()]; self.nodes];
+        let mut flow = vec![vec![C64::ZERO; freqs.len()]; self.elements.len()];
+        for (fi, &f) in freqs.iter().enumerate() {
+            self.assemble(f, eg, true, &mut m, &mut x);
+            linalg::solve_in_place(&mut m, &mut x, n).map_err(|()| Error::Singular(f))?;
+            if !x.iter().all(|v| v.is_finite()) {
+                return Err(Error::Singular(f));
+            }
+            for node in 1..self.nodes {
+                pressure[node][fi] = x[node - 1];
+            }
+            for (j, fl) in flow.iter_mut().enumerate() {
+                fl[fi] = x[np + j];
+            }
+        }
+        Ok(Solution { freqs: freqs.to_vec(), eg, air: self.air, elements: self.elements.clone(), pressure, flow })
+    }
+
+    /// Returns the network as its radiators see it over `freqs` (Hz): see [`Ports`]. Its
+    /// radiation impedances are left out, for the caller to load the radiators with.
+    ///
+    /// Fails as [`Network::solve`] does; the drive voltage is 1 V.
+    pub fn ports(&self, freqs: &[f64]) -> Result<Ports, Error> {
+        self.check(freqs, 1.0)?;
+        let radiators: Vec<usize> = self
+            .elements
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| matches!(e, Element::Radiator { .. }))
+            .map(|(j, _)| j)
+            .collect();
+        let (np, r) = (self.nodes - 1, radiators.len());
+        let (n, k) = (np + self.elements.len(), 1 + r);
+        let (mut m, mut x, mut rhs) = (vec![C64::ZERO; n * n], vec![C64::ZERO; n], vec![C64::ZERO; n * k]);
+        let (mut a, mut b) = (Vec::with_capacity(freqs.len()), Vec::with_capacity(freqs.len()));
+        for &f in freqs {
+            self.assemble(f, 1.0, false, &mut m, &mut x);
+            // column 0: the drivers at 1 V; column 1 + i: 1 Pa at radiator i
+            rhs.fill(C64::ZERO);
+            for (row, v) in x.iter().enumerate() {
+                rhs[row * k] = *v;
+            }
+            for (i, &e) in radiators.iter().enumerate() {
+                rhs[(np + e) * k + 1 + i] = C64::ONE;
+            }
+            linalg::solve_many(&mut m, &mut rhs, n, k).map_err(|()| Error::Singular(f))?;
+            if !rhs.iter().all(|v| v.is_finite()) {
+                return Err(Error::Singular(f));
+            }
+            b.push(radiators.iter().map(|&e| rhs[(np + e) * k]).collect());
+            a.push((0..r * r).map(|ij| -rhs[(np + radiators[ij / r]) * k + 1 + ij % r]).collect());
+        }
+        Ok(Ports { freqs: freqs.to_vec(), radiators, a, b })
+    }
+
+    /// Checks what [`Network::solve`] needs: frequencies, voltage, a driver, no lone node.
+    fn check(&self, freqs: &[f64], eg: f64) -> Result<(), Error> {
         if freqs.is_empty()
             || freqs[0] <= 0.0
             || !freqs.iter().all(|f| f.is_finite())
@@ -256,64 +317,75 @@ impl Network {
         if let Some(n) = (1..self.nodes).find(|&n| !used[n]) {
             return Err(Error::UnconnectedNode(n));
         }
+        Ok(())
+    }
 
+    /// Writes the equations at `f` (Hz) into `m` (n × n, row-major) and their right-hand side,
+    /// the drivers' sources at `eg` volts, into `x`. Unknowns: the pressure of each node but
+    /// ground, then each element's flow. If `radiation` is false, each radiator holds its
+    /// node at the pressure its row's right-hand side gives (0 in `x`) instead of loading it
+    /// with its radiation impedance.
+    fn assemble(&self, f: f64, eg: f64, radiation: bool, m: &mut [C64], x: &mut [C64]) {
         let np = self.nodes - 1;
         let n = np + self.elements.len();
-        let (mut m, mut x) = (vec![C64::ZERO; n * n], vec![C64::ZERO; n]);
-        let mut pressure = vec![vec![C64::ZERO; freqs.len()]; self.nodes];
-        let mut flow = vec![vec![C64::ZERO; freqs.len()]; self.elements.len()];
+        m.fill(C64::ZERO);
+        x.fill(C64::ZERO);
         let p = |node: Node| (node != GROUND).then(|| node - 1);
-
-        for (fi, &f) in freqs.iter().enumerate() {
-            m.fill(C64::ZERO);
-            x.fill(C64::ZERO);
-            let mut add = |row: Option<usize>, col: Option<usize>, v: C64| {
-                if let (Some(r), Some(c)) = (row, col) {
-                    m[r * n + c] += v;
-                }
+        let mut add = |row: Option<usize>, col: Option<usize>, v: C64| {
+            if let (Some(r), Some(c)) = (row, col) {
+                m[r * n + c] += v;
+            }
+        };
+        let one = C64::from(1.0);
+        for (j, element) in self.elements.iter().enumerate() {
+            let u = Some(np + j);
+            let stamp = match element {
+                Element::Radiator { node, .. } if !radiation => Stamp::Impedance { a: *node, b: GROUND, z: C64::ZERO },
+                _ => element.stamp(&self.air, eg, f),
             };
-            let one = C64::from(1.0);
-            for (j, element) in self.elements.iter().enumerate() {
-                let u = Some(np + j);
-                match element.stamp(&self.air, eg, f) {
-                    Stamp::Impedance { a, b, z } => {
-                        add(p(a), u, one);
-                        add(p(b), u, -one);
-                        add(u, p(a), one);
-                        add(u, p(b), -one);
-                        add(u, u, -z);
-                    }
-                    Stamp::TwoPort { a, b, t } => {
-                        add(p(a), p(b), t.c);
-                        add(p(a), u, t.d);
-                        add(p(b), u, -one);
-                        add(u, p(a), one);
-                        add(u, p(b), -t.a);
-                        add(u, u, -t.b);
-                    }
-                    Stamp::Source { front, rear, p: ps, z } => {
-                        add(p(front), u, -one);
-                        add(p(rear), u, one);
-                        add(u, p(front), one);
-                        add(u, p(rear), -one);
-                        add(u, u, z);
-                        x[np + j] = ps;
-                    }
+            match stamp {
+                Stamp::Impedance { a, b, z } => {
+                    add(p(a), u, one);
+                    add(p(b), u, -one);
+                    add(u, p(a), one);
+                    add(u, p(b), -one);
+                    add(u, u, -z);
                 }
-            }
-            linalg::solve_in_place(&mut m, &mut x, n).map_err(|()| Error::Singular(f))?;
-            if !x.iter().all(|v| v.is_finite()) {
-                return Err(Error::Singular(f));
-            }
-            for node in 1..self.nodes {
-                pressure[node][fi] = x[node - 1];
-            }
-            for (j, fl) in flow.iter_mut().enumerate() {
-                fl[fi] = x[np + j];
+                Stamp::TwoPort { a, b, t } => {
+                    add(p(a), p(b), t.c);
+                    add(p(a), u, t.d);
+                    add(p(b), u, -one);
+                    add(u, p(a), one);
+                    add(u, p(b), -t.a);
+                    add(u, u, -t.b);
+                }
+                Stamp::Source { front, rear, p: ps, z } => {
+                    add(p(front), u, -one);
+                    add(p(rear), u, one);
+                    add(u, p(front), one);
+                    add(u, p(rear), -one);
+                    add(u, u, z);
+                    x[np + j] = ps;
+                }
             }
         }
-        Ok(Solution { freqs: freqs.to_vec(), eg, air: self.air, elements: self.elements.clone(), pressure, flow })
     }
+}
+
+/// A network as its radiators see it, at each frequency of `freqs`: with pressure π_j held
+/// at radiator j's node, in place of its radiation load, the radiators' flows (out of the
+/// cabinet) are U = eg·b − A·π, the drivers at `eg` volts. Exact, the network being linear:
+/// whatever loads the radiators (their own radiation, each other's, a room) then needs only
+/// these. See [`crate::coupling`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ports {
+    pub freqs: Vec<f64>,
+    /// The radiators, as element indices: the order of `a`'s rows and columns and of `b`.
+    pub radiators: Vec<usize>,
+    /// Per frequency, R × R row-major: radiator i's flow drop (m³/s) per pascal at radiator j.
+    pub a: Vec<Vec<C64>>,
+    /// Per frequency, each radiator's flow (m³/s) per volt with every radiator at ambient pressure.
+    pub b: Vec<Vec<C64>>,
 }
 
 /// The pressures and flows of a solved network, with what is needed to interpret them.

@@ -11,10 +11,11 @@
 //! evaluating on every slider move leaks nothing. The TypeScript types are in `TS_TYPES`
 //! and end up in `drevezak_wasm.d.ts`. Errors are thrown as JS `Error`s.
 
-use drevezak_cabinets::stack::{Cabinet, Design, Placement, sources};
+use drevezak_cabinets::stack::{Cabinet, Design, Placement, Reduced, coupled_sources, sources};
 use drevezak_cabinets::{
     self as cabinets, AirSpec, Build, Drive, DriverParams, DriverSpec, Losses, NetworkSpec, Values,
 };
+use drevezak_core::coupling::Around;
 use drevezak_core::field::{self, Ground, Source};
 use drevezak_core::room::Room;
 use drevezak_core::{self as core, Complex64};
@@ -224,9 +225,10 @@ export interface RoomAcoustics { volume: number; reverberation: number; schroede
  * across and z[0]..z[1] forward (m). In a room, the grid is in the room's own frame, and
  * cells outside it are NaN.
  */
+/** coupled: every opening loads every other one, outdoors or in a room (see stackResponse). */
 export interface FieldPlane {
   frequency: number; height: number; ground: Ground;
-  x: [number, number]; z: [number, number]; nx: number; nz: number;
+  x: [number, number]; z: [number, number]; nx: number; nz: number; coupled?: boolean;
 }
 /**
  * The map: spl in dB per cell, nz rows of nx, from (x[0], z[0]); top, the highest level
@@ -664,6 +666,41 @@ fn solve_all(ds: &[Project], freqs: &[f64]) -> Vec<Option<Design>> {
     ds.iter().map(|p| build_one(p).and_then(|b| Design::solve(&b, freqs)).ok()).collect()
 }
 
+/// A stack solved over a frequency list: each design's cabinet (None if it failed), the
+/// placement each source comes from, and the sources at each frequency.
+struct Solved {
+    cabinets: Vec<Option<Cabinet>>,
+    owners: Vec<usize>,
+    sources: Vec<Vec<Source>>,
+}
+
+/// Solves `placed` cabinets of designs `ds` over `freqs` in `space`: all together if
+/// `coupled`, every opening loading every other, else each design alone (decoupled).
+fn solve_stack(
+    ds: &[Project],
+    placed: &[Placement],
+    freqs: &[f64],
+    space: &Space,
+    coupled: bool,
+) -> Result<Solved, JsError> {
+    if coupled {
+        let reduced: Vec<Option<Reduced>> =
+            ds.iter().map(|p| build_one(p).and_then(|b| Reduced::of(&b, freqs)).ok()).collect();
+        let around = match space {
+            Space::Open(g) => Around::Open(*g),
+            Space::Room(room, _) => Around::Room(room),
+        };
+        let (owners, sources) = coupled_sources(&core::Air::default(), &reduced, placed, around, |p| space.local(p))
+            .map_err(|e| JsError::new(&e))?;
+        let cabinets = reduced.into_iter().map(|r| r.map(|r| r.cabinet)).collect();
+        return Ok(Solved { cabinets, owners, sources });
+    }
+    let solved = solve_all(ds, freqs);
+    let sources = (0..freqs.len()).map(|fi| sources(&solved, placed, fi)).collect();
+    let owners = owners(placed, &solved);
+    Ok(Solved { cabinets: solved.into_iter().map(|d| d.map(|d| d.cabinet)).collect(), owners, sources })
+}
+
 /// Where the stack plays, as the frontend sends it: a ground's name, or a room.
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -812,10 +849,13 @@ struct Plane {
     z: [f64; 2],
     nx: usize,
     nz: usize,
+    #[serde(default)]
+    coupled: bool,
 }
 
-/// Returns the SPL map of `placements` of `designs` on plane `plane`: each cabinet solved
-/// alone at the plane's frequency, its openings summed as point sources.
+/// Returns the SPL map of `placements` of `designs` on plane `plane`, their openings summed
+/// as point sources: solved together if the plane says `coupled`, else each cabinet alone, at
+/// the plane's frequency.
 #[wasm_bindgen(js_name = stackField, unchecked_return_type = "FieldMap")]
 pub fn stack_field(
     #[wasm_bindgen(unchecked_param_type = "Project[]")] designs_js: JsValue,
@@ -828,16 +868,16 @@ pub fn stack_field(
     if pl.frequency.is_nan() || pl.frequency <= 0.0 || pl.nx == 0 || pl.nz == 0 {
         return Err(JsError::new("the plane needs a frequency above 0 and at least one cell"));
     }
-    let solved = solve_all(&ds, &[pl.frequency]);
-    let srcs = sources(&solved, &placed, 0);
+    let space = pl.ground.space()?;
+    let Solved { cabinets, owners, sources: mut by_f } =
+        solve_stack(&ds, &placed, &[pl.frequency], &space, pl.coupled)?;
+    let srcs = by_f.pop().unwrap_or_default();
     let cells = |r: [f64; 2], n: usize| -> Vec<f64> {
         (0..n).map(|i| r[0] + (r[1] - r[0]) * (i as f64 + 0.5) / n as f64).collect()
     };
     let (xs, zs) = (cells(pl.x, pl.nx), cells(pl.z, pl.nz));
-    let space = pl.ground.space()?;
     // the sources in the grid's frame: the room's in a room
     let local = space.localised(&srcs);
-    let owners = owners(&placed, &solved);
     space.check(&local, &owners)?;
     let air = core::Air::default();
     let spl: Vec<f32> = match &space {
@@ -871,8 +911,8 @@ pub fn stack_field(
 
     let footprints = Array::new();
     for q in &placed {
-        let d = solved.get(q.design).and_then(Option::as_ref);
-        footprints.push(&floats(&q.footprint(d.map_or([0.0; 3], |d| d.cabinet.size))));
+        let c = cabinets.get(q.design).and_then(Option::as_ref);
+        footprints.push(&floats(&q.footprint(c.map_or([0.0; 3], |c| c.size))));
     }
     let list = Array::new();
     for (s, k) in srcs.iter().zip(owners) {
@@ -890,7 +930,8 @@ pub fn stack_field(
 }
 
 /// Returns what `placements` of `designs` give at each of `points` (stack frame, m) over
-/// `ground`, over the frequency range `frequencies`. The designs are solved once for all points.
+/// `ground`, over the frequency range `frequencies`. The designs are solved once for all points:
+/// together if `coupled` (see `drevezak_core::coupling`), else each alone.
 #[wasm_bindgen(js_name = stackResponse, unchecked_return_type = "StackResponse")]
 pub fn stack_response(
     #[wasm_bindgen(unchecked_param_type = "Project[]")] designs_js: JsValue,
@@ -898,6 +939,7 @@ pub fn stack_response(
     #[wasm_bindgen(unchecked_param_type = "[number, number, number][]")] points: JsValue,
     #[wasm_bindgen(unchecked_param_type = "Ground")] ground_js: JsValue,
     #[wasm_bindgen(unchecked_param_type = "FrequencyRange")] frequencies: JsValue,
+    coupled: Option<bool>,
 ) -> Result<JsValue, JsError> {
     let ds = designs(designs_js)?;
     let placed: Vec<Placement> = serde_wasm_bindgen::from_value(placements).map_err(js_error)?;
@@ -905,11 +947,10 @@ pub fn stack_response(
     let space = serde_wasm_bindgen::from_value::<Surroundings>(ground_js).map_err(js_error)?.space()?;
     let f: FrequencyRange = serde_wasm_bindgen::from_value(frequencies).map_err(js_error)?;
     let freqs = core::acoustics::log_frequencies(f.min, f.max, f.points);
-    let solved = solve_all(&ds, &freqs);
-    let srcs: Vec<_> = (0..freqs.len()).map(|fi| sources(&solved, &placed, fi)).collect();
+    let Solved { owners, sources: srcs, .. } = solve_stack(&ds, &placed, &freqs, &space, coupled == Some(true))?;
     let air = core::Air::default();
     if let (Some(s), Space::Room(room, _)) = (srcs.first(), &space) {
-        space.check(&space.localised(s), &owners(&placed, &solved))?;
+        space.check(&space.localised(s), &owners)?;
         if let Some(i) = points.iter().position(|p| !room.contains(space.local(*p))) {
             return Err(JsError::new(&format!("point {} is not inside the room", i + 1)));
         }
@@ -928,9 +969,14 @@ pub fn stack_response(
         }
     };
     let omega: Vec<f64> = freqs.iter().map(|f| 2.0 * std::f64::consts::PI * f).collect();
+    // the time of flight counts the playing cabinets only: coupled, a muted one still moves
+    let playing: Vec<Source> = srcs
+        .first()
+        .map(|s| s.iter().zip(&owners).filter(|(_, k)| !placed[**k].muted).map(|(s, _)| *s).collect())
+        .unwrap_or_default();
     let list = Array::new();
     for (at, p) in points.into_iter().zip(ps) {
-        let flight = srcs.first().map_or(0.0, |s| field::flight(&air, s, at));
+        let flight = field::flight(&air, &playing, at);
         // the phase with the time of flight taken out, as a measurement's delay compensation does
         let angle: Vec<f64> =
             p.iter().zip(&omega).map(|(p, w)| (p * Complex64::from_polar(1.0, w * flight)).arg()).collect();

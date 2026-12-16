@@ -1,11 +1,13 @@
 <script lang="ts">
   // The sound field seen from above, on the horizontal plane at the chosen height: SPL in
-  // 3 dB bands at one frequency, the stack at the top firing down the page. Each design is
-  // solved alone and its openings add as point sources over the ground. Maps are computed on a
+  // 3 dB bands at one frequency, the stack at the top firing down the page. The cabinets are
+  // solved together, every opening loading every other one (each alone with the debug option
+  // "Disable coupling"), and their openings add as point sources. Maps are computed on a
   // background thread: a coarse one after every change, a fine one 180 ms after the last.
   // Hovering reads the level under the pointer; clicking a footprint selects its cabinet.
   // Mics show as markers: drag one to move it, double-click the map to add one.
   import { Lane } from "../lib/background";
+  import { debug, record } from "../lib/debug.svelte";
   import type { SolverInput } from "../lib/project";
   import type { FieldMap, FieldPlane, Placement, RoomBox, StackCabinet } from "../lib/solver";
   import { BAND_COLOURS, BAND_DB, BANDS, FIELD_LIMITS, allMuted, box, fromRoom, holds, inRoom, intoRoom, moveRoom, roomCorners, roomOf, surroundings, turnRoom, micName, micro, newMic, scaleTop, sourceCount, tickStep } from "../lib/stack";
@@ -69,7 +71,7 @@
     const cells = Math.min(Math.max(budget / terms, 1500), (width * height) / 4);
     const cell = Math.sqrt((xw * zw) / cells);
     const f = $state.snapshot(field);
-    return { frequency: f.frequency, height: f.height, ground: surroundings(f), x: [...x], z: [...z], nx: Math.max(2, Math.round(xw / cell)), nz: Math.max(2, Math.round(zw / cell)) };
+    return { frequency: f.frequency, height: f.height, ground: surroundings(f), x: [...x], z: [...z], nx: Math.max(2, Math.round(xw / cell)), nz: Math.max(2, Math.round(zw / cell)), coupled: !debug.noCoupling };
   }
 
   /** A map as shown: its plane, the region it was asked for, and the room its grid is in. */
@@ -79,13 +81,16 @@
   let shown = $state.raw<Shown | null>(null);
   let error = $state("");
 
-  /** Asks for the map on `p`; shows it when it comes, unless a newer one replaced it. */
-  async function ask(p: FieldPlane) {
+  /** Asks for the map on `p`; shows it when it comes, unless a newer one replaced it. `name`: its timing's. */
+  async function ask(p: FieldPlane, name: string) {
     const [view, inside] = [$state.snapshot(extent), $state.snapshot(room)];
     const got = await lane.run($state.snapshot(designs), $state.snapshot(placements), p);
     if (!got) return;
     if ("error" in got) error = got.error;
-    else [shown, error] = [{ plane: p, map: got.ok, view, room: inside }, ""];
+    else {
+      record(name, got.ms);
+      [shown, error] = [{ plane: p, map: got.ok, view, room: inside }, ""];
+    }
   }
 
   $effect(() => {
@@ -93,8 +98,8 @@
       shown = null;
       return;
     }
-    ask(plane(COARSE));
-    const t = setTimeout(() => ask(plane(FINE)), 180);
+    ask(plane(COARSE), "Map, coarse");
+    const t = setTimeout(() => ask(plane(FINE), "Map, fine"), 180);
     return () => clearTimeout(t);
   });
   /** Whether the map shown has no sources: every cabinet muted. */

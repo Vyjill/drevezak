@@ -58,7 +58,7 @@ Click a cabinet for its panel on the left:
 | **Design** | Which design it is a cabinet of |
 | **Facing** | **Forward**, or **Backward**: turned round, as the rear cabinet of a cardioid layout |
 | **Rotation** | **Upright**, **90°: on its right side**, **180°: upside down** or **270°: on its left side**: quarter turns clockwise as seen from the front. It keeps its centre across and its bottom, so it stays on what it stands on. |
-| **Muted** | Left out of the map and the mics; it keeps its place |
+| **Muted** | Gets no signal; it keeps its place |
 | **Left edge**, **Bottom** (mm) | Its position across and above the ground |
 | **Setback** (mm) | How far its frontmost face sits behind the front line. For a cabinet turned round, that face is its back panel. |
 | **Gaps**: **Left**, **Right**, **Below** (mm) | The space to the nearest neighbour at the same depth, or to the ground below. Type a gap to move the cabinet; a dash means nothing is on that side. |
@@ -75,7 +75,7 @@ Buttons:
 
 ## Muting
 
-A muted cabinet keeps its place, its footprint and its snapping, but makes no sound: the map, the mics and the mics' time of flight leave it out. It shows pale in the front view, dashed on the map. Use it to hear what one cabinet adds, or to try a layout with fewer cabinets without losing their places.
+A muted cabinet keeps its place, its footprint and its snapping, but gets no signal, and the mics' time of flight leaves it out. Its cones and ports still move a little with the others' sound, as a real one's do ([Coupling](map.md#coupling)); with coupling disabled, it is silent. It shows pale in the front view, dashed on the map. Use it to hear what one cabinet adds, or to try a layout with fewer cabinets without losing their places.
 
 ## Turning a cabinet round
 

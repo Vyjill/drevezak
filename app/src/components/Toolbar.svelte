@@ -1,12 +1,13 @@
 <script lang="ts">
   // The tabs (one cabinet, or a stack of them), the File menu (project files and private
-  // designs), undo, the project's name, and the Help menu (manual, shortcuts, about).
+  // designs), undo, the project's name, the Help menu (manual, shortcuts, about), and the debug link.
   import privateDesigns from "virtual:private-designs";
 
   import { newProject, parseProject, serializeProject } from "../lib/project";
   import { schemaOf } from "../lib/solver";
   import { app } from "../lib/state.svelte";
   import { baseName, confirmDiscard, openText, saveText } from "../lib/storage";
+  import Debug from "./Debug.svelte";
   import Menu from "./Menu.svelte";
 
   /** `ondocs`: opens the manual, at `page` (relative to its root) if given. */
@@ -92,6 +93,7 @@
     <hr />
     <button role="menuitem" onclick={onhelp}>About drevezak</button>
   </Menu>
+  <Debug />
 </header>
 
 <style>

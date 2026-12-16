@@ -62,6 +62,18 @@ Each type adds its own: see its page under [Enclosure types](../enclosures/index
 
 **A handle does not move.** Its drag did not converge, or hit a bound. Check that it `moves` as many parameters as it has free axes plus `keeping` expressions.
 
+## Debug options
+
+The **debug** link, at the toolbar's right end, opens options for looking under the hood. Each is off, its box unchecked, in normal use. They are kept in this browser or app, not in projects. Esc or the link closes them.
+
+| Option | Does |
+|---|---|
+| **Show generation times** | Under the link, each computation's last run time, then the median of its recent ones (ms): **Cabinet** (the Cabinet tab's solve), **Map, coarse** and **Map, fine**, **Mics**. The map and the mics are timed on their background thread. |
+| **Show timing history** | A bar for each of a computation's last 60 runs, the newest at the right, scaled to the longest, whose time shows at the right. |
+| **Disable coupling** | Solves each stack cabinet alone, under the Cabinet tab's loads: see [Coupling](../stack/map.md#coupling). |
+
+Run times are recorded only while one of the first two options is checked.
+
 ## Documentation
 
 **The Documentation window is empty or says the docs were not built.** In a build from source, run `make docs` before `make web` or `make gui`. See [Install and run](../getting-started/install.md).

@@ -7,7 +7,7 @@ kernelspec:
 
 # The stack simulation
 
-For anyone who wants to check, reproduce or extend what the Stack tab's map and mics show. This notebook places four cabinets, filters them, and sums their openings as sources, outdoors and then in a room, with NumPy and SciPy only. The last section compares every number with the app's.
+For anyone who wants to check, reproduce or extend what the Stack tab's map and mics show. This notebook places four cabinets, filters them, and sums their openings as sources, outdoors and then in a room, with NumPy and SciPy only: first with each cabinet solved alone, then coupled, every opening loading every other one, as the app does by default. The last section compares every number with the app's.
 
 The example: four default **Vented** boxes ([the cabinet notebook](cabinet.md)'s).
 
@@ -35,6 +35,8 @@ mpl.rcParams.update({
 ```
 
 ## The principle: decoupled superposition
+
+This is the app's model with **Coupling** off, and in a room; [Coupling](#coupling-the-openings-load-each-other) below is the one it uses outdoors with Coupling on.
 
 1. **Each design is solved alone,** as one cabinet, at its own drive level: the network of the [cabinet notebook](cabinet.md).
 2. **Each opening of each placed cabinet becomes a point source** (a monopole) whose strength is the opening's flow, times the cabinet's filters.
@@ -92,34 +94,44 @@ def law(e, w, eg):
     return "s", e["front"], e["rear"], (eg * d["bl"] / (zeb * sd), d["bl"] ** 2 / (zeb * sd**2) + zm / sd**2)
 
 
-def solve(elements, f, eg):
-    """Returns the element flows: one row per frequency, one column per element."""
+def assemble(elements, fr, eg, held=False):
+    """Returns the equations at fr (matrix, right-hand side) and the number of node pressures
+    among the unknowns, which then hold one flow per element. If held, each radiator holds its
+    node at the pressure its row's right-hand side gives (0 here), instead of its radiation load."""
     keys = ("node", "a", "b", "front", "rear")
     nodes = [n for n in dict.fromkeys(e[k] for e in elements for k in keys if k in e) if n != "ground"]
     row = {n: i for i, n in enumerate(nodes)}
     n = len(nodes) + len(elements)
-    x = np.zeros((len(f), n), complex)
-    for i, fr in enumerate(f):
-        M, rhs = np.zeros((n, n), complex), np.zeros(n, complex)
+    M, rhs = np.zeros((n, n), complex), np.zeros(n, complex)
 
-        def add(r, col, value):
-            if r is not None and col is not None:
-                M[r, col] += value
+    def add(r, col, value):
+        if r is not None and col is not None:
+            M[r, col] += value
 
-        for j, e in enumerate(elements):
-            u = len(nodes) + j
-            kind, a, b, value = law(e, 2 * np.pi * fr, eg)
-            pa, pb = row.get(a), row.get(b)
-            if kind == "z":
-                add(pa, u, 1), add(pb, u, -1), add(u, pa, 1), add(u, pb, -1), add(u, u, -value)
-            elif kind == "t":
-                (A, B), (C, D) = value
-                add(pa, pb, C), add(pa, u, D), add(pb, u, -1), add(u, pa, 1), add(u, pb, -A), add(u, u, -B)
-            else:
-                add(pa, u, -1), add(pb, u, 1), add(u, pa, 1), add(u, pb, -1), add(u, u, value[1])
-                rhs[u] = value[0]
-        x[i] = np.linalg.solve(M, rhs)
-    return x[:, len(nodes):]
+    for j, e in enumerate(elements):
+        u = len(nodes) + j
+        kind, a, b, value = law(e, 2 * np.pi * fr, eg)
+        if held and e["type"] == "radiator":
+            value = 0
+        pa, pb = row.get(a), row.get(b)
+        if kind == "z":
+            add(pa, u, 1), add(pb, u, -1), add(u, pa, 1), add(u, pb, -1), add(u, u, -value)
+        elif kind == "t":
+            (A, B), (C, D) = value
+            add(pa, pb, C), add(pa, u, D), add(pb, u, -1), add(u, pa, 1), add(u, pb, -A), add(u, u, -B)
+        else:
+            add(pa, u, -1), add(pb, u, 1), add(u, pa, 1), add(u, pb, -1), add(u, u, value[1])
+            rhs[u] = value[0]
+    return M, rhs, len(nodes)
+
+
+def solve(elements, f, eg):
+    """Returns the element flows: one row per frequency, one column per element."""
+    flows = []
+    for fr in f:
+        M, rhs, k = assemble(elements, fr, eg)
+        flows.append(np.linalg.solve(M, rhs)[k:])
+    return np.array(flows)
 ```
 
 ## Each design's openings
@@ -407,6 +419,120 @@ lev.legend(fontsize=7)
 plt.show()
 ```
 
+## Coupling: the openings load each other
+
+By default the cabinets are solved together (the debug option **Disable coupling** solves each alone, as above): the pressure in front of each opening is what every opening's flow makes there, and it pushes back on that opening's flow. A neighbour's port, a cabinet's own cone, the ground's image all change the load each opening works against.
+
+**1. Each design reduced to its openings.** Hold radiator $j$'s node at pressure $\pi_j$ in place of its radiation load: the network being linear, the radiators' flows are
+
+$$
+\mathbf U = V\,\mathbf b - \mathbf A\,\boldsymbol\pi
+$$
+
+with $\mathbf b$ the flows at 1 V with every radiator at ambient pressure, and column $j$ of $\mathbf A$ minus the flows for 1 Pa at radiator $j$. One solve of the network with one right-hand side per radiator, plus the drive's, gives both.
+
+```{code-cell} ipython3
+radiators = [j for j, e in enumerate(elements) if e["type"] == "radiator"]
+
+
+def ports(f):
+    """Returns A (one R × R matrix per frequency) and b (one row of R per frequency)."""
+    A, b = [], []
+    for fr in f:
+        M, rhs, k = assemble(elements, fr, 1.0, held=True)
+        unit = np.zeros((len(rhs), len(radiators)), complex)
+        for i, j in enumerate(radiators):
+            unit[k + j, i] = 1  # radiator j's row: its node at 1 Pa
+        x = np.linalg.solve(M, np.column_stack([rhs, unit]))[k + np.array(radiators)]
+        b.append(x[:, 0])
+        A.append(-x[:, 1:])
+    return np.array(A), np.array(b)
+```
+
+**2. The radiation matrix.** Each opening is a monopole, as above. Opening $l$'s flow gives at opening $k$ the pressure $\frac{j\omega\rho}{4\pi}\frac{e^{-jkr}}{r}$, plus its image's over a rigid ground; distances count as at least 5 cm, and at least the two openings' mean equivalent radius $\sqrt{S/\pi}$. An opening's own load:
+
+- **resistance** $\rho c k^2/4\pi$, a monopole's: what the openings put out is then exactly what their field carries away (drevezak's tests check it on a far sphere);
+- **reactance** that of the flanged pistons it stands for, in parallel, sharing its area: its radiator's count times its share, at least 1. Each port here has its own point, so each point is one piston. Two ports drawn at a single point would be two pistons there. Either way the radiator keeps the air mass the Cabinet tab's tunings count.
+
+A radiator with several openings (the two ports) splits its flow by their shares, and takes their pressures' average, weighted the same: $Z_{IJ} = \sum_{k \in I} \sum_{l \in J} s_k s_l\, z_{kl}$. The matrix is symmetric (reciprocity).
+
+```{code-cell} ipython3
+op_radiator = [radiators.index(radiator_of[o["name"]]) for o in openings]  # per opening of a cabinet
+radiator_all = np.array([k * len(radiators) + r for k in range(len(placements)) for r in op_radiator])
+share_all = np.array([share[o["name"]] for o in openings] * len(placements))
+area_all = np.array([elements[radiator_of[o["name"]]]["area"] * share[o["name"]] for o in openings] * len(placements))
+pistons_all = np.array([max(elements[radiator_of[o["name"]]]["count"] * share[o["name"]], 1) for o in openings] * len(placements))
+into = np.zeros((len(at), len(radiators) * len(placements)))
+into[np.arange(len(at)), radiator_all] = share_all  # opening → its radiator, by its share
+
+
+def radiation(fr, ground):
+    """Returns the radiation matrix Z of every radiator of every placed cabinet at fr."""
+    k, jwr = 2 * np.pi * fr / c, 1j * 2 * np.pi * fr * rho / (4 * np.pi)
+    a = np.sqrt(area_all / np.pi)
+    floor = np.maximum(0.05, (a[:, None] + a[None, :]) / 2)
+
+    def g(src):
+        r = np.maximum(np.linalg.norm(at[:, None, :] - src[None, :, :], axis=-1), floor)
+        return jwr * np.exp(-1j * k * r) / r
+
+    z = g(at)
+    np.fill_diagonal(z, rho * c * k**2 / (4 * np.pi) + 1j * radiator(area_all, pistons_all, k).imag)
+    if ground == "rigid":
+        z = z + g(at * [1, -1, 1])
+    return into.T @ z @ into
+```
+
+**3. Solved together.** With $\boldsymbol\pi = \mathbf Z\,\mathbf U$, the flows of all the radiators solve, at each frequency,
+
+$$
+(\mathbf I + \mathbf A\,\mathbf Z)\,\mathbf U = \mathbf V \odot \mathbf b
+$$
+
+$\mathbf A$ block-diagonal, one block per cabinet. The filters now scale each cabinet's drive $V$, not its flows: the cabinets are no longer independent. A muted cabinet gets no drive, but its openings still move with the others' pressure, and radiate.
+
+```{code-cell} ipython3
+def coupled(f, Z):
+    """Returns each opening's flow (one row per source, one column per frequency), solved
+    together, Z(fr) giving the radiation matrix at fr."""
+    A, b = ports(f)
+    V = app["voltage"] * np.array([gain(pl, f) for pl in placements])
+    n = len(radiators) * len(placements)
+    U = np.zeros((n, len(f)), complex)
+    for i, fr in enumerate(f):
+        blocks = np.kron(np.eye(len(placements)), A[i])
+        U[:, i] = np.linalg.solve(np.eye(n) + blocks @ Z(fr), (V[:, i, None] * b[i]).ravel())
+    return U[radiator_all] * share_all[:, None]
+
+
+coupled_mics = {
+    g: mic(mics, lambda i, U=coupled(f, lambda fr: radiation(fr, g)), g=g: open_air(f[i], U[:, i], mics, g))
+    for g in ("rigid", "none")
+}
+coupled_map = level(open_air(f_map, coupled([f_map], lambda fr: radiation(fr, "rigid"))[:, 0], grid, "rigid"))
+```
+
+```{code-cell} ipython3
+:tags: [hide-input]
+
+fig, ax = plt.subplots(layout="constrained")
+for m, (label, colour) in enumerate([("M1, in front", "#1b64be"), ("M4, right", "#2a9d6e"), ("M7, behind", "#c0392b")]):
+    ax.semilogx(f, coupled_mics["rigid"][0][m] - outdoors["rigid"][0][m], color=colour, label=label)
+ax.set(title="Coupled minus decoupled, rigid ground (dB)", xlabel="Hz")
+ax.legend(fontsize=7)
+plt.show()
+```
+
+```{code-cell} ipython3
+:tags: [remove-cell]
+
+# the largest change at the three mics, which the text below quotes
+change = {g: np.abs(np.asarray(coupled_mics[g][0]) - np.asarray(outdoors[g][0])).max() for g in ("rigid", "none")}
+assert (f"{change['rigid']:.1f}", f"{change['none']:.1f}") == ("0.6", "0.3"), change
+```
+
+Here the four vented boxes change by at most 0.6 dB, and by 0.3 dB in free field: on the ground, about half the change comes from the openings' images. Bandpasses, horns and slot-loaded designs change more; [Coupling](../stack/map.md#coupling) gives each kind's change. Neither model includes the cabinets' faces as baffles: decoupled, each opening gets a half-space load at any height; coupled, a raised opening gets a monopole's, plus its image and its neighbours.
+
 ## In a room
 
 A closed rectangular room (a shoebox): walls at $x_0, x_1$, $z_0, z_1$, floor at 0, ceiling at $H$; size $L_x, L_y, L_z$, volume $V$. It may be turned by $\theta$ about the vertical axis through the stack's origin: a point $(X, Z)$ of the stack is at $(X\cos\theta + Z\sin\theta,\ Z\cos\theta - X\sin\theta)$ in the room's frame.
@@ -576,6 +702,114 @@ plt.show()
 
 In the room the response swings by 10 dB and more from one frequency to the next: below the Schroeder frequency, single modes; above it, many overlapping ones. Outdoors it is smooth.
 
+### Coupling in a room
+
+The radiation matrix becomes the open air's over a rigid floor (above), plus what the room adds: its Green's function less the direct sound and the floor's image. That difference is finite even at an opening itself, but its modal sum converges no faster than the whole. Ewald's split solves it. With $\eta = 1/(s\sqrt2)$ and $b = ks/\sqrt2$, the free field splits into
+
+$$
+\frac{e^{-jkr}}{4\pi r} = g_\text{long}(r) + g_\text{short}(r), \qquad
+g_\text{short}(r) = \frac{\operatorname{Re}\big[e^{-jkr}\,\operatorname{erfc}(\eta r - jb)\big]}{4\pi r}
+$$
+
+- $g_\text{long}$ is the field of a Gaussian source of width $s$, finite at $r = 0$: $\big[\tfrac{2\eta}{\sqrt\pi}e^{b^2} - jk\,\operatorname{erfc}(jb)\big]/4\pi$. The modal sum, weighted as for the maps, gives it for every image of a source at once.
+- $g_\text{short}$ falls like $e^{-r^2/2s^2}$: past $5s$ it is taken as zero. Only the images that near need it.
+
+So, between openings $k$ and $l$, with every image $i$ of $l$ in the room's rigid walls at distance $r_i$ from $k$:
+
+$$
+\frac{z^\text{room}_{kl}}{j\omega\rho} = e^{k^2s^2/2}\sum_{lmn} W_{lmn}\,\psi_{lmn}(\mathbf r_k)\,\psi_{lmn}(\mathbf r_l)
+- g_\text{long}(r_\text{direct}) - g_\text{long}(r_\text{floor})
++ \sum_{i \ne \text{direct, floor}} g_\text{short}(r_i)
+$$
+
+with $s$ = 1 m, at most $2.5/k$. Near images are those of rigid walls: lightly damped walls barely change them.
+
+```{code-cell} ipython3
+from scipy.special import erfc
+
+
+def split(k, s):
+    """Returns g_long and g_short for wavenumber k and sources of width s."""
+    eta, b, reach = 1 / (s * np.sqrt(2)), k * s / np.sqrt(2), 5 * s
+
+    def short(r):
+        r = np.asarray(r, float)
+        exact = np.real(np.exp(-1j * k * r) * erfc(eta * r - 1j * b)) / (4 * np.pi * np.maximum(r, 1e-300))
+        return np.where(r > reach, 0, exact)
+
+    def long(r):
+        r = np.asarray(r, float)
+        at_zero = (2 * eta / np.sqrt(np.pi) * np.exp(b**2) - 1j * k * erfc(1j * b)) / (4 * np.pi)
+        g = np.exp(-1j * k * r) / (4 * np.pi * np.maximum(r, 1e-300))
+        return np.where(r * eta < 1e-6, at_zero, g - short(r))
+
+    return long, short
+
+
+def images(src, pt, reach):
+    """Returns the distances from room-frame point pt to the images of src in the room's rigid
+    walls within reach, but src itself and its mirror image in the floor."""
+    M = [int(reach / (2 * Li)) + 1 for Li in L]
+    axes = [np.concatenate([u + 2 * np.arange(-m, m + 1) * Li, -u + 2 * np.arange(-m, m + 1) * Li]) - x
+            for u, x, Li, m in zip(src, pt, L, M)]
+    d = np.sqrt(sum(a**2 for a in np.meshgrid(*axes, indexing="ij")))
+    d[M[0], M[1], M[2]] = d[M[0], 3 * M[1] + 1, M[2]] = np.inf  # src, and its mirror in the floor (index m on y's mirrored half)
+    return d[d <= reach]
+
+
+here_open = local(at)  # the openings in the room's frame
+near_images = [[images(here_open[l], here_open[k], 5.0) for l in range(len(at))] for k in range(len(at))]
+assert min((r.min() for row in near_images for r in row if r.size), default=1) > 0.05  # no opening against a wall
+
+
+def reflections(fr):
+    """Returns what the room adds to the open air over a rigid floor, between every two openings at fr."""
+    k = 2 * np.pi * fr / c
+    s = min(1.0, 2.5 / k)
+    long, short = split(k, s)
+    W, ks = weights(fr, s)
+    psi = np.einsum("lo,mo,no->lmno", *(np.cos(np.outer(ki, here_open[:, a])) for a, ki in enumerate(ks)))
+    psi = psi.reshape(-1, len(at))
+    z = np.exp(k**2 * s**2 / 2) * psi.T @ (W.reshape(-1, 1) * psi)
+    floor = here_open * [1, -1, 1]
+    z -= long(np.linalg.norm(here_open[:, None] - here_open[None], axis=-1))
+    z -= long(np.linalg.norm(here_open[:, None] - floor[None], axis=-1))
+    z += [[short(r[r <= 5 * s]).sum() for r in row] for row in near_images]
+    return 1j * 2 * np.pi * fr * rho * z
+
+
+def room_radiation(fr):
+    return radiation(fr, "rigid") + into.T @ reflections(fr) @ into
+
+
+U_room = coupled(f, room_radiation)
+indoors_coupled = mic(room_mics, lambda i: in_room(f[i], U_room[:, i], here, width(f[i])))
+U63_room = coupled([f_map], room_radiation)[:, 0]
+room_map_coupled = level(in_room_plane(f_map, U63_room, room_plane["height"], xs, zs, s_map)).ravel()
+```
+
+```{code-cell} ipython3
+:tags: [hide-input]
+
+fig, ax = plt.subplots(layout="constrained")
+for m, label in enumerate(["M1", "M2"]):
+    ax.semilogx(f, indoors_coupled[0][m] - indoors[0][m], label=label)
+ax.axvline(fS, color="#c0392b", ls="--", lw=1)
+ax.set(title="In the room: coupled minus decoupled (dB)", xlabel="Hz")
+ax.legend(fontsize=7)
+plt.show()
+```
+
+```{code-cell} ipython3
+:tags: [remove-cell]
+
+# the largest change at the two mics, which the text below quotes
+room_change = np.abs(np.asarray(indoors_coupled[0]) - np.asarray(indoors[0])).max()
+assert f"{room_change:.1f}" == "1.7", room_change
+```
+
+In this room the four boxes change by up to 1.7 dB at the mics, against 0.6 dB outdoors: the walls and the ceiling load the openings, as the ground does.
+
 ## Check against the app
 
 The same numbers, from the app's own calls (`stackField` for the maps, `stackResponse` for the mics, `roomAcoustics` for the room's figures). The app returns the maps in single precision; the other numbers are stored to 12 significant digits.
@@ -599,6 +833,13 @@ for g in ("rigid", "none"):
         check(f"M{3 * m + 1} {g}: phase (°)", phase, theirs["phase"], 1e-6, wrap=True)
         check(f"M{3 * m + 1} {g}: group delay (ms)", delay, theirs["groupDelay"], 1e-6)
         check(f"M{3 * m + 1} {g}: time of flight (ms)", flight, theirs["flight"], 1e-9)
+for g in ("rigid", "none"):
+    for m, theirs in enumerate(app["coupled"][g]["points"]):
+        spl, phase, delay, flight = (x[m] for x in coupled_mics[g])
+        check(f"coupled M{3 * m + 1} {g}: SPL (dB)", spl, theirs["spl"], 1e-8)
+        check(f"coupled M{3 * m + 1} {g}: phase (°)", phase, theirs["phase"], 1e-6, wrap=True)
+        check(f"coupled M{3 * m + 1} {g}: group delay (ms)", delay, theirs["groupDelay"], 1e-6)
+check("coupled map, rigid ground (dB)", coupled_map, app["coupled"]["map"]["spl"], 1e-4)
 acoustics = app["room"]["acoustics"]
 check("room: volume (m³), T (s), Schroeder (Hz)", [V, T, fS],
       [acoustics["volume"], acoustics["reverberation"], acoustics["schroeder"]], 1e-8)
@@ -609,4 +850,10 @@ for m, theirs in enumerate(app["room"]["mics"]["points"]):
     check(f"room M{m + 1}: SPL (dB)", spl, theirs["spl"], 1e-7)
     check(f"room M{m + 1}: phase (°)", phase, theirs["phase"], 1e-5, wrap=True)
     check(f"room M{m + 1}: group delay (ms)", delay, theirs["groupDelay"], 1e-5)
+check("room, coupled: map (dB)", room_map_coupled, app["room"]["coupled"]["map"]["spl"], 1e-4)
+for m, theirs in enumerate(app["room"]["coupled"]["mics"]["points"]):
+    spl, phase, delay, flight = (x[m] for x in indoors_coupled)
+    check(f"room, coupled M{m + 1}: SPL (dB)", spl, theirs["spl"], 1e-7)
+    check(f"room, coupled M{m + 1}: phase (°)", phase, theirs["phase"], 1e-5, wrap=True)
+    check(f"room, coupled M{m + 1}: group delay (ms)", delay, theirs["groupDelay"], 1e-5)
 ```

@@ -20,13 +20,13 @@ Everything is saved in the project, with the Cabinet tab's design.
 
 ## What is simulated
 
-- **Each design is solved alone**, as one cabinet, at the drive level it had in the Cabinet tab.
+- **The cabinets are solved together**: every opening loads every other one, its own cabinet's and its neighbours', its image in the ground, and in a room the walls' reflections. Each plays at the drive level it had in the Cabinet tab. To compare, the debug option **Disable coupling** solves each design alone, as one cabinet: see [Coupling](map.md#coupling).
 - **Each opening** (cone, port, slot, mouth) **radiates as a point source**, at its place in its cabinet. The sources add up, phase included, at every point of the map and at every mic.
 - **The ground** is a mirror: each source gets its image under a rigid ground, so a cabinet on the ground gives, at 1 m in front, the level of the Cabinet tab's SPL chart. Or there is no ground (free field), or a closed room.
 - **Filters** shape each cabinet's drive, magnitude and phase.
 
 Left out:
-- **Coupling between cabinets.** Exact for direct radiators, where an opening's output does not depend on its neighbours; approximate for horns and large mouths, whose loading changes when they are packed. The Cabinet tab's **Cabinets** count does include it, for identical cabinets packed together.
+- **The cabinets' faces as baffles.** Coupled, an opening's own load is a point source's, plus what its image and neighbours add; decoupled, every opening gets the half-space load of the Cabinet tab at any height. The truth for a raised opening lies between.
 - **Directivity, shadowing and diffraction.** The cabinets are invisible to the sound: fine while they are small against the wavelength, which is the case for subwoofers.
 - **Air absorption**, negligible at bass frequencies.
 - **Soft grounds** (grass, loose earth): the ground is rigid, absent, or a room's floor.

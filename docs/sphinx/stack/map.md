@@ -37,8 +37,35 @@ Soft grounds (grass, loose earth), whose reflection depends on frequency and ang
 
 Over a rigid ground, a plane above the ground sees a dip where the direct sound and its reflection arrive half a period apart. Lower the plane to the ground and the dip goes.
 
+## Coupling
+
+The cabinets are solved together: the air in front of each opening is pushed by every other opening, and pushes back on its flow. This holds for the map and the mics, outdoors and in a room.
+
+To see what the neighbours do, check **Disable coupling** in the [debug options](../reference/troubleshooting.md#debug-options) (the **debug** link at the toolbar's right end). Each cabinet is then solved alone, as in the Cabinet tab.
+
+| | Coupled (the default) | Disable coupling checked |
+|---|---|---|
+| Each opening's load | Its own, plus every other opening's (same cabinet or not), every image in the ground, and in a room the walls' and ceiling's reflections | The Cabinet tab's half-space load, alone |
+| Filters | Shape each cabinet's drive | Shape each cabinet's output |
+| A muted cabinet | Gets no signal, but its cones and ports still move with the others' sound | Silent |
+
+The largest change coupling makes, for four cabinets of each type's default preset side by side on the ground, measured on the ground 10 m ahead:
+
+| Type | 20–120 Hz | 120–500 Hz |
+|---|---|---|
+| Sealed | 0.3 dB | 0.4 dB |
+| Vented | 0.7 dB | 3.0 dB |
+| 4th- and 6th-order bandpass | 1.5 to 2.0 dB | 0.5 to 0.8 dB |
+| Rear-loaded horn, paraflex, X1, mirrored X1, MTB, F1 | 0.7 to 2.7 dB | 4.5 to 12.5 dB |
+
+- **The ground** gives about half of it below 120 Hz: in free field the change is half as large, or less.
+- **The largest values** sit at the bottom of deep dips, which coupling deepens or shifts a little.
+- **In a room** the walls and the ceiling load the openings too: in [the stack simulation's example](../math/stack.md#coupling-in-a-room), four vented boxes change about three times as much as outdoors.
+
+The model behind it, step by step: [The stack simulation](../math/stack.md#coupling-the-openings-load-each-other).
+
 ## Time and accuracy
 
 - The map is computed on a background thread: coarse while you drag or slide, fine 180 ms after you stop.
 - If a computation fails, the map says why, in red.
-- What is not simulated: coupling between cabinets, their directivity, shadow and diffraction, air absorption. See [The Stack tab](index.md#what-is-simulated).
+- What is not simulated: the cabinets' faces as baffles, their directivity, shadow and diffraction, air absorption. See [The Stack tab](index.md#what-is-simulated).

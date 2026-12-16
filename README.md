@@ -87,6 +87,7 @@ docs/                   gui-v1.md: the GUI plan; enclosure-language.md: the lang
                         transparent-front.md: infinity-mirror build notes
 docs/sphinx/            the user manual (MyST pages); math/: executed notebooks;
                         _generated/: reference pages and the app's numbers, from the code
+editors/nvim/           Neovim support for .dvz files: file type, highlighting, icon
 ```
 
 ## Build and test

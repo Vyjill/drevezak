@@ -10,7 +10,11 @@ Open work, as work items: the goal, what exists today, the steps, the decisions 
 | 2 | Full-screen section, diagram and 3D; PNG export | Hours | — |
 | 3 | Paraflex: other layouts, and the diagram's loops | Days | — |
 | 5 | Enclosure language: switch the app to it | Days | your decision on the Rust types |
-| 7 | Stacks: DSP, grounds, open rooms, coupling's leftovers, views | Weeks | — |
+| 7 | Stacks: DSP, grounds, open rooms, coupling's leftovers, views, people, 3D | Weeks | — |
+| 8 | Acoustic diagram: hover only on the strokes (bug) | Minutes | — |
+| 9 | Neovim: a language server (later), `.dvz` files in the app | A day | — |
+| 10 | Smoothing: 1/N octave and psychoacoustic | Hours | — |
+| 11 | Later: a music video of the field; 3D standing waves | Days to weeks | 7's 3D view |
 
 ---
 
@@ -145,8 +149,31 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 - **Separate ports in the cabinet count** load no one but themselves: packing changes a bandpass by about 1 dB in the stack, by nothing in the Cabinet tab.
 - **Large mouths:** a 0.6 m slot at 450 Hz is 0.8 λ wide, and one point source misses its directivity. A radiator's `at` already takes several points (the flow splits equally); nothing splits a long mouth on its own yet.
 
+### People in the room and in the field
+
+**The request:** people as blobs of random height and width, full of water; ellipsoids if that keeps the equations easy, something simpler if it exists. Drawn as green circles. Presets: a small group, a random crowd, a small group just in front of the stack. Parameters tunable live. Both effects wanted (decided 2026-12-16): the crowd's shadow outdoors and its absorption in a room.
+
+**The physics, at bass frequencies:**
+- A person is small against the wavelength: about 0.3 m across, so ka ≈ 0.3 at 100 Hz. Water's impedance is about 3600 times air's: a body is a rigid, incompressible obstacle, and "full of water" adds nothing beyond that.
+- **Simplest exact model:** a small rigid body scatters as a point source, a monopole (its volume pushed out of the way) plus a dipole (its mass not moving with the air). An ellipsoid is as easy as a sphere there: its dipole uses the ellipsoid's added-mass factors, closed forms. So: ellipsoids, as points.
+- **Many people** scatter onto each other: an N × N system per frequency, like coupling's. Outdoors, each person also gets a ground image.
+- **What a crowd really changes in the bass:** little below 80 Hz. Above, excess attenuation at grazing incidence over a dense crowd (as the seat dip in halls, around 100–300 Hz). In a room, mostly added absorption: published audience absorption per person (Beranek) would damp the modes directly. Check the figures before using them.
+
+**Steps:**
+1. People in the stack document (format bump): a list of positions and sizes, plus the preset and a random seed that produced them, so a random crowd stays the same on reload.
+2. Outdoors: point scatterers, solved with the openings (the coupling system grows by N; the radiation part is unchanged). Draw them on the map and in the front view.
+3. In a room: their absorption as extra damping first; scattering through the room's Green's function later (costly: the modal sum per pair).
+4. Presets and live parameters (count or density, height and width ranges, the area they fill).
+
+**Pitfalls:**
+- A dense crowd is large: 1000 people make a 1000 × 1000 complex system per frequency. Fine for one map frequency, slow for a mic's 300 frequencies; group distant people, or skip people-to-people scattering where it is weak.
+- The map inside a body means nothing: mask the circles.
+
 ### Views
 
+- **Mics at the map plane's height.** Today a new mic takes the plane's height and keeps its own afterwards (`newMic`, `lib/stack.ts`). Decided (2026-12-16): they follow the plane. Drop the per-mic Height column, and ignore the stored height when loading (the stack format keeps it, unused).
+- **A 3D view of the stack:** the cabinets as boxes with their openings, the mics, the room's walls, the map plane coloured by the field. three.js and `View3D.svelte` already draw the single cabinet.
+- **The phase on the map:** a cyclic colour map of the phase at the map's frequency, relative to the stack's first sounding opening (as the mics leave out time of flight); or, more readable, the field's real part animated over one period, Re(p·e^(jωt)), which shows the waves travelling and standing.
 - **Facing sideways** (a turn about the vertical): left out until an array needs it.
 - **Map band average** (1/3 octave, summing |p|²): single-frequency maps are noisy. Distances do not depend on frequency: cache them across the band.
 - **Mic snapshot overlays,** as on the Cabinet tab.
@@ -175,6 +202,48 @@ What the language still lacks (line stations, `spread`, `solve`, lambdas, the pr
 2. DSP per cabinet or per channel (a group of cabinets)? Per cabinet for now (2026-12-15), with a button that copies a cabinet's filters to the others of its design.
 3. Now that coupling works: keep the cabinet count in the single-cabinet view, or replace it with stacks?
 4. Which rooms beyond the shoebox: tents, a half-open stage with a back wall? "A few infinite walls" covers most cases without visibility checks.
+
+---
+
+## 8. Acoustic diagram: hover only on the strokes (bug)
+
+**The bug:** hovering a resistor (a loss or leakage branch) highlights it only when the pointer is on its lines; it should react anywhere over the element.
+
+**Why:** each element is an SVG `<g>` (`Diagram.svelte`, the `element` snippet) whose pointer events fire only on painted pixels. A zigzag paints almost nothing.
+
+**Fix:** draw a transparent rectangle over each element's symbol, the first child of its `<g>` (`fill: transparent; pointer-events: all`). Not `pointer-events: bounding-box`: WebKitGTK, the Linux shell's engine, may not support it. Check the ducts and Par segments, whose shapes are filled already, and that labels stay outside the boxes so neighbours do not overlap.
+
+---
+
+## 9. Neovim support for `.dvz`: what is left
+
+**Done 2026-12-16:** `editors/nvim/` (file type, highlighting from generated word lists, icon; README there).
+
+- **Later (decided 2026-12-16): a language server.** `drevezak-lang` already has diagnostics (`analyze`), completion, signature help and hover (`assist`). A small `drevezak-lsp` binary (the `lsp-server` crate, MIT/Apache) gives all four in Neovim, Helix and VS Code alike. Pitfall: LSP positions are UTF-16 by default, the assist functions take byte offsets (the WASM layer converts already).
+- **Optional: tree-sitter.** A grammar gives better highlighting and folding; it duplicates the parser, so only if the regex syntax falls short.
+- **Opening `.dvz` files in the app** (import and export in the editor): today a type written in Neovim is pasted in.
+
+---
+
+## 10. Smoothing: 1/N octave and psychoacoustic
+
+**Goal:** REW-like smoothing of the curves: 1/1, 1/3, 1/6, 1/12, 1/24, 1/48 octave, and psychoacoustic.
+
+- **What it smooths:** SPL and power, by averaging |p|², not the complex pressure (complex smoothing cancels the parts that differ in phase, a different meaning). Phase, group delay, excursion and impedance stay unsmoothed.
+- **Psychoacoustic:** a width that varies with frequency. REW's is about 1/3 octave below 100 Hz, narrowing to 1/6 above 1 kHz, with a mean that weights the peaks; read REW's help for the exact definition before copying it.
+- **Where:** a pure function over (frequencies, values, width) in core `charts`, exposed by the WASM layer, since the frontend computes nothing acoustic. A selector in the chart's header, applied to the Cabinet tab's SPL and power, the mics' SPL, and the snapshot overlays alike.
+- **Pitfalls:** at the range's ends the window is cut short: average over what exists. At 72 points per octave, 1/48 octave spans 1.5 points, so it barely changes anything.
+
+---
+
+## 11. Later: a music video of the field; 3D standing waves
+
+**A music video of a standing-wave section.** Load a piece of music; get a video of a map (a plane or a vertical section through the stack) playing it, with the music as its soundtrack.
+- **Each pixel** has a transfer function H(x, f) from the drive to its pressure: the map's computation, over many frequencies. Band-limited to the subs (20–200 Hz), a 100 × 100 grid and 300 frequencies make 3 M complex values.
+- **Each frame** is Re of the sum over frequencies of H(x, f) times the music's short-time spectrum (STFT, overlap-add); or each pixel's impulse response convolved with the music. About 3 M multiplications per frame, 16 G for 3 minutes at 30 frames per second: fine offline, in Rust.
+- **Encoding:** WebCodecs with an MIT muxer (mp4-muxer, webm-muxer) in the browser and WebView2; WebKitGTK's support is uncertain. Or the ffmpeg CLI, an LGPL build only: GPL builds are excluded by the licence policy.
+
+**3D standing waves.** In a room, the field on a 3D grid, drawn as isosurfaces (marching cubes; three.js ships an MIT example) or as stacked slices. Builds on the 3D view of the stack (item 7).
 
 ---
 

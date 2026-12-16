@@ -67,6 +67,10 @@ The editor stays open, so you can save, look at the charts behind, and go on.
 
 See [Files and libraries](../reference/files.md).
 
+## In another editor
+
+The app does not open `.dvz` files from disk yet: copy your text into the editor. For Neovim, the `editors/nvim` folder of the source repository adds the `.dvz` file type, highlighting coloured as here, and a loudspeaker icon; its README says how to install it.
+
 ## Next
 
 - [Tutorial](tutorial.md): the slot-vented template, line by line, then three changes.
